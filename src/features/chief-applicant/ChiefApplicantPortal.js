@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
-import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
   FiAlertCircle,
   FiAlertTriangle,
   FiArchive,
   FiBarChart2,
-  FiBell,
   FiBriefcase,
   FiCalendar,
   FiCheck,
@@ -16,17 +14,13 @@ import {
   FiClock,
   FiEdit3,
   FiFileText,
-  FiHome,
   FiLink,
-  FiMenu,
   FiMessageCircle,
   FiMessageSquare,
   FiRefreshCw,
   FiSave,
   FiSearch,
   FiSend,
-  FiSettings,
-  FiSliders,
   FiStar,
   FiTarget,
   FiThumbsDown,
@@ -39,45 +33,45 @@ import {
   FiXCircle,
 } from 'react-icons/fi';
 import { useAuth } from '../../shared/context/AuthContext';
-import { getRoleHome, USER_ROLES } from '../../shared/config/roles';
+import { createClient } from '../../lib/supabase/client';
+import {
+  getRoleHome,
+  ROLE_NAVIGATION,
+  ROLE_PAGE_META,
+  USER_ROLES,
+} from '../../shared/config/roles';
+import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import styles from './ChiefApplicantPortal.module.css';
 
 const cn = (...values) => values.filter(Boolean).join(' ');
 
-const NAVIGATION = [
-  { section: 'dashboard', label: 'Dashboard', href: '/chief-applicant', icon: FiHome },
-  { section: 'team', label: 'Team Overview', href: '/chief-applicant/team', icon: FiUsers },
-  { section: 'clients', label: 'Clients Assignment', href: '/chief-applicant/clients', icon: FiBriefcase },
-  { section: 'workshop', label: 'Workshop', href: '/chief-applicant/workshop', icon: FiMessageCircle },
-  { section: 'review', label: 'Application Review', href: '/chief-applicant/review', icon: FiArchive },
-  { section: 'deadlines', label: 'Deadlines & Escalations', href: '/chief-applicant/deadlines', icon: FiAlertTriangle },
-  { section: 'feedback', label: 'Feedbacks & Approvals', href: '/chief-applicant/feedback', icon: FiMessageSquare },
-  { section: 'performance', label: 'Performance Analytics', href: '/chief-applicant/performance', icon: FiBarChart2 },
-  { section: 'settings', label: 'Profile and Settings', href: '/chief-applicant/settings', icon: FiSliders },
-];
+async function getChiefAccessToken() {
+  const supabase =
+    createClient();
 
-const PAGE_META = {
-  dashboard: ['Dashboard', "Welcome back! Here's your team's overview"],
-  team: ['Team Overview', "Monitor your team's performance and availability"],
-  clients: ['Clients Assignments', 'Assign and manage client workload distribution'],
-  workshop: ['Prompt Center', 'Analyze job fit, generate tailored resumes and cover letters'],
-  review: ['Application Review', 'Review and approve submitted applications'],
-  deadlines: ['Deadlines & Escalations', 'Monitor critical deadlines and manage escalated issues'],
-  feedback: ['Feedback & Approvals', 'Review client feedback and approve applications'],
-  performance: ['Performance Analytics', 'Track your team performance and quality metrics'],
-  settings: ['Profile & Settings', 'manage your account setting and preference'],
-};
+  if (!supabase) {
+    throw new Error(
+      'The Supabase connection is unavailable.'
+    );
+  }
 
-const TEAM_MEMBERS = Array.from({ length: 9 }, (_, index) => ({
-  id: `team-${index + 1}`,
-  name: 'Sarah Chen',
-  completed: 187,
-  average: '2.3 hrs avg',
-  status: [4, 5, 6, 8].includes(index) ? 'Paused' : 'Available',
-  tasks: 15,
-  quality: 4.8,
-  completion: 72,
-}));
+  const {
+    data: { session },
+    error,
+  } =
+    await supabase.auth.getSession();
+
+  if (
+    error ||
+    !session?.access_token
+  ) {
+    throw new Error(
+      'Your session has expired. Please sign in again.'
+    );
+  }
+
+  return session.access_token;
+}
 
 const CLIENT_ASSIGNMENTS = [
   ['Olabanji David', 300, 20, '15/20', 75, 'Sarah Chen', 'On Track'],
@@ -97,18 +91,6 @@ const APPLICATIONS = [
   { id: 'APP-3425', client: 'StartupXYZ', applicant: 'Emma Wilson', resume: 'v3.1', cover: 'Creative Design Cover', status: 'Approved', role: 'Product Designer' },
   { id: 'APP-3419', client: 'InnovateLtd', applicant: 'Michael Brown', resume: 'v2.0', cover: 'Data Analytics Standard', status: 'Pending Review', role: 'Data Analyst' },
 ];
-
-const DASHBOARD_APPLICATIONS = [
-  ['#AND123', 'Feb 10, 2026', 'Apple Inc.', 'Software Dev.', 72, 'Anderson...', 'Offered', 'Client'],
-  ['#AND122', 'Feb 11, 2026', 'Meta', 'Software Dev.', 89, 'N/A', 'Rejected', 'Client'],
-  ['#AND219', 'Feb 13, 2026', 'Paypal', 'Software Dev.', 54, 'Anderson...', 'Interview', 'Finder'],
-  ['#AND111', 'Feb 11, 2026', 'Oracle', 'Software Dev.', 99, 'N/A', 'Rejected', 'Applicant'],
-  ['#AND101', 'Feb 11, 2026', 'Chowdeck', 'Software Dev.', 77, 'Anderson...', 'Pending', 'Finder'],
-  ['#AND102', 'Feb 12, 2026', 'First City', 'Software Dev.', 40, 'Anderson...', 'Pending', 'Finder'],
-  ['#AND105', 'Feb 12, 2026', 'Microsoft', 'Software Dev.', 29, 'Anderson...', 'Pending', 'Finder'],
-  ['#AND219', 'Feb 13, 2026', 'Paypal', 'Software Dev.', 88, 'Anderson...', 'Rejected', 'Applicant'],
-  ['#AND219', 'Feb 13, 2026', 'Paypal', 'Software Dev.', 90, 'Anderson...', 'Interview', 'Applicant'],
-].map(([id, date, company, position, score, cover, status, source]) => ({ id, date, company, position, score, cover, status, source }));
 
 const ESCALATIONS = [
   ['MegaCorp', 'John Doe', 'Overdue application - No progress', '2 days', 'High', '2026-05-18'],
@@ -140,76 +122,49 @@ function getSection(router) {
   return 'dashboard';
 }
 
-function NotificationButton() {
-  return <button type="button" aria-label="Notifications" className={styles.notification}><FiBell /></button>;
-}
-
 function Avatar({ size = 'small' }) {
   return <img src="/chief-applicant-avatar.png" alt="Team member" className={cn(styles.avatar, size === 'large' && styles.avatarLarge)} />;
 }
 
-function ChiefShell({ section, children }) {
-  const { user, logout } = useAuth();
-  const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
+function PageHeader({
+  search = false,
+  searchValue = '',
+  onSearch,
+  action,
+}) {
+  const hasTools =
+    search ||
+    Boolean(action);
 
-  useEffect(() => {
-    if (user?.role && user.role !== USER_ROLES.CHIEF_APPLICANT) router.replace(getRoleHome(user.role));
-  }, [router, user?.role]);
+  if (!hasTools) {
+    return null;
+  }
 
   return (
-    <div className={styles.app}>
-      {menuOpen && <button className={styles.backdrop} aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
-      <aside className={cn(styles.sidebar, menuOpen && styles.sidebarOpen)}>
-        <Link href="/chief-applicant" className={styles.brand} onClick={() => setMenuOpen(false)}>
-          <img src="/logo.svg" alt="ApplyLoop" />
-          <span>ApplyLoop</span>
-        </Link>
-        <nav className={styles.nav}>
-          {NAVIGATION.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link key={item.section} href={item.href} onClick={() => setMenuOpen(false)} className={cn(styles.navItem, section === item.section && styles.navActive)}>
-                <Icon />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-        <button type="button" className={styles.account} onClick={logout}>
-          <Avatar />
-          <span><strong>Team Lead</strong><small>Administrator</small></span>
-        </button>
-      </aside>
-      <div className={styles.mainRail}>
-        <div className={styles.mobileBar}>
-          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu"><FiMenu /></button>
-          <span>ApplyLoop</span>
-          <NotificationButton />
-        </div>
-        <main className={styles.surface}>{children}</main>
-      </div>
-    </div>
-  );
-}
-
-function PageHeader({ section, search = false, searchValue = '', onSearch, action }) {
-  const [title, subtitle] = PAGE_META[section];
-  return (
-    <header className={styles.pageHeader}>
-      <div>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
+    <header
+      className={cn(
+        styles.pageHeader,
+        styles.pageHeaderActionsOnly
+      )}
+    >
       <div className={styles.headerTools}>
         {search && (
           <label className={styles.search}>
             <FiSearch />
-            <input value={searchValue} onChange={(event) => onSearch?.(event.target.value)} placeholder="Search Applications" />
+
+            <input
+              value={searchValue}
+              onChange={(event) =>
+                onSearch?.(
+                  event.target.value
+                )
+              }
+              placeholder="Search Applications"
+            />
           </label>
         )}
+
         {action}
-        <NotificationButton />
       </div>
     </header>
   );
@@ -245,47 +200,408 @@ function Modal({ title, subtitle, open, onClose, children, footer, wide = false 
   );
 }
 
-function DashboardPage() {
-  const [search, setSearch] = useState('');
-  const rows = useMemo(() => DASHBOARD_APPLICATIONS.filter((item) => !search || Object.values(item).join(' ').toLowerCase().includes(search.toLowerCase())), [search]);
+function DashboardPage({
+  data,
+  isLoading,
+  error,
+}) {
+  if (isLoading) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>Loading team dashboard...</h2>
+        <p>
+          Loading live supervision and
+          performance data.
+        </p>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>
+          Dashboard could not be loaded
+        </h2>
+
+        <p>{error}</p>
+      </section>
+    );
+  }
+
+  const members =
+    data?.members || [];
+
+  const applicants =
+    members.filter(
+      (member) =>
+        member.roleType ===
+        'Applicant'
+    );
+
+  const linkers =
+    members.filter(
+      (member) =>
+        member.roleType ===
+        'Linker'
+    );
+
+  const activeWork =
+    members.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.activeWork || 0
+        ),
+      0
+    );
+
+  const completedApplications =
+    applicants.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.completedWork || 0
+        ),
+      0
+    );
+
+  const sourcedLinks =
+    linkers.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.completedWork || 0
+        ),
+      0
+    );
+
+  const ratedWorkItems =
+    members.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.ratingCount || 0
+        ),
+      0
+    );
+
+  const weightedRating =
+    members.reduce(
+      (total, member) =>
+        total +
+        (
+          Number(
+            member.qualityRating || 0
+          ) *
+          Number(
+            member.ratingCount || 0
+          )
+        ),
+      0
+    );
+
+  const teamRating =
+    ratedWorkItems > 0
+      ? weightedRating /
+        ratedWorkItems
+      : 0;
+
+  const availablePersonnel =
+    members.filter(
+      (member) =>
+        [
+          'available',
+          'active',
+        ].includes(
+          String(
+            member.status ||
+            member.accountStatus ||
+            ''
+          ).toLowerCase()
+        )
+    ).length;
+
   return (
     <>
-      <PageHeader section="dashboard" search searchValue={search} onSearch={setSearch} />
-      <div className={cn(styles.stats, styles.statsFive)}>
-        <StatCard label="Total Applicants" value="24" foot="+2 from yesterday" />
-        <StatCard label="Total Applications" value="87" foot="+3 from yesterday" />
-        <StatCard label="Complete Today" value="15" foot="+3 from yesterday" />
-        <StatCard label="Overdue Tasks" value="6" foot="2 Urgent" />
-        <StatCard label="Escalations" value="3" foot="2 Urgent" />
+      <div
+        className={cn(
+          styles.stats,
+          styles.statsFive
+        )}
+      >
+        <StatCard
+          label="Team Members"
+          value={members.length}
+          foot={`${applicants.length} Applicant${
+            applicants.length === 1
+              ? ''
+              : 's'
+          } · ${linkers.length} Linker${
+            linkers.length === 1
+              ? ''
+              : 's'
+          }`}
+          icon={FiUsers}
+        />
+
+        <StatCard
+          label="Active Work"
+          value={activeWork}
+          foot="Current team workload"
+          icon={FiBriefcase}
+        />
+
+        <StatCard
+          label="Applications Completed"
+          value={completedApplications}
+          foot="Applicant completed work"
+          icon={FiCheckCircle}
+        />
+
+        <StatCard
+          label="Job Links Sourced"
+          value={sourcedLinks}
+          foot="Linker sourced opportunities"
+          icon={FiLink}
+        />
+
+        <StatCard
+          label="Team Client Rating"
+          value={
+            ratedWorkItems > 0
+              ? `${teamRating.toFixed(
+                  1
+                )}/5.0`
+              : '—'
+          }
+          foot={
+            ratedWorkItems > 0
+              ? `${ratedWorkItems} rated work item${
+                  ratedWorkItems === 1
+                    ? ''
+                    : 's'
+                }`
+              : 'No rated work yet'
+          }
+          icon={FiStar}
+        />
       </div>
+
       <div className={styles.dashboardSplit}>
         <section className={styles.panel}>
-          <h2>Team Activity Feed</h2>
+          <h2>Team Activity</h2>
+
           <div className={styles.activityList}>
-            {Array.from({ length: 4 }, (_, index) => (
-              <div className={styles.activityRow} key={index}>
-                <Avatar />
-                <div><p><strong>Olabanji David</strong> completed 3 applications for StartupHub</p><span>45 min ago</span></div>
-              </div>
-            ))}
+            {members.map(
+              (member) => (
+                <div
+                  className={
+                    styles.activityRow
+                  }
+                  key={member.id}
+                >
+                  <div>
+                    <p>
+                      <strong>
+                        {member.fullName}
+                      </strong>{' '}
+                      · {member.roleType}
+                    </p>
+
+                    <span>
+                      {Number(
+                        member.activeWork ||
+                        0
+                      )}{' '}
+                      active ·{' '}
+                      {Number(
+                        member.completedWork ||
+                        0
+                      )}{' '}
+                      {member.roleType ===
+                      'Linker'
+                        ? 'links sourced'
+                        : 'completed'}
+                    </span>
+                  </div>
+                </div>
+              )
+            )}
+
+            {members.length === 0 && (
+              <p>
+                No personnel are assigned
+                to you yet.
+              </p>
+            )}
           </div>
         </section>
+
         <section className={styles.panel}>
-          <h2>Urgent Alerts</h2>
-          <div className={styles.alertList}>
-            <AlertItem icon={FiAlertCircle} tone="red" title="4 Applications Overdue" text="TechCorp Inc. - 2 days past deadline" action="View" />
-            <AlertItem icon={FiAlertTriangle} tone="yellow" title="Low Quality Flagged" text="2 submissions from Marcus Rodriguez" action="Review" />
-            <AlertItem icon={FiTrendingUp} tone="yellow" title="Quality Score Drop" text="Emily Watson - 15% decrease this week" />
+          <h2>Supervision Snapshot</h2>
+
+          <div className={styles.activityList}>
+            <div className={styles.activityRow}>
+              <div>
+                <p>
+                  <strong>
+                    Applicant Coverage
+                  </strong>
+                </p>
+
+                <span>
+                  {applicants.length}{' '}
+                  assigned Applicant
+                  {applicants.length === 1
+                    ? ''
+                    : 's'}
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.activityRow}>
+              <div>
+                <p>
+                  <strong>
+                    Linker Coverage
+                  </strong>
+                </p>
+
+                <span>
+                  {linkers.length}{' '}
+                  assigned Linker
+                  {linkers.length === 1
+                    ? ''
+                    : 's'}
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.activityRow}>
+              <div>
+                <p>
+                  <strong>
+                    Available Personnel
+                  </strong>
+                </p>
+
+                <span>
+                  {availablePersonnel} of{' '}
+                  {members.length} currently
+                  available / active
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.activityRow}>
+              <div>
+                <p>
+                  <strong>
+                    Client-Rated Work
+                  </strong>
+                </p>
+
+                <span>
+                  {ratedWorkItems} work item
+                  {ratedWorkItems === 1
+                    ? ''
+                    : 's'}{' '}
+                  rated by Clients
+                </span>
+              </div>
+            </div>
           </div>
         </section>
       </div>
-      <section className={cn(styles.panel, styles.applicationsPanel)}>
-        <h2>Applications Overview</h2>
-        <div className={styles.filters}><span>Filter by:</span><select><option>All Time</option></select><select><option>All Applicants</option></select><select><option>All Clients</option></select></div>
+
+      <section
+        className={cn(
+          styles.panel,
+          styles.applicationsPanel
+        )}
+      >
+        <h2>Personnel Overview</h2>
+
         <div className={styles.tableScroll}>
           <table className={styles.dataTable}>
-            <thead><tr><th>Application ID</th><th>Application Date</th><th>Company Name</th><th>Position</th><th>Quality Score</th><th>Cover Letter</th><th>Status</th><th>Link Source</th></tr></thead>
-            <tbody>{rows.map((item, index) => <tr key={`${item.id}-${index}`}><td>{item.id}</td><td>{item.date}</td><td>{item.company}</td><td>{item.position}</td><td className={cn(styles.score, item.score >= 80 ? styles.scoreGreen : item.score < 50 ? styles.scoreRed : styles.scoreYellow)}>{item.score}%</td><td>{item.cover !== 'N/A' ? <span className={styles.pdfChip}><FiFileText /> {item.cover}</span> : item.cover}</td><td><StatusPill>{item.status}</StatusPill></td><td>{item.source}</td></tr>)}</tbody>
+            <thead>
+              <tr>
+                <th>Team Member</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Active Work</th>
+                <th>Completed / Sourced</th>
+                <th>Client Rating</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {members.map(
+                (member) => {
+                  const ratingCount =
+                    Number(
+                      member.ratingCount ||
+                      0
+                    );
+
+                  return (
+                    <tr key={member.id}>
+                      <td>
+                        <strong>
+                          {member.fullName}
+                        </strong>
+                      </td>
+
+                      <td>
+                        {member.roleType}
+                      </td>
+
+                      <td>
+                        <StatusPill>
+                          {member.status ||
+                            member.accountStatus ||
+                            'Unknown'}
+                        </StatusPill>
+                      </td>
+
+                      <td>
+                        {Number(
+                          member.activeWork ||
+                          0
+                        )}
+                      </td>
+
+                      <td>
+                        {Number(
+                          member.completedWork ||
+                          0
+                        )}
+                      </td>
+
+                      <td>
+                        {ratingCount > 0
+                          ? `${Number(
+                              member.qualityRating ||
+                                0
+                            ).toFixed(
+                              1
+                            )}/5 · ${ratingCount}`
+                          : 'Not rated'}
+                      </td>
+                    </tr>
+                  );
+                }
+              )}
+
+              {members.length === 0 && (
+                <tr>
+                  <td colSpan="6">
+                    No assigned personnel yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
           </table>
         </div>
       </section>
@@ -293,57 +609,474 @@ function DashboardPage() {
   );
 }
 
-function AlertItem({ icon: Icon, tone, title, text, action }) {
-  return <div className={styles.alertRow}><span className={cn(styles.alertIcon, styles[`alert_${tone}`])}><Icon /></span><div><strong>{title}</strong><p>{text}</p>{action && <button>{action}</button>}</div><StatusPill>High</StatusPill></div>;
-}
+function TeamPage({
+  data,
+  isLoading,
+  error,
+}) {
+  const [search, setSearch] =
+    useState('');
 
-function TeamPage() {
-  const [search, setSearch] = useState('');
-  const [statsMember, setStatsMember] = useState(null);
-  const [messageMember, setMessageMember] = useState(null);
-  const [assignMember, setAssignMember] = useState(null);
-  const rows = TEAM_MEMBERS.filter((member) => member.name.toLowerCase().includes(search.toLowerCase()));
+  const [
+    statsMember,
+    setStatsMember,
+  ] = useState(null);
+
+  if (isLoading) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>Loading supervision team...</h2>
+        <p>
+          Loading Applicants and Linkers
+          assigned to you.
+        </p>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>
+          Supervision team could not be loaded
+        </h2>
+        <p>{error}</p>
+      </section>
+    );
+  }
+
+  const members =
+    data?.members || [];
+
+  const summary =
+    data?.summary || {};
+
+  const query =
+    search
+      .trim()
+      .toLowerCase();
+
+  const rows =
+    members.filter(
+      (member) =>
+        !query ||
+        [
+          member.fullName,
+          member.email,
+          member.roleType,
+          member.status,
+        ].some(
+          (value) =>
+            String(value || '')
+              .toLowerCase()
+              .includes(query)
+        )
+    );
+
   return (
     <>
-      <PageHeader section="team" search searchValue={search} onSearch={setSearch} />
+      <PageHeader
+        search
+        searchValue={search}
+        onSearch={setSearch}
+      />
+
       <div className={styles.stats}>
-        <StatCard label="Total Applicants" value="24" foot="+2 from yesterday" />
-        <StatCard label="Available" value="87" foot="+3 from yesterday" />
-        <StatCard label="Busy" value="15" foot="+3 from yesterday" />
-        <StatCard label="Active Tasks" value="6" foot="2 Urgent" />
+        <StatCard
+          label="Team Members"
+          value={
+            Number(
+              summary.teamMembers ||
+              0
+            )
+          }
+          foot="Direct reports"
+        />
+
+        <StatCard
+          label="Applicants"
+          value={
+            Number(
+              summary.applicants ||
+              0
+            )
+          }
+          foot="Assigned Applicants"
+        />
+
+        <StatCard
+          label="Linkers"
+          value={
+            Number(
+              summary.linkers ||
+              0
+            )
+          }
+          foot="Assigned Linkers"
+        />
+
+        <StatCard
+          label="Rated Work"
+          value={
+            Number(
+              summary.ratedWorkItems ||
+              0
+            )
+          }
+          foot="Client-rated work items"
+        />
       </div>
+
       <div className={styles.tableScroll}>
-        <table className={cn(styles.dataTable, styles.teamTable)}>
-          <thead><tr><th>Team Member</th><th>Status</th><th>Active Tasks</th><th>Quality Rating</th><th>Completion Rate</th><th>Action</th></tr></thead>
-          <tbody>{rows.map((member) => <tr key={member.id}>
-            <td><strong>{member.name}</strong><small>{member.completed} completed • {member.average}</small></td>
-            <td><StatusPill>{member.status}</StatusPill></td>
-            <td><span className={styles.taskCount}>{member.tasks}</span></td>
-            <td>{member.quality} <FiStar className={styles.star} /></td>
-            <td><div className={styles.completionCell}><strong>{member.completion}%</strong><span><i style={{ width: `${member.completion}%` }} /></span></div></td>
-            <td><div className={styles.actionGroup}><button onClick={() => setAssignMember(member)}><FiUserPlus /> Assign</button><button onClick={() => setStatsMember(member)}><FiBarChart2 /> Stats</button><button onClick={() => setMessageMember(member)}><FiMessageSquare /> Chat</button></div></td>
-          </tr>)}</tbody>
+        <table
+          className={cn(
+            styles.dataTable,
+            styles.teamTable
+          )}
+        >
+          <thead>
+            <tr>
+              <th>Team Member</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Active Work</th>
+              <th>Client Rating</th>
+              <th>Completion Rate</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {rows.map(
+              (member) => {
+                const ratingCount =
+                  Number(
+                    member.ratingCount ||
+                    0
+                  );
+
+                const qualityRating =
+                  Number(
+                    member.qualityRating ||
+                    0
+                  );
+
+                const completionRate =
+                  member.completionRate ===
+                  null
+                    ? null
+                    : Number(
+                        member
+                          .completionRate ||
+                          0
+                      );
+
+                return (
+                  <tr key={member.id}>
+                    <td>
+                      <strong>
+                        {member.fullName}
+                      </strong>
+
+                      <small>
+                        {member.email ||
+                          'No email available'}
+                      </small>
+                    </td>
+
+                    <td>
+                      <strong>
+                        {member.roleType}
+                      </strong>
+                    </td>
+
+                    <td>
+                      <StatusPill>
+                        {member.status ||
+                          member.accountStatus ||
+                          'Unknown'}
+                      </StatusPill>
+                    </td>
+
+                    <td>
+                      <span
+                        className={
+                          styles.taskCount
+                        }
+                      >
+                        {Number(
+                          member.activeWork ||
+                          0
+                        )}
+                      </span>
+
+                      <small>
+                        {member.roleType ===
+                        'Linker'
+                          ? 'open job links'
+                          : 'active tasks'}
+                      </small>
+                    </td>
+
+                    <td>
+                      {ratingCount > 0
+                        ? `${qualityRating.toFixed(
+                            1
+                          )}/5 · ${ratingCount} rating${
+                            ratingCount === 1
+                              ? ''
+                              : 's'
+                          }`
+                        : 'Not rated yet'}
+                    </td>
+
+                    <td>
+                      {completionRate ===
+                      null ? (
+                        '—'
+                      ) : (
+                        <div
+                          className={
+                            styles
+                              .completionCell
+                          }
+                        >
+                          <strong>
+                            {completionRate}%
+                          </strong>
+
+                          <span>
+                            <i
+                              style={{
+                                width:
+                                  `${Math.max(
+                                    0,
+                                    Math.min(
+                                      100,
+                                      completionRate
+                                    )
+                                  )}%`,
+                              }}
+                            />
+                          </span>
+                        </div>
+                      )}
+                    </td>
+
+                    <td>
+                      <div
+                        className={
+                          styles.actionGroup
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStatsMember(
+                              member
+                            )
+                          }
+                        >
+                          <FiBarChart2 />
+                          Stats
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              }
+            )}
+
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan="7">
+                  No assigned personnel match
+                  this view.
+                </td>
+              </tr>
+            )}
+          </tbody>
         </table>
       </div>
-      <PerformanceModal member={statsMember} onClose={() => setStatsMember(null)} />
-      <MessageModal member={messageMember} onClose={() => setMessageMember(null)} />
-      <AssignModal member={assignMember} onClose={() => setAssignMember(null)} />
+
+      <PerformanceModal
+        member={statsMember}
+        onClose={() =>
+          setStatsMember(null)
+        }
+      />
     </>
   );
 }
 
-function PerformanceModal({ member, onClose }) {
-  return <Modal open={Boolean(member)} onClose={onClose} title="Performance Statistics" subtitle={member?.name} wide footer={<button className={styles.secondaryButton} onClick={onClose}>Close</button>}>
-    <div className={styles.performanceModalTitle}><span>SJ</span><div><h3>Performance Statistics</h3><p>Sarah Chen</p></div></div>
-    <div className={styles.modalMetricGrid}>
-      <div className={styles.modalMetricBlue}><FiFileText /><span>Active Tasks<strong>12</strong></span></div>
-      <div className={styles.modalMetricGreen}><FiCheckCircle /><span>Total Completed<strong>187</strong></span></div>
-      <div className={styles.modalMetricOrange}><FiAwardIcon /><span>Quality Score<strong>4.8/5.0</strong></span></div>
-      <div className={styles.modalMetricPurple}><FiClock /><span>Avg Time/Task<strong>2.3 hrs</strong></span></div>
-    </div>
-    <div className={styles.modalProgress}><ProgressLine label="Team Completion Rate" value={95} color="blue" /><ProgressLine label="Approval Accuracy" value={98} color="green" /><ProgressLine label="Deadline Compliance" value={97} color="purple" /></div>
-    <div className={styles.recentActivityBox}><h4>Recent Activity</h4></div>
-  </Modal>;
+function PerformanceModal({
+  member,
+  onClose,
+}) {
+  const ratingCount =
+    Number(
+      member?.ratingCount || 0
+    );
+
+  const qualityRating =
+    Number(
+      member?.qualityRating || 0
+    );
+
+  const completionRate =
+    member?.completionRate === null ||
+    member?.completionRate === undefined
+      ? null
+      : Number(
+          member.completionRate || 0
+        );
+
+  return (
+    <Modal
+      open={Boolean(member)}
+      onClose={onClose}
+      title="Performance Statistics"
+      subtitle={
+        member
+          ? `${member.fullName} · ${member.roleType}`
+          : ''
+      }
+      wide
+      footer={
+        <button
+          className={
+            styles.secondaryButton
+          }
+          onClick={onClose}
+        >
+          Close
+        </button>
+      }
+    >
+      <div
+        className={
+          styles.performanceModalTitle
+        }
+      >
+        <span>
+          {String(
+            member?.fullName ||
+            'T'
+          )
+            .charAt(0)
+            .toUpperCase()}
+        </span>
+
+        <div>
+          <h3>
+            {member?.fullName ||
+              'Team Member'}
+          </h3>
+
+          <p>
+            {member?.roleType ||
+              'Personnel'}
+          </p>
+        </div>
+      </div>
+
+      <div
+        className={
+          styles.modalMetricGrid
+        }
+      >
+        <div
+          className={
+            styles.modalMetricBlue
+          }
+        >
+          <FiFileText />
+
+          <span>
+            Active Work
+            <strong>
+              {Number(
+                member?.activeWork ||
+                0
+              )}
+            </strong>
+          </span>
+        </div>
+
+        <div
+          className={
+            styles.modalMetricGreen
+          }
+        >
+          <FiCheckCircle />
+
+          <span>
+            Completed / Sourced
+            <strong>
+              {Number(
+                member?.completedWork ||
+                0
+              )}
+            </strong>
+          </span>
+        </div>
+
+        <div
+          className={
+            styles.modalMetricOrange
+          }
+        >
+          <FiAwardIcon />
+
+          <span>
+            Client Rating
+            <strong>
+              {ratingCount > 0
+                ? `${qualityRating.toFixed(
+                    1
+                  )}/5`
+                : 'Not rated'}
+            </strong>
+          </span>
+        </div>
+
+        <div
+          className={
+            styles.modalMetricPurple
+          }
+        >
+          <FiStar />
+
+          <span>
+            Rated Work
+            <strong>
+              {ratingCount}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      {completionRate !== null && (
+        <div
+          className={
+            styles.modalProgress
+          }
+        >
+          <ProgressLine
+            label="Completion Rate"
+            value={Math.max(
+              0,
+              Math.min(
+                100,
+                completionRate
+              )
+            )}
+            color="blue"
+          />
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 function FiAwardIcon(props) { return <FiTarget {...props} />; }
@@ -372,7 +1105,7 @@ function ClientsPage() {
   const rows = CLIENT_ASSIGNMENTS.filter((item) => item.name.toLowerCase().includes(search.toLowerCase()));
   return (
     <>
-      <PageHeader section="clients" search searchValue={search} onSearch={setSearch} />
+      <PageHeader search searchValue={search} onSearch={setSearch} />
       <div className={styles.stats}>
         <StatCard label="Total Clients" value="8" foot="Active clients" icon={FiFileText} />
         <StatCard label="Weekly Target" value="125" foot="89 completed" icon={FiTarget} />
@@ -409,7 +1142,7 @@ function WorkshopPage() {
   const tone = stage === 'success' ? 'green' : stage === 'failed' ? 'red' : 'neutral';
   return (
     <>
-      <PageHeader section="workshop" action={selected ? <button className={styles.primaryButton}><FiSave /> Record Application</button> : null} />
+      <PageHeader action={selected ? <button className={styles.primaryButton}><FiSave /> Record Application</button> : null} />
       <section className={styles.selectClientPanel}>
         <label className={styles.field}><strong>Select Client</strong><span>Client</span><select value={selected} onChange={(event) => selectClient(event.target.value)}><option value="">Select a client</option><option value="olabanji">Olabanji David</option></select></label>
         {selected && <div className={styles.clientCard}><Avatar size="large" /><div><strong>{WORKSHOP_CLIENT.name}</strong><span>{WORKSHOP_CLIENT.role}　•　{WORKSHOP_CLIENT.work}</span><p>{WORKSHOP_CLIENT.details}</p></div><a href="#resume">Client&apos;s Resume</a></div>}
@@ -454,7 +1187,7 @@ function ApplicationReviewPage() {
   const rows = APPLICATIONS.filter((item) => !search || Object.values(item).join(' ').toLowerCase().includes(search.toLowerCase()));
   return (
     <>
-      <PageHeader section="review" search searchValue={search} onSearch={setSearch} />
+      <PageHeader search searchValue={search} onSearch={setSearch} />
       <div className={styles.stats}>
         <StatCard label="Pending Review" value="2" foot="Awaiting Review" icon={FiFileText} />
         <StatCard label="Approved" value="1" foot="Ready to Submit" icon={FiTarget} />
@@ -479,7 +1212,7 @@ function ApplicationReviewPage() {
 function DeadlinesPage() {
   return (
     <>
-      <PageHeader section="deadlines" />
+      <PageHeader />
       <div className={cn(styles.stats, styles.statsThree)}><StatCard label="Active Escalations" value="3" foot="Requiring attention" icon={FiFileText} /><StatCard label="Upcoming Deadlines" value="3" foot="Next 48 hours" icon={FiTarget} /><StatCard label="At Risk" value="1" foot="Deadlines at risk" icon={FiTrendingUp} /></div>
       <section className={styles.largePanel}><h2>Active Escalations</h2><div className={styles.tableScroll}><table className={styles.dataTable}><thead><tr><th>Client</th><th>Applicant</th><th>Issue</th><th>Days Overdue</th><th>Severity</th><th>Date Escalated</th><th>Actions</th></tr></thead><tbody>{ESCALATIONS.map((item) => <tr key={item.client}><td>{item.client}</td><td>{item.applicant}</td><td>{item.issue}</td><td className={item.days !== '-' ? styles.redText : ''}>{item.days}</td><td><StatusPill>{item.severity}</StatusPill></td><td>{item.date}</td><td><div className={styles.iconActions}><button><FiCheckCircle /></button><button><FiRefreshCw /></button></div></td></tr>)}</tbody></table></div></section>
       <section className={styles.largePanel}><h2>Upcoming Deadlines</h2><div className={styles.tableScroll}><table className={styles.dataTable}><thead><tr><th>Client</th><th>Applicant</th><th>Deadline</th><th>Time Remaining</th><th>Status</th><th>Actions</th></tr></thead><tbody>{ESCALATIONS.map((item) => <tr key={`deadline-${item.client}`}><td>{item.client}</td><td>{item.applicant}</td><td>2026-05-21</td><td className={item.days !== '-' ? styles.redText : ''}>{item.days}</td><td><StatusPill>{item.severity}</StatusPill></td><td><button className={styles.secondaryButton}>Monitor</button></td></tr>)}</tbody></table></div></section>
@@ -490,7 +1223,7 @@ function DeadlinesPage() {
 function FeedbackPage() {
   return (
     <>
-      <PageHeader section="feedback" />
+      <PageHeader />
       <div className={cn(styles.stats, styles.statsThree)}><StatCard label="Pending Feedback" value="1" foot="Requiring attention" icon={FiFileText} /><StatCard label="Awaiting Approval" value="2" foot="Next 48 hours" icon={FiTarget} /><StatCard label="Approved Today" value="1" foot="Deadlines at risk" icon={FiTrendingUp} /></div>
       <section className={styles.largePanel}><h2>Client Feedback</h2><div className={styles.feedbackList}>{FEEDBACK_ITEMS.map((item) => <article className={styles.feedbackCard} key={item.id}><div className={styles.feedbackTop}><div><strong>{item.id}</strong> <StatusPill>{item.state}</StatusPill><p>{item.company} • {item.applicant}</p></div><span className={item.tone === 'positive' ? styles.positive : styles.negative}>{item.tone === 'positive' ? <FiThumbsUp /> : <FiThumbsDown />} {item.tone === 'positive' ? 'Positive' : 'Negative'}</span></div><p>{item.message}</p><div className={styles.feedbackFoot}><small>Received: 2026-05-20</small><div><button className={styles.secondaryButton}>Respond</button><button className={styles.secondaryButton}>Resolve</button><button className={styles.linkButton}>Forward to Applicant</button></div></div></article>)}</div></section>
       <section className={styles.largePanel}><h2>Approval Queue</h2><div className={styles.approvalList}>{APPROVAL_QUEUE.map((item) => <article className={styles.approvalCard} key={item.id}><div className={styles.approvalHead}><div><strong>{item.id}</strong> <StatusPill>{item.priority}</StatusPill><p>{item.company} • {item.applicant}</p></div><small>2026-05-20</small></div><textarea placeholder="Add approval notes..." /><div><button className={styles.primaryButton}><FiSave /> Approve</button><button className={styles.secondaryButton}><FiX /> Request Changes</button></div></article>)}</div></section>
@@ -498,13 +1231,298 @@ function FeedbackPage() {
   );
 }
 
-function PerformancePage() {
+function PerformancePage({
+  data,
+  isLoading,
+  error,
+}) {
+  if (isLoading) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>
+          Loading team performance...
+        </h2>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className={styles.largePanel}>
+        <h2>
+          Team performance could not be loaded
+        </h2>
+        <p>{error}</p>
+      </section>
+    );
+  }
+
+  const members =
+    data?.members || [];
+
+  const applicants =
+    members.filter(
+      (member) =>
+        member.roleType ===
+        'Applicant'
+    );
+
+  const ratedWorkItems =
+    members.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.ratingCount ||
+          0
+        ),
+      0
+    );
+
+  const weightedRatingTotal =
+    members.reduce(
+      (total, member) =>
+        total +
+        (
+          Number(
+            member.qualityRating ||
+            0
+          ) *
+          Number(
+            member.ratingCount ||
+            0
+          )
+        ),
+      0
+    );
+
+  const teamRating =
+    ratedWorkItems > 0
+      ? weightedRatingTotal /
+        ratedWorkItems
+      : 0;
+
+  const applicantCompletion =
+    applicants.length > 0
+      ? Math.round(
+          applicants.reduce(
+            (total, applicant) =>
+              total +
+              Number(
+                applicant
+                  .completionRate ||
+                0
+              ),
+            0
+          ) /
+          applicants.length
+        )
+      : 0;
+
+  const trackedWork =
+    members.reduce(
+      (total, member) =>
+        total +
+        Number(
+          member.completedWork ||
+          0
+        ),
+      0
+    );
+
+  const orderedMembers =
+    [...members].sort(
+      (a, b) => {
+        const ratingDifference =
+          Number(
+            b.qualityRating || 0
+          ) -
+          Number(
+            a.qualityRating || 0
+          );
+
+        if (ratingDifference) {
+          return ratingDifference;
+        }
+
+        return a.fullName.localeCompare(
+          b.fullName
+        );
+      }
+    );
+
   return (
     <>
-      <PageHeader section="performance" />
-      <div className={styles.stats}><StatCard label="Total Applications" value="328" foot="All time" icon={FiFileText} /><StatCard label="Completion Rate" value="89%" foot="Team average" icon={FiTarget} /><StatCard label="Quality Score" value="4.6/5.0" foot="Average Rating" icon={FiTrendingUp} /><StatCard label="On-Time Delivery" value="94%" foot="Meet deadlines" icon={FiUsers} /></div>
-      <section className={styles.largePanel}><h2>Top Performers</h2><div className={styles.performers}>{[['Sarah Chen',42,94],['David Martinez',46,95],['Rachel Green',40,92],['Emma Wilson',47,91]].map(([name,tasks,percent], index) => <div className={styles.performer} key={name}><div><span>{index + 1}</span><div><strong>{name}</strong><p>{tasks} tasks completed</p></div><b>{percent}%</b></div><span className={styles.performerTrack}><i style={{ width: `${percent}%` }} /></span></div>)}</div></section>
-      <div className={styles.chartGrid}><section className={styles.chartPlaceholder}><h2>Weekly Performance Trend</h2><p>Chart visualization placeholder</p></section><section className={styles.chartPlaceholder}><h2>Application Status Distribution</h2><p>Chart visualization placeholder</p></section></div>
+      <PageHeader />
+
+      <div className={styles.stats}>
+        <StatCard
+          label="Team Members"
+          value={members.length}
+          foot="Direct reports"
+          icon={FiUsers}
+        />
+
+        <StatCard
+          label="Tracked Work"
+          value={trackedWork}
+          foot="Completed applications + sourced links"
+          icon={FiFileText}
+        />
+
+        <StatCard
+          label="Team Client Rating"
+          value={
+            ratedWorkItems > 0
+              ? `${teamRating.toFixed(
+                  1
+                )}/5.0`
+              : '—'
+          }
+          foot={
+            ratedWorkItems > 0
+              ? `${ratedWorkItems} rated work item${
+                  ratedWorkItems === 1
+                    ? ''
+                    : 's'
+                }`
+              : 'No rated work yet'
+          }
+          icon={FiStar}
+        />
+
+        <StatCard
+          label="Applicant Completion"
+          value={
+            `${applicantCompletion}%`
+          }
+          foot="Applicant team average"
+          icon={FiTrendingUp}
+        />
+      </div>
+
+      <section
+        className={
+          styles.largePanel
+        }
+      >
+        <h2>
+          Personnel Performance
+        </h2>
+
+        <div
+          className={
+            styles.tableScroll
+          }
+        >
+          <table
+            className={
+              styles.dataTable
+            }
+          >
+            <thead>
+              <tr>
+                <th>
+                  Team Member
+                </th>
+                <th>Role</th>
+                <th>
+                  Client Rating
+                </th>
+                <th>
+                  Rated Work
+                </th>
+                <th>
+                  Completed / Sourced
+                </th>
+                <th>
+                  Completion
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {orderedMembers.map(
+                (member) => {
+                  const ratingCount =
+                    Number(
+                      member.ratingCount ||
+                      0
+                    );
+
+                  return (
+                    <tr
+                      key={member.id}
+                    >
+                      <td>
+                        <strong>
+                          {
+                            member.fullName
+                          }
+                        </strong>
+
+                        <small>
+                          {member.email ||
+                            'No email available'}
+                        </small>
+                      </td>
+
+                      <td>
+                        {
+                          member.roleType
+                        }
+                      </td>
+
+                      <td>
+                        {ratingCount > 0
+                          ? `${Number(
+                              member
+                                .qualityRating ||
+                                0
+                            ).toFixed(
+                              1
+                            )}/5`
+                          : 'Not rated'}
+                      </td>
+
+                      <td>
+                        {ratingCount}
+                      </td>
+
+                      <td>
+                        {Number(
+                          member.completedWork ||
+                          0
+                        )}
+                      </td>
+
+                      <td>
+                        {member.completionRate ===
+                        null
+                          ? '—'
+                          : `${Number(
+                              member
+                                .completionRate ||
+                                0
+                            )}%`}
+                      </td>
+                    </tr>
+                  );
+                }
+              )}
+
+              {orderedMembers.length ===
+                0 && (
+                <tr>
+                  <td colSpan="6">
+                    No personnel are assigned
+                    to this Chief Applicant yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }
@@ -513,7 +1531,7 @@ function SettingsPage() {
   const [toggles, setToggles] = useState({ email: true, deadline: true, escalation: true, team: false });
   return (
     <>
-      <PageHeader section="settings" />
+      <PageHeader />
       <div className={styles.settingsContent}>
         <Avatar size="large" />
         <h2>Personal Information</h2>
@@ -528,8 +1546,258 @@ function SettingsPage() {
 
 export default function ChiefApplicantPortal() {
   const router = useRouter();
-  const section = getSection(router);
-  const page = section === 'team' ? <TeamPage /> : section === 'clients' ? <ClientsPage /> : section === 'workshop' ? <WorkshopPage /> : section === 'review' ? <ApplicationReviewPage /> : section === 'deadlines' ? <DeadlinesPage /> : section === 'feedback' ? <FeedbackPage /> : section === 'performance' ? <PerformancePage /> : section === 'settings' ? <SettingsPage /> : <DashboardPage />;
-  const [title] = PAGE_META[section] || PAGE_META.dashboard;
-  return <><Head><title>{title} | ApplyLoop</title></Head><ChiefShell section={section}>{page}</ChiefShell></>;
+
+  const {
+    user,
+    logout,
+  } = useAuth();
+
+  const [
+    supervisionData,
+    setSupervisionData,
+  ] = useState({
+    members: [],
+    summary: {
+      teamMembers: 0,
+      applicants: 0,
+      linkers: 0,
+      ratedMembers: 0,
+      ratedWorkItems: 0,
+    },
+  });
+
+  const [
+    isLoadingSupervision,
+    setIsLoadingSupervision,
+  ] = useState(true);
+
+  const [
+    supervisionError,
+    setSupervisionError,
+  ] = useState('');
+
+  useEffect(() => {
+    if (
+      user?.role &&
+      user.role !==
+        USER_ROLES.CHIEF_APPLICANT
+    ) {
+      router.replace(
+        getRoleHome(user.role)
+      );
+    }
+  }, [
+    router,
+    user?.role,
+  ]);
+
+  useEffect(() => {
+    if (
+      !router.isReady ||
+      user?.role !==
+        USER_ROLES.CHIEF_APPLICANT
+    ) {
+      return undefined;
+    }
+
+    let active = true;
+
+    const loadSupervision =
+      async () => {
+        setIsLoadingSupervision(
+          true
+        );
+        setSupervisionError('');
+
+        try {
+          const accessToken =
+            await getChiefAccessToken();
+
+          const response =
+            await fetch(
+              '/api/chief-applicant/team',
+              {
+                cache: 'no-store',
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (
+            !response.ok ||
+            !Array.isArray(
+              result.members
+            )
+          ) {
+            throw new Error(
+              result.error ||
+                'Your supervision team could not be loaded.'
+            );
+          }
+
+          if (active) {
+            setSupervisionData({
+              members:
+                result.members,
+              summary:
+                result.summary || {
+                  teamMembers: 0,
+                  applicants: 0,
+                  linkers: 0,
+                  ratedMembers: 0,
+                  ratedWorkItems: 0,
+                },
+            });
+          }
+        } catch (loadError) {
+          if (active) {
+            setSupervisionData({
+              members: [],
+              summary: {
+                teamMembers: 0,
+                applicants: 0,
+                linkers: 0,
+                ratedMembers: 0,
+                ratedWorkItems: 0,
+              },
+            });
+
+            setSupervisionError(
+              loadError?.message ||
+                'Your supervision team could not be loaded.'
+            );
+          }
+        } finally {
+          if (active) {
+            setIsLoadingSupervision(
+              false
+            );
+          }
+        }
+      };
+
+    loadSupervision();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    router.isReady,
+    user?.role,
+  ]);
+
+  const section =
+    getSection(router);
+
+  const metadata =
+    ROLE_PAGE_META[
+      USER_ROLES.CHIEF_APPLICANT
+    ]?.[section] || [
+      'Chief Applicant Workspace',
+      'Supervise Applicants and operational work.',
+    ];
+
+  const navigation =
+    (
+      ROLE_NAVIGATION[
+        USER_ROLES.CHIEF_APPLICANT
+      ] || []
+    ).map((item) => ({
+      ...item,
+      section:
+        item.href ===
+        '/chief-applicant'
+          ? 'dashboard'
+          : String(item.href)
+              .split('?')[0]
+              .split('/')
+              .filter(Boolean)
+              .pop() ||
+            'dashboard',
+    }));
+
+  const page =
+    section === 'team'
+      ? (
+          <TeamPage
+            data={supervisionData}
+            isLoading={
+              isLoadingSupervision
+            }
+            error={
+              supervisionError
+            }
+          />
+        )
+      : section === 'clients'
+        ? <ClientsPage />
+        : section === 'workshop'
+          ? <WorkshopPage />
+          : section === 'review'
+            ? <ApplicationReviewPage />
+            : section === 'deadlines'
+              ? <DeadlinesPage />
+              : section === 'feedback'
+                ? <FeedbackPage />
+                : section === 'performance'
+                  ? (
+                      <PerformancePage
+                        data={supervisionData}
+                        isLoading={
+                          isLoadingSupervision
+                        }
+                        error={
+                          supervisionError
+                        }
+                      />
+                    )
+                  : section === 'settings'
+                    ? <SettingsPage />
+                    : (
+                        <DashboardPage
+                          data={supervisionData}
+                          isLoading={
+                            isLoadingSupervision
+                          }
+                          error={
+                            supervisionError
+                          }
+                        />
+                      );
+
+  return (
+    <>
+      <Head>
+        <title>
+          {metadata[0]} | ApplyLoop
+        </title>
+
+        <meta
+          name="description"
+          content={metadata[1]}
+        />
+      </Head>
+
+      <WorkspaceShell
+        navigation={navigation}
+        activeSection={section}
+        homeHref="/chief-applicant"
+        title={metadata[0]}
+        subtitle={metadata[1]}
+        workspaceLabel="Chief Workspace"
+        roleLabel="Chief Applicant"
+        user={user}
+        onLogout={logout}
+      >
+        {page}
+      </WorkspaceShell>
+    </>
+  );
 }

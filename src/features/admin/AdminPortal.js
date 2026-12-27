@@ -1,10 +1,21 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Image from 'next/image';
 import { useRouter } from 'next/router';
-import { FiLogOut } from 'react-icons/fi';
+import {
+  FiBriefcase,
+  FiLink,
+  FiLogOut,
+  FiUsers,
+} from 'react-icons/fi';
 import { HiOutlineUserGroup } from 'react-icons/hi';
 import ClientManagementWorkspace from '../../shared/components/ClientManagementWorkspace';
+import LinkerManagementPage from './LinkerManagementPage';
+import ChiefApplicantManagementPage from './ChiefApplicantManagementPage';
+import {
+  AddNewApplicantModal,
+  ApplicantsManagementPage,
+} from '../owner/OwnerPortal';
 import { useAuth } from '../../shared/context/AuthContext';
 import {
   getRoleHome,
@@ -19,6 +30,22 @@ export default function AdminPortal() {
     isLoading,
     logout,
   } = useAuth();
+
+  const [section, setSection] = useState('clients');
+
+  const [
+    workforceContext,
+    setWorkforceContext,
+  ] = useState(null);
+  const [
+    applicantRefreshKey,
+    setApplicantRefreshKey,
+  ] = useState(0);
+  const [applicantModal, setApplicantModal] = useState({
+    open: false,
+    credentials: null,
+    context: 'created',
+  });
 
   useEffect(() => {
     if (isLoading) {
@@ -77,7 +104,7 @@ export default function AdminPortal() {
         />
       </Head>
 
-      <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
+      <div className="applyloop-glance-scope min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block">
           <div className="flex h-24 items-center border-b border-slate-200 px-6">
             <div className="flex items-center gap-3">
@@ -102,12 +129,61 @@ export default function AdminPortal() {
             </div>
           </div>
 
-          <nav className="p-4">
-            <div className="flex items-center gap-3 rounded-xl bg-blue-50 px-4 py-3.5 text-sm font-semibold text-blue-700">
+          <nav className="space-y-2 p-4">
+            <button
+              type="button"
+              onClick={() => setSection('clients')}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'clients'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
               <HiOutlineUserGroup className="h-5 w-5" />
-
               <span>Client Management</span>
-            </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('applicants')}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'applicants'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <FiBriefcase className="h-5 w-5" />
+              <span>Applicants Management</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection('chief-applicants');
+                setWorkforceContext(null);
+              }}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'chief-applicants'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <FiUsers className="h-5 w-5" />
+              <span>Chief Applicants</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('linkers')}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'linkers'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <FiLink className="h-5 w-5" />
+              <span>Linker Management</span>
+            </button>
           </nav>
 
           <div className="absolute bottom-0 left-0 right-0 border-t border-slate-200 p-4">
@@ -171,8 +247,121 @@ export default function AdminPortal() {
           </header>
 
           <main className="min-w-0 max-w-full overflow-x-hidden px-5 py-9 sm:px-8 lg:py-10">
-            <ClientManagementWorkspace mode="admin" />
+            {workforceContext &&
+              ['applicants', 'linkers'].includes(
+                section
+              ) && (
+              <div className="mb-6 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-white to-indigo-50 p-5 shadow-sm">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-600">
+                      Management Context
+                    </p>
+
+                    <p className="mt-1 text-sm font-bold text-slate-900">
+                      {workforceContext.clientName ||
+                        'Client service team'}
+                    </p>
+
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      {workforceContext.applicantName
+                        ? `Focus: ${workforceContext.applicantName}. `
+                        : ''}
+                      {workforceContext.reason ===
+                      'linker-coverage'
+                        ? 'Resolve missing Linker coverage for this Applicant.'
+                        : workforceContext.reason ===
+                            'applicant-health'
+                          ? 'Review this Applicant’s workforce status before continuing Client work.'
+                          : 'Manage the Applicants serving this Client.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSection(
+                        'clients'
+                      );
+                      setWorkforceContext(
+                        null
+                      );
+                    }}
+                    className="inline-flex flex-shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-xs font-bold text-blue-700 shadow-sm transition hover:bg-blue-50"
+                  >
+                    Back to Client Management
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {section === 'clients' ? (
+              <ClientManagementWorkspace
+                mode="admin"
+                onAdminIntervention={(
+                  targetSection,
+                  context
+                ) => {
+                  setWorkforceContext({
+                    targetSection,
+                    ...context,
+                  });
+
+                  setSection(
+                    targetSection
+                  );
+                }}
+              />
+            ) : section === 'linkers' ? (
+              <LinkerManagementPage
+                managementContext={
+                  workforceContext
+                }
+              />
+            ) : section === 'chief-applicants' ? (
+              <ChiefApplicantManagementPage />
+            ) : (
+              <ApplicantsManagementPage
+                mode="admin"
+                refreshKey={applicantRefreshKey}
+                managementContext={
+                  workforceContext
+                }
+                openAddApplicant={() =>
+                  setApplicantModal({
+                    open: true,
+                    credentials: null,
+                    context: 'created',
+                  })
+                }
+                onPasswordReset={(credentials) =>
+                  setApplicantModal({
+                    open: true,
+                    credentials,
+                    context: 'reset',
+                  })
+                }
+              />
+            )}
           </main>
+
+          <AddNewApplicantModal
+            open={applicantModal.open}
+            initialCredentials={applicantModal.credentials}
+            credentialContext={applicantModal.context}
+            onClose={() =>
+              setApplicantModal({
+                open: false,
+                credentials: null,
+                context: 'created',
+              })
+            }
+            onCreated={() =>
+              setApplicantRefreshKey(
+                (current) => current + 1
+              )
+            }
+          />
         </div>
       </div>
     </>

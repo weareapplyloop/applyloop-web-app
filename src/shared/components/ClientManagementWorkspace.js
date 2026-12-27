@@ -26,6 +26,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import PasswordResetConfirmationModal from './PasswordResetConfirmationModal';
+import SubscriptionOperationsPanel from './SubscriptionOperationsPanel';
 import { HiOutlineUserGroup } from 'react-icons/hi';
 import { createClient } from '../../lib/supabase/client';
 import {
@@ -650,8 +651,1364 @@ function MetricCard({ label, value, tone }) {
   );
 }
 
+function useClientAllocation(clientId) {
+  const [
+    allocation,
+    setAllocation,
+  ] = useState(null);
+
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(true);
+
+  const [
+    loadError,
+    setLoadError,
+  ] = useState('');
+
+
+  const loadAllocation =
+    useCallback(
+      async () => {
+        if (!clientId) {
+          return;
+        }
+
+        setIsLoading(true);
+        setLoadError('');
+
+        try {
+          const accessToken =
+            await getAccessToken();
+
+          const response =
+            await fetch(
+              `/api/admin/clients/${clientId}/targets`,
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (!response.ok) {
+            throw new Error(
+              result.error ||
+                'Client allocation could not be loaded.'
+            );
+          }
+
+          setAllocation(
+            result.allocation
+          );
+        } catch (loadFailure) {
+          setLoadError(
+            loadFailure?.message ||
+              'Client allocation could not be loaded.'
+          );
+        } finally {
+          setIsLoading(false);
+        }
+      },
+      [clientId]
+    );
+
+
+  useEffect(() => {
+    loadAllocation();
+  }, [loadAllocation]);
+
+
+  useEffect(() => {
+    const handleSubscriptionUpdate =
+      (event) => {
+        if (
+          !event.detail?.clientId ||
+          event.detail.clientId ===
+            clientId
+        ) {
+          loadAllocation();
+        }
+      };
+
+    window.addEventListener(
+      'applyloop:subscription-updated',
+      handleSubscriptionUpdate
+    );
+
+    return () => {
+      window.removeEventListener(
+        'applyloop:subscription-updated',
+        handleSubscriptionUpdate
+      );
+    };
+  }, [
+    clientId,
+    loadAllocation,
+  ]);
+
+
+  return {
+    allocation,
+    setAllocation,
+    isLoading,
+    loadError,
+    loadAllocation,
+  };
+}
+
+
+function TargetAllocationPanel({
+  clientId,
+  canEdit = false,
+  allocation,
+  setAllocation,
+  isLoading,
+  loadError,
+  loadAllocation,
+}) {
+  const [
+    draftTargets,
+    setDraftTargets,
+  ] = useState({});
+
+  const [
+    isSaving,
+    setIsSaving,
+  ] = useState(false);
+
+  const [
+    error,
+    setError,
+  ] = useState('');
+
+  const [
+    successMessage,
+    setSuccessMessage,
+  ] = useState('');
+
+
+  const applyAllocation = (
+    nextAllocation
+  ) => {
+    setAllocation(
+      nextAllocation
+    );
+
+    setDraftTargets(
+      Object.fromEntries(
+        (
+          nextAllocation
+            ?.applicants || []
+        ).map(
+          (applicant) => [
+            applicant.id,
+            String(
+              applicant.target || 0
+            ),
+          ]
+        )
+      )
+    );
+  };
+
+
+  useEffect(() => {
+    if (!allocation) {
+      setDraftTargets({});
+      return;
+    }
+
+    setDraftTargets(
+      Object.fromEntries(
+        allocation.applicants.map(
+          (applicant) => [
+            applicant.id,
+            String(
+              applicant.target || 0
+            ),
+          ]
+        )
+      )
+    );
+  }, [allocation]);
+
+
+  const draftTotal =
+    allocation
+      ? allocation.applicants.reduce(
+          (
+            total,
+            applicant
+          ) =>
+            total +
+            Number(
+              draftTargets[
+                applicant.id
+              ] || 0
+            ),
+          0
+        )
+      : 0;
+
+
+  const amountOver =
+    allocation
+      ? Math.max(
+          0,
+          draftTotal -
+            allocation.allowance
+        )
+      : 0;
+
+
+  const unallocated =
+    allocation
+      ? Math.max(
+          0,
+          allocation.allowance -
+            draftTotal
+        )
+      : 0;
+
+
+  const saveTargets =
+    async () => {
+      if (
+        !allocation ||
+        amountOver > 0
+      ) {
+        return;
+      }
+
+      setIsSaving(true);
+      setError('');
+      setSuccessMessage('');
+
+      try {
+        const accessToken =
+          await getAccessToken();
+
+        const response =
+          await fetch(
+            `/api/admin/clients/${clientId}/targets`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+                'Content-Type':
+                  'application/json',
+              },
+              body:
+                JSON.stringify({
+                  targets:
+                    allocation.applicants.map(
+                      (
+                        applicant
+                      ) => ({
+                        applicantId:
+                          applicant.id,
+                        applicationTarget:
+                          Number(
+                            draftTargets[
+                              applicant.id
+                            ] || 0
+                          ),
+                      })
+                    ),
+                }),
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(() => ({}));
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'Applicant targets could not be saved.'
+          );
+        }
+
+        applyAllocation(
+          result.allocation
+        );
+
+        setSuccessMessage(
+          'Applicant targets updated.'
+        );
+      } catch (
+        saveError
+      ) {
+        setError(
+          saveError?.message ||
+            'Applicant targets could not be saved.'
+        );
+      } finally {
+        setIsSaving(false);
+      }
+    };
+
+
+  const formatPeriodDate = (
+    value
+  ) => {
+    if (!value) {
+      return 'Not available';
+    }
+
+    return new Date(
+      `${value}T12:00:00`
+    ).toLocaleDateString(
+      'en-US',
+      {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }
+    );
+  };
+
+
+  if (
+    isLoading &&
+    !allocation
+  ) {
+    return (
+      <div className="mx-6 mb-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:mx-8">
+        <div className="flex items-center gap-3">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-100 border-t-blue-600" />
+
+          <p className="text-sm font-medium text-slate-600">
+            Loading Applicant targets...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+
+  if (
+    loadError &&
+    !allocation
+  ) {
+    return (
+      <div className="mx-6 mb-7 rounded-3xl border border-red-200 bg-red-50 p-6 sm:mx-8">
+        <p className="text-sm font-semibold text-red-700">
+          {loadError}
+        </p>
+
+        <button
+          type="button"
+          onClick={
+            loadAllocation
+          }
+          className="mt-4 rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+
+  if (!allocation) {
+    return null;
+  }
+
+
+  return (
+    <div
+      id={`client-target-allocation-${clientId}`}
+      className="mx-6 mb-7 scroll-mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:mx-8 sm:p-7"
+    >
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600">
+            Internal Operations
+          </p>
+
+          <h3 className="mt-2 text-xl font-bold text-slate-950">
+            Application Target Allocation
+          </h3>
+
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Distribute this Client&apos;s
+            subscription-period workload
+            across the Applicants assigned
+            to them. These numbers are not
+            visible to the Client.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 lg:text-right">
+          <p className="text-xs font-bold uppercase tracking-wide text-blue-600">
+            Period allowance
+          </p>
+
+          <p className="mt-1 text-2xl font-bold text-blue-950">
+            {allocation.allowance}
+          </p>
+
+          <p className="mt-1 text-xs text-blue-700">
+            {formatPeriodDate(
+              allocation.periodStart
+            )}
+            {' – '}
+            {formatPeriodDate(
+              allocation.periodEnd
+            )}
+          </p>
+        </div>
+      </div>
+
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl bg-slate-50 p-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+            Allowance
+          </p>
+
+          <p className="mt-2 text-2xl font-bold text-slate-950">
+            {allocation.allowance}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-blue-50 p-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-blue-500">
+            Allocated
+          </p>
+
+          <p className="mt-2 text-2xl font-bold text-blue-950">
+            {draftTotal}
+          </p>
+        </div>
+
+        <div
+          className={cn(
+            'rounded-2xl p-4',
+            amountOver > 0
+              ? 'bg-red-50'
+              : 'bg-emerald-50'
+          )}
+        >
+          <p
+            className={cn(
+              'text-xs font-bold uppercase tracking-wide',
+              amountOver > 0
+                ? 'text-red-500'
+                : 'text-emerald-600'
+            )}
+          >
+            {amountOver > 0
+              ? 'Over allowance'
+              : 'Unallocated'}
+          </p>
+
+          <p
+            className={cn(
+              'mt-2 text-2xl font-bold',
+              amountOver > 0
+                ? 'text-red-800'
+                : 'text-emerald-800'
+            )}
+          >
+            {amountOver > 0
+              ? amountOver
+              : unallocated}
+          </p>
+        </div>
+      </div>
+
+
+      {amountOver > 0 && (
+        <div className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          Targets exceed the Client&apos;s
+          subscription allowance by{' '}
+          {amountOver}{' '}
+          application
+          {amountOver === 1
+            ? ''
+            : 's'}.
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {error}
+        </div>
+      )}
+
+      {successMessage && (
+        <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
+          {successMessage}
+        </div>
+      )}
+
+
+      {allocation.applicants.length ===
+      0 ? (
+        <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-9 text-center">
+          <p className="font-semibold text-slate-700">
+            No Applicants are assigned to
+            this Client yet.
+          </p>
+
+          <p className="mt-2 text-sm text-slate-500">
+            Assign an Applicant first, then
+            their period target can be
+            managed here.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-5 py-4 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Applicant
+                  </th>
+
+                  <th className="px-5 py-4 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Completed
+                  </th>
+
+                  <th className="px-5 py-4 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Remaining
+                  </th>
+
+                  <th className="px-5 py-4 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Progress
+                  </th>
+
+                  <th className="px-5 py-4 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Period Target
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {allocation.applicants.map(
+                  (
+                    applicant
+                  ) => {
+                    const draftTarget =
+                      Number(
+                        draftTargets[
+                          applicant.id
+                        ] || 0
+                      );
+
+                    const draftRemaining =
+                      Math.max(
+                        0,
+                        draftTarget -
+                          applicant.completed
+                      );
+
+                    const progress =
+                      draftTarget > 0
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              (
+                                applicant.completed /
+                                draftTarget
+                              ) * 100
+                            )
+                          )
+                        : 0;
+
+                    return (
+                      <tr
+                        key={
+                          applicant.id
+                        }
+                        className="border-t border-slate-100"
+                      >
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-slate-900">
+                            {
+                              applicant.fullName
+                            }
+                          </p>
+
+                          <p className="mt-1 text-xs text-slate-500">
+                            {
+                              applicant.email
+                            }
+                          </p>
+                        </td>
+
+                        <td className="px-5 py-4 text-sm font-semibold text-slate-800">
+                          {
+                            applicant.completed
+                          }
+                        </td>
+
+                        <td className="px-5 py-4 text-sm font-semibold text-slate-800">
+                          {
+                            draftRemaining
+                          }
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <div className="w-28">
+                            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className="h-full rounded-full bg-blue-600"
+                                style={{
+                                  width:
+                                    `${progress}%`,
+                                }}
+                              />
+                            </div>
+
+                            <p className="mt-1.5 text-xs text-slate-500">
+                              {progress}%
+                            </p>
+                          </div>
+                        </td>
+
+                        <td className="px-5 py-4">
+                          {canEdit ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={
+                                draftTargets[
+                                  applicant.id
+                                ] ?? '0'
+                              }
+                              onChange={(
+                                event
+                              ) => {
+                                const value =
+                                  event
+                                    .target
+                                    .value;
+
+                                setDraftTargets(
+                                  (
+                                    current
+                                  ) => ({
+                                    ...current,
+                                    [
+                                      applicant.id
+                                    ]:
+                                      value,
+                                  })
+                                );
+
+                                setSuccessMessage(
+                                  ''
+                                );
+                              }}
+                              className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                            />
+                          ) : (
+                            <span className="text-sm font-bold text-slate-900">
+                              {
+                                applicant.target
+                              }
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  }
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+
+      {canEdit &&
+        allocation.applicants.length >
+          0 && (
+          <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs leading-5 text-slate-500">
+              You may leave part of the
+              allowance unallocated. The
+              combined targets simply cannot
+              exceed{' '}
+              {allocation.allowance}.
+            </p>
+
+            <button
+              type="button"
+              onClick={
+                saveTargets
+              }
+              disabled={
+                isSaving ||
+                amountOver > 0
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FiCheckCircle />
+
+              {isSaving
+                ? 'Saving...'
+                : 'Save Targets'}
+            </button>
+          </div>
+        )}
+    </div>
+  );
+}
+
+
+function ClientServiceTeamPanel({
+  allocation,
+  isLoading,
+  error,
+  onRetry,
+  clientId,
+  clientName,
+  onAdminIntervention,
+}) {
+  const intervene = (
+    section,
+    context = {}
+  ) => {
+    if (
+      typeof onAdminIntervention !==
+      'function'
+    ) {
+      return;
+    }
+
+    onAdminIntervention(
+      section,
+      {
+        clientId,
+        clientName,
+        ...context,
+      }
+    );
+  };
+  if (
+    isLoading &&
+    !allocation
+  ) {
+    return (
+      <div className="mx-6 mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm sm:mx-8">
+        <div className="animate-pulse p-6 sm:p-7">
+          <div className="h-4 w-24 rounded bg-slate-200" />
+          <div className="mt-3 h-7 w-48 rounded bg-slate-200" />
+          <div className="mt-7 grid gap-4 sm:grid-cols-3">
+            {[1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="h-24 rounded-2xl bg-slate-100"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+
+  if (
+    error &&
+    !allocation
+  ) {
+    return (
+      <div className="mx-6 mb-7 rounded-3xl border border-red-200 bg-red-50 p-6 sm:mx-8">
+        <p className="text-sm font-bold text-red-700">
+          Service Team unavailable
+        </p>
+
+        <p className="mt-1 text-sm text-red-600">
+          {error}
+        </p>
+
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+
+  const applicants =
+    allocation?.applicants || [];
+
+  const coveredApplicants =
+    applicants.filter(
+      (applicant) =>
+        Boolean(applicant.linker)
+    );
+
+  const uncoveredApplicants =
+    applicants.filter(
+      (applicant) =>
+        !applicant.linker
+    );
+
+  const periodTarget =
+    applicants.reduce(
+      (total, applicant) =>
+        total +
+        Number(
+          applicant.target || 0
+        ),
+      0
+    );
+
+  const periodCompleted =
+    applicants.reduce(
+      (total, applicant) =>
+        total +
+        Number(
+          applicant.completed || 0
+        ),
+      0
+    );
+
+  const periodProgress =
+    periodTarget > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (
+              periodCompleted /
+              periodTarget
+            ) * 100
+          )
+        )
+      : 0;
+
+  const coveragePercent =
+    applicants.length > 0
+      ? Math.round(
+          (
+            coveredApplicants.length /
+            applicants.length
+          ) * 100
+        )
+      : 0;
+
+
+  return (
+    <div className="mx-6 mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm sm:mx-8">
+      <div className="relative overflow-hidden border-b border-blue-100 bg-gradient-to-br from-blue-50 via-white to-indigo-50 px-6 py-6 sm:px-7">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-blue-200/30 blur-3xl" />
+
+        <div className="pointer-events-none absolute -bottom-20 left-1/3 h-40 w-40 rounded-full bg-indigo-200/20 blur-3xl" />
+
+        <div className="relative">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">
+            Management View
+          </p>
+
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h3 className="text-xl font-bold tracking-tight text-slate-950">
+                Service Team
+              </h3>
+
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+                Monitor the Applicants serving this
+                Client, their Linker coverage and
+                current-period delivery.
+              </p>
+            </div>
+
+            <span
+              className={`inline-flex w-fit rounded-full px-3 py-1.5 text-xs font-bold ${
+                uncoveredApplicants.length > 0
+                  ? 'bg-amber-100 text-amber-700'
+                  : applicants.length > 0
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {uncoveredApplicants.length > 0
+                ? `${uncoveredApplicants.length} coverage warning${
+                    uncoveredApplicants.length === 1
+                      ? ''
+                      : 's'
+                  }`
+                : applicants.length > 0
+                  ? 'Team covered'
+                  : 'No team assigned'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+
+      <div className="p-6 sm:p-7">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Applicants
+            </p>
+
+            <p className="mt-2 text-2xl font-bold text-slate-950">
+              {applicants.length}
+            </p>
+
+            <p className="mt-1 text-xs text-slate-500">
+              assigned to this Client
+            </p>
+          </div>
+
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Linker Coverage
+            </p>
+
+            <p className="mt-2 text-2xl font-bold text-slate-950">
+              {coveragePercent}%
+            </p>
+
+            <p className="mt-1 text-xs text-slate-500">
+              {coveredApplicants.length} of{' '}
+              {applicants.length} Applicants
+            </p>
+          </div>
+
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Period Progress
+            </p>
+
+            <p className="mt-2 text-2xl font-bold text-slate-950">
+              {periodProgress}%
+            </p>
+
+            <p className="mt-1 text-xs text-slate-500">
+              {periodCompleted} / {periodTarget}{' '}
+              target
+            </p>
+          </div>
+
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Unallocated
+            </p>
+
+            <p className="mt-2 text-2xl font-bold text-slate-950">
+              {allocation?.unallocated || 0}
+            </p>
+
+            <p className="mt-1 text-xs text-slate-500">
+              of {allocation?.allowance || 0}{' '}
+              applications
+            </p>
+          </div>
+        </div>
+
+
+        {typeof onAdminIntervention ===
+          'function' && (
+          <div className="mt-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="mr-auto min-w-[180px] px-2 py-1">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                Management intervention
+              </p>
+
+              <p className="mt-1 text-xs text-slate-500">
+                Act on workforce issues without
+                entering the operational workflow.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                intervene(
+                  'applicants',
+                  {
+                    reason:
+                      'client-team',
+                  }
+                )
+              }
+              className="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-xs font-bold text-blue-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-blue-50"
+            >
+              Manage Applicant Team
+            </button>
+
+            {uncoveredApplicants.length >
+              0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  intervene(
+                    'linkers',
+                    {
+                      reason:
+                        'linker-coverage',
+                      applicantId:
+                        uncoveredApplicants[
+                          0
+                        ]?.id,
+                      applicantName:
+                        uncoveredApplicants[
+                          0
+                        ]?.fullName,
+                    }
+                  )
+                }
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-sm transition hover:-translate-y-0.5 hover:bg-amber-100"
+              >
+                Manage Linker Coverage
+              </button>
+            )}
+
+            {(allocation?.unallocated ||
+              0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById(
+                      `client-target-allocation-${clientId}`
+                    )
+                    ?.scrollIntoView({
+                      behavior:
+                        'smooth',
+                      block:
+                        'start',
+                    });
+                }}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-100"
+              >
+                Adjust Targets
+              </button>
+            )}
+          </div>
+        )}
+
+
+        {uncoveredApplicants.length > 0 && (
+          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4">
+            <p className="text-sm font-bold text-amber-900">
+              Management attention required
+            </p>
+
+            <p className="mt-1 text-sm leading-6 text-amber-800">
+              {uncoveredApplicants
+                .map(
+                  (applicant) =>
+                    applicant.fullName
+                )
+                .join(', ')}{' '}
+              {uncoveredApplicants.length === 1
+                ? 'does'
+                : 'do'}{' '}
+              not currently have an active Linker.
+              Assign Linker coverage from Linker
+              Management so opportunity sourcing is
+              clearly owned.
+            </p>
+          </div>
+        )}
+
+
+        {applicants.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center">
+            <p className="font-bold text-slate-800">
+              No Applicants assigned
+            </p>
+
+            <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">
+              Assign an Applicant to this Client
+              before monitoring team coverage,
+              targets and delivery.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[850px]">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    {[
+                      'APPLICANT',
+                      'LINKER',
+                      'WORKFORCE STATUS',
+                      'PERIOD TARGET',
+                      'DELIVERY',
+                      'ACTION',
+                    ].map((heading) => (
+                      <th
+                        key={heading}
+                        className="px-5 py-4 text-left text-[11px] font-bold tracking-wide text-slate-500"
+                      >
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {applicants.map(
+                    (applicant) => {
+                      const applicantHealthy =
+                        applicant.accountStatus ===
+                          'active' &&
+                        applicant.availability ===
+                          'available';
+
+                      return (
+                        <tr
+                          key={applicant.id}
+                          className="transition-colors hover:bg-slate-50/80"
+                        >
+                          <td className="px-5 py-4">
+                            <p className="text-sm font-bold text-slate-900">
+                              {applicant.fullName}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-500">
+                              {applicant.email}
+                            </p>
+                          </td>
+
+
+                          <td className="px-5 py-4">
+                            {applicant.linker ? (
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                  {
+                                    applicant
+                                      .linker
+                                      .fullName
+                                  }
+                                </p>
+
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {
+                                    applicant
+                                      .linker
+                                      .email
+                                  }
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700">
+                                No Linker assigned
+                              </span>
+                            )}
+                          </td>
+
+
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
+                                applicantHealthy
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              {applicantHealthy
+                                ? 'Ready'
+                                : 'Needs attention'}
+                            </span>
+
+                            <p className="mt-2 text-[11px] text-slate-500">
+                              {
+                                applicant.accountStatus
+                              }{' '}
+                              ·{' '}
+                              {
+                                applicant.availability
+                              }
+                            </p>
+                          </td>
+
+
+                          <td className="px-5 py-4">
+                            <p className="text-sm font-bold text-slate-900">
+                              {applicant.target}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-500">
+                              {
+                                applicant.remaining
+                              }{' '}
+                              remaining
+                            </p>
+                          </td>
+
+
+                          <td className="min-w-[190px] px-5 py-4">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs font-semibold text-slate-700">
+                                {
+                                  applicant.completed
+                                }{' '}
+                                /{' '}
+                                {
+                                  applicant.target
+                                }
+                              </span>
+
+                              <span className="text-xs font-bold text-blue-700">
+                                {
+                                  applicant.progressPercent
+                                }
+                                %
+                              </span>
+                            </div>
+
+                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 transition-all duration-700"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    applicant.progressPercent ||
+                                      0
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {!applicant.linker ? (
+                              <button
+                                type="button"
+                                data-no-glance
+                                onClick={() =>
+                                  intervene(
+                                    'linkers',
+                                    {
+                                      reason:
+                                        'linker-coverage',
+                                      applicantId:
+                                        applicant.id,
+                                      applicantName:
+                                        applicant.fullName,
+                                    }
+                                  )
+                                }
+                                className="whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100"
+                              >
+                                Manage Linker
+                              </button>
+                            ) : !applicantHealthy ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  intervene(
+                                    'applicants',
+                                    {
+                                      reason:
+                                        'applicant-health',
+                                      applicantId:
+                                        applicant.id,
+                                      applicantName:
+                                        applicant.fullName,
+                                    }
+                                  )
+                                }
+                                className="whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-blue-700 transition hover:bg-blue-100"
+                              >
+                                Review Applicant
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-emerald-600">
+                                No action needed
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    }
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+function ClientServiceManagementSections({
+  clientId,
+  clientName,
+  canEdit = false,
+  onAdminIntervention,
+}) {
+  const {
+    allocation,
+    setAllocation,
+    isLoading,
+    loadError,
+    loadAllocation,
+  } = useClientAllocation(
+    clientId
+  );
+
+
+  return (
+    <>
+      <ClientServiceTeamPanel
+        allocation={allocation}
+        isLoading={isLoading}
+        error={loadError}
+        onRetry={loadAllocation}
+        clientId={clientId}
+        clientName={clientName}
+        onAdminIntervention={
+          onAdminIntervention
+        }
+      />
+
+      <SubscriptionOperationsPanel
+        clientId={clientId}
+        canEdit={canEdit}
+      />
+
+      <TargetAllocationPanel
+        clientId={clientId}
+        canEdit={canEdit}
+        allocation={allocation}
+        setAllocation={setAllocation}
+        isLoading={isLoading}
+        loadError={loadError}
+        loadAllocation={loadAllocation}
+      />
+    </>
+  );
+}
+
+
 export default function ClientManagementWorkspace({
   mode = 'admin',
+  onAdminIntervention = null,
 }) {
   const router = useRouter();
 
@@ -765,6 +2122,25 @@ export default function ClientManagementWorkspace({
 
   useEffect(() => {
     loadClients();
+  }, [loadClients]);
+
+  useEffect(() => {
+    const handleWindowFocus =
+      () => {
+        loadClients();
+      };
+
+    window.addEventListener(
+      'focus',
+      handleWindowFocus
+    );
+
+    return () => {
+      window.removeEventListener(
+        'focus',
+        handleWindowFocus
+      );
+    };
   }, [loadClients]);
 
   useEffect(() => {
@@ -1499,7 +2875,7 @@ export default function ClientManagementWorkspace({
     <>
       <section
         className={cn(
-          'mx-auto w-full min-w-0 max-w-full',
+          'client-management-explicit-glance mx-auto w-full min-w-0 max-w-full',
           mode === 'owner' && 'pt-6 sm:pt-8'
         )}
       >
@@ -2120,6 +3496,21 @@ export default function ClientManagementWorkspace({
               </DetailItem>
             )}
           </div>
+
+          <ClientServiceManagementSections
+            key={selectedClient.id}
+            clientId={selectedClient.id}
+            clientName={
+              selectedClient.fullName
+            }
+            canEdit={[
+              'admin',
+              'operations',
+            ].includes(mode)}
+            onAdminIntervention={
+              onAdminIntervention
+            }
+          />
 
           <div className="mx-6 mb-7 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:mx-8 sm:p-7">
             <OnboardingTimeline

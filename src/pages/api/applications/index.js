@@ -2,6 +2,12 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import {
+  getClientServiceState,
+} from '../../../lib/subscriptions/clientServiceState';
+import {
+  findDuplicateJobLink,
+} from '../../../lib/jobs/jobLinkDeduplication';
 
 const APPLICATION_STATUSES =
   new Set([
@@ -12,12 +18,7 @@ const APPLICATION_STATUSES =
     'Submitted',
   ]);
 
-const LINK_SOURCES =
-  new Set([
-    'Client',
-    'Finder',
-    'Applicant',
-  ]);
+
 
 function sanitizeStringArray(value) {
   if (!Array.isArray(value)) {
@@ -127,10 +128,63 @@ function getDashboardStatus(status) {
   return 'Pending';
 }
 
+function getApplicationOrigin(
+  application,
+  jobRequest
+) {
+  if (!application.job_request_id) {
+    return {
+      origin: 'applicant',
+      originLabel:
+        'Applicant Sourced',
+    };
+  }
+
+  if (
+    jobRequest?.client_id ===
+      application.client_id &&
+    jobRequest?.request_source ===
+      'linker'
+  ) {
+    return {
+      origin: 'linker',
+      originLabel:
+        'Linker Sourced',
+    };
+  }
+
+  if (
+    jobRequest?.client_id ===
+      application.client_id &&
+    jobRequest?.request_source ===
+      'client'
+  ) {
+    return {
+      origin: 'client',
+      originLabel:
+        'Client Added',
+    };
+  }
+
+  return {
+    origin: 'shared',
+    originLabel:
+      'Shared Opportunity',
+  };
+}
+
 function formatApplication(
   application,
-  clientName = ''
+  clientName = '',
+  jobRequest = null
 ) {
+  const {
+    origin,
+    originLabel,
+  } = getApplicationOrigin(
+    application,
+    jobRequest
+  );
   return {
     id: application.id,
     number:
@@ -139,6 +193,11 @@ function formatApplication(
         .toUpperCase()}`,
     clientId:
       application.client_id,
+    jobRequestId:
+      application.job_request_id ||
+      null,
+    origin,
+    originLabel,
     client:
       clientName ||
       'Client',
@@ -180,6 +239,9 @@ function formatApplication(
     resume:
       application.resume_name ||
       'N/A',
+    tailoredResumeText:
+      application.tailored_resume_text ||
+      '',
     coverLetter:
       application.cover_letter_name ||
       'N/A',
@@ -629,6 +691,7 @@ async function listApplications(
     .select(`
       id,
       client_id,
+      job_request_id,
       company,
       position,
       location,
@@ -639,6 +702,7 @@ async function listApplications(
       preferences,
       job_url,
       resume_name,
+      tailored_resume_text,
       cover_letter_name,
       feedback,
       job_details,
@@ -682,6 +746,61 @@ async function listApplications(
     );
   }
 
+  const jobRequestIds = [
+    ...new Set(
+      (
+        applicationRows ||
+        []
+      )
+        .map(
+          (application) =>
+            application.job_request_id
+        )
+        .filter(Boolean)
+    ),
+  ];
+
+  let jobRequestsById =
+    new Map();
+
+  if (jobRequestIds.length > 0) {
+    const {
+      data: jobRequestRows,
+      error: jobRequestsError,
+    } = await supabase
+      .from('client_job_requests')
+      .select(
+        [
+          'id',
+          'client_id',
+          'request_source',
+        ].join(', ')
+      )
+      .in('id', jobRequestIds);
+
+    if (jobRequestsError) {
+      console.error(
+        'Unable to resolve Application origins:',
+        jobRequestsError
+      );
+
+      throw new PortalApiError(
+        500,
+        'Application sources could not be loaded.'
+      );
+    }
+
+    jobRequestsById =
+      new Map(
+        (jobRequestRows || []).map(
+          (request) => [
+            request.id,
+            request,
+          ]
+        )
+      );
+  }
+
   const clientIds = [
     ...new Set(
       (
@@ -710,7 +829,10 @@ async function listApplications(
           application,
           clientNames.get(
             application.client_id
-          )
+          ),
+          jobRequestsById.get(
+            application.job_request_id
+          ) || null
         )
     );
 
@@ -774,6 +896,19 @@ async function createApplication(
     );
   }
 
+  const serviceState =
+    await getClientServiceState({
+      supabase,
+      clientId,
+    });
+
+  if (!serviceState.canOperate) {
+    throw new PortalApiError(
+      409,
+      'This Client’s application service is paused or expired. New Applications cannot be recorded until service is active.'
+    );
+  }
+
   if (!company) {
     throw new PortalApiError(
       400,
@@ -817,12 +952,111 @@ async function createApplication(
       ? req.body.status
       : 'Submitted';
 
-  const linkSource =
-    LINK_SOURCES.has(
-      req.body?.linkSource
-    )
-      ? req.body.linkSource
-      : 'Applicant';
+  const jobRequestId =
+    String(
+      req.body?.jobRequestId ||
+      ''
+    ).trim();
+
+  // Direct creation is restricted to authenticated Applicants.
+  // Client requests use the conversion RPC, which preserves Client source.
+  const linkSource = 'Applicant';
+
+  const directJobUrl =
+    jobRequestId
+      ? ''
+      : String(
+          req.body?.jobUrl ||
+          ''
+        ).trim();
+
+  if (
+    !jobRequestId &&
+    directJobUrl
+  ) {
+    if (directJobUrl.length > 2000) {
+      throw new PortalApiError(
+        400,
+        'The job link is too long.'
+      );
+    }
+
+    let parsedJobUrl;
+
+    try {
+      parsedJobUrl =
+        new URL(
+          directJobUrl
+        );
+    } catch {
+      throw new PortalApiError(
+        400,
+        'Enter a valid job posting URL.'
+      );
+    }
+
+    if (
+      ![
+        'http:',
+        'https:',
+      ].includes(
+        parsedJobUrl.protocol
+      )
+    ) {
+      throw new PortalApiError(
+        400,
+        'Enter a valid HTTP or HTTPS job posting URL.'
+      );
+    }
+
+    let duplicateCheck;
+
+    try {
+      duplicateCheck =
+        await findDuplicateJobLink({
+          supabase,
+          clientId,
+          jobLink:
+            directJobUrl,
+        });
+    } catch (error) {
+      console.error(
+        'Unable to check Applicant-sourced job duplication:',
+        error
+      );
+
+      throw new PortalApiError(
+        500,
+        'The job link could not be checked for duplicates.'
+      );
+    }
+
+    if (
+      duplicateCheck.type ===
+        'application' ||
+      (
+        duplicateCheck.type ===
+          'job_request' &&
+        duplicateCheck.status ===
+          'converted'
+      )
+    ) {
+      throw new PortalApiError(
+        409,
+        'This job has already been recorded as an Application for this Client.'
+      );
+    }
+
+    if (
+      duplicateCheck.type ===
+        'job_request'
+    ) {
+      throw new PortalApiError(
+        409,
+        'This opportunity already exists in Job Links for this Client. Start the Application from Job Links so its original source is preserved.'
+      );
+    }
+  }
 
   const preferences =
     getStringArrayInput(
@@ -848,63 +1082,89 @@ async function createApplication(
       'Other details'
     );
 
+  const tailoredResumeText =
+    String(
+      req.body?.tailoredResumeText ||
+      ''
+    )
+      .trim()
+      .slice(0, 50000);
+
+  const commonRpcParams = {
+    p_applicant_id:
+      applicant.id,
+    p_client_id:
+      clientId,
+    p_created_by:
+      profile.id,
+    p_company:
+      company,
+    p_position:
+      position,
+    p_location:
+      String(
+        req.body?.location ||
+        ''
+      ).trim(),
+    p_status:
+      status,
+    p_role:
+      String(
+        req.body?.role ||
+        position
+      ).trim(),
+    p_preferences:
+      preferences,
+    p_resume_name:
+      String(
+        req.body?.resumeName ||
+        ''
+      ).trim() ||
+      null,
+    p_cover_letter_name:
+      String(
+        req.body?.coverLetterName ||
+        ''
+      ).trim() ||
+      null,
+    p_job_details:
+      jobDetails,
+    p_qualities:
+      qualities,
+    p_other_details:
+      otherDetails,
+    p_tailored_resume_text:
+      tailoredResumeText ||
+      null,
+  };
+
+  const rpcName =
+    jobRequestId
+      ? 'create_client_requested_application'
+      : 'create_applicant_application';
+
+  const rpcParams =
+    jobRequestId
+      ? {
+          p_job_request_id:
+            jobRequestId,
+          ...commonRpcParams,
+        }
+      : {
+          ...commonRpcParams,
+          p_link_source:
+            linkSource,
+          p_job_url:
+            directJobUrl ||
+            null,
+        };
+
   const {
     data: applicationRows,
     error: insertError,
   } = await supabase.rpc(
-    'create_applicant_application',
-    {
-      p_applicant_id:
-        applicant.id,
-      p_client_id:
-        clientId,
-      p_created_by:
-        profile.id,
-      p_company:
-        company,
-      p_position:
-        position,
-      p_location:
-        String(
-          req.body?.location ||
-          ''
-        ).trim(),
-      p_status:
-        status,
-      p_link_source:
-        linkSource,
-      p_role:
-        String(
-          req.body?.role ||
-          position
-        ).trim(),
-      p_preferences:
-        preferences,
-      p_job_url:
-        String(
-          req.body?.jobUrl ||
-          ''
-        ).trim() ||
-        null,
-      p_resume_name:
-        String(
-          req.body?.resumeName ||
-          ''
-        ).trim() ||
-        null,
-      p_cover_letter_name:
-        String(
-          req.body?.coverLetterName ||
-          ''
-        ).trim() ||
-        null,
-      p_job_details:
-        jobDetails,
-      p_qualities:
-        qualities,
-      p_other_details:
-        otherDetails,
-    }
+    rpcName,
+    rpcParams
   );
 
   const application =
@@ -923,6 +1183,39 @@ async function createApplication(
         insertError?.message ||
         ''
       ).toLowerCase();
+
+    if (
+      normalizedMessage.includes(
+        'client job request not found'
+      )
+    ) {
+      throw new PortalApiError(
+        404,
+        'The Client job request could not be found.'
+      );
+    }
+
+    if (
+      normalizedMessage.includes(
+        'does not belong to this client'
+      )
+    ) {
+      throw new PortalApiError(
+        403,
+        'This job request does not belong to the selected Client.'
+      );
+    }
+
+    if (
+      normalizedMessage.includes(
+        'already been completed'
+      )
+    ) {
+      throw new PortalApiError(
+        409,
+        'This job request has already been completed.'
+      );
+    }
 
     if (
       normalizedMessage.includes(
@@ -1004,6 +1297,16 @@ async function createApplication(
     );
   }
 
+  const responseApplication = {
+    ...application,
+    job_request_id:
+      jobRequestId ||
+      null,
+    tailored_resume_text:
+      tailoredResumeText ||
+      null,
+  };
+
   const {
     data: clientProfile,
   } = await supabase
@@ -1020,7 +1323,7 @@ async function createApplication(
       'Application recorded successfully.',
     application:
       formatApplication(
-        application,
+        responseApplication,
         clientProfile?.full_name
       ),
   });

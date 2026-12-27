@@ -103,6 +103,39 @@ export const AuthProvider = ({ children }) => {
     return nextUser;
   }, []);
 
+  const refreshUserProfile =
+    useCallback(async () => {
+      const supabase =
+        createClient();
+
+      if (!supabase) {
+        throw new Error(
+          'Unable to load your account.'
+        );
+      }
+
+      const {
+        data: {
+          user: authUser,
+        },
+        error: userError,
+      } =
+        await supabase.auth.getUser();
+
+      if (
+        userError ||
+        !authUser
+      ) {
+        throw new Error(
+          'Your session has expired. Please sign in again.'
+        );
+      }
+
+      return loadUserProfile(
+        authUser
+      );
+    }, [loadUserProfile]);
+
   useEffect(() => {
     let mounted = true;
     const supabase = createClient();
@@ -563,6 +596,7 @@ export const AuthProvider = ({ children }) => {
     loginWithGoogle,
     switchRole,
     updateProfile,
+    refreshUserProfile,
     changePassword,
     requestPasswordReset,
     resetPassword,

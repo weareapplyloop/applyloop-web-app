@@ -1,0 +1,3316 @@
+.workspace {
+  min-height: 100vh;
+  background: #f6f8fc;
+  color: #172033;
+}
+
+.sidebar,
+.sidebarOpen {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  display: flex;
+  width: 278px;
+  flex-direction: column;
+  border-right: 1px solid #e5e9f2;
+  background: #ffffff;
+  padding: 24px 18px;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 32px;
+  padding: 0 10px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #172033;
+  font-size: 20px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.brand img {
+  width: 32px;
+  height: 32px;
+}
+
+.closeMenu {
+  display: none;
+}
+
+.sidebar nav,
+.sidebarOpen nav {
+  display: grid;
+  gap: 6px;
+}
+
+.navItem,
+.navActive {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  padding: 0 13px;
+  color: #647087;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.navItem:hover {
+  background: #f2f5ff;
+  color: #2f5bea;
+}
+
+.navActive {
+  background: #edf2ff;
+  color: #2f5bea;
+}
+
+.navItem svg,
+.navActive svg {
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+}
+
+.account {
+  display: grid;
+  grid-template-columns:
+    40px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  border-top: 1px solid #edf0f5;
+  padding: 20px 6px 0;
+}
+
+.avatar {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: #2f5bea;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.accountText {
+  min-width: 0;
+}
+
+.accountText strong,
+.accountText small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountText strong {
+  font-size: 13px;
+}
+
+.accountText small {
+  margin-top: 3px;
+  color: #7b8497;
+  font-size: 11px;
+}
+
+.account button,
+.mobileHeader button,
+.closeMenu {
+  border: 0;
+  background: transparent;
+  color: #647087;
+  cursor: pointer;
+}
+
+.account button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+}
+
+.main {
+  min-height: 100vh;
+  margin-left: 278px;
+}
+
+.mobileHeader {
+  display: none;
+}
+
+.content {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 42px 36px 64px;
+}
+
+.pageHeader {
+  margin-bottom: 28px;
+}
+
+.pageHeader h1 {
+  margin: 0;
+  font-size: clamp(26px, 4vw, 34px);
+  line-height: 1.2;
+}
+
+.pageHeader p {
+  margin: 8px 0 0;
+  color: #6f798d;
+  font-size: 15px;
+}
+
+.pageGrid {
+  display: grid;
+  gap: 22px;
+}
+
+.welcomeCard {
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, #214ed2, #6384ed);
+  padding: 34px;
+  color: #ffffff;
+}
+
+.welcomeCard h2 {
+  margin: 8px 0 10px;
+  font-size: 26px;
+}
+
+.welcomeCard p {
+  max-width: 650px;
+  margin: 0;
+  color: #e8edff;
+  line-height: 1.65;
+}
+
+.welcomeCard > svg {
+  flex: 0 0 auto;
+  width: 68px;
+  height: 68px;
+  opacity: 0.85;
+}
+
+.eyebrow {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.emptyState,
+.recordCard,
+.settingsCard {
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  padding: 54px 28px;
+  text-align: center;
+  box-shadow:
+    0 8px 28px rgba(37, 52, 84, 0.04);
+}
+
+.emptyIcon {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 18px;
+  place-items: center;
+  border-radius: 16px;
+  background: #edf2ff;
+  color: #2f5bea;
+}
+
+.emptyIcon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.emptyState h2,
+.recordCard h2,
+.settingsCard h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.emptyState p,
+.recordCard p,
+.settingsCard > p {
+  max-width: 560px;
+  margin: 10px auto 0;
+  color: #738096;
+  line-height: 1.6;
+}
+
+.recordCard button {
+  margin-top: 24px;
+  border: 0;
+  border-radius: 10px;
+  background: #dfe4ee;
+  padding: 12px 18px;
+  color: #8a93a5;
+  font-weight: 700;
+  cursor: not-allowed;
+}
+
+.settingsCard {
+  text-align: left;
+}
+
+.settingsCard > p {
+  margin-left: 0;
+}
+
+.settingsCard dl {
+  display: grid;
+  gap: 0;
+  margin: 28px 0 0;
+  border: 1px solid #e5e9f1;
+  border-radius: 12px;
+}
+
+.settingsCard dl div {
+  display: grid;
+  grid-template-columns:
+    180px minmax(0, 1fr);
+  gap: 20px;
+  padding: 18px 20px;
+}
+
+.settingsCard dl div + div {
+  border-top: 1px solid #e5e9f1;
+}
+
+.settingsCard dt {
+  color: #748097;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settingsCard dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.backdrop {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .sidebar {
+    transform: translateX(-100%);
+  }
+
+  .sidebar,
+  .sidebarOpen {
+    transition: transform 180ms ease;
+  }
+
+  .sidebarOpen {
+    transform: translateX(0);
+    box-shadow:
+      20px 0 50px rgba(20, 30, 55, 0.2);
+  }
+
+  .closeMenu {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: block;
+    border: 0;
+    background: rgba(15, 23, 42, 0.42);
+  }
+
+  .main {
+    margin-left: 0;
+  }
+
+  .mobileHeader {
+    display: flex;
+    min-height: 64px;
+    align-items: center;
+    gap: 18px;
+    border-bottom: 1px solid #e4e8f0;
+    background: #ffffff;
+    padding: 0 20px;
+  }
+
+  .mobileHeader button {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+  }
+
+  .mobileHeader a {
+    color: #172033;
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  .content {
+    padding: 30px 20px 50px;
+  }
+
+  .welcomeCard {
+    align-items: flex-start;
+    padding: 28px 24px;
+  }
+
+  .welcomeCard > svg {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  .sidebar,
+  .sidebarOpen {
+    width: min(86vw, 300px);
+  }
+
+  .welcomeCard > svg {
+    display: none;
+  }
+
+  .settingsCard dl div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+
+.summaryGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.summaryGrid article {
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  padding: 24px;
+  box-shadow:
+    0 8px 28px rgba(37, 52, 84, 0.04);
+}
+
+.summaryGrid span {
+  display: block;
+  color: #738096;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.summaryGrid strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 30px;
+}
+
+.statusPanel,
+.errorPanel {
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  padding: 36px;
+  text-align: center;
+}
+
+.statusPanel p,
+.errorPanel p {
+  margin: 0;
+  color: #738096;
+}
+
+.errorPanel {
+  border-color: #f3c6c6;
+  background: #fffafa;
+}
+
+.errorPanel h2 {
+  margin: 0;
+  color: #a12b2b;
+  font-size: 19px;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  border: 4px solid #dce5ff;
+  border-top-color: #2f5bea;
+  border-radius: 50%;
+  animation: linkerSpin 750ms linear infinite;
+}
+
+.tableCard {
+  overflow: hidden;
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 28px rgba(37, 52, 84, 0.04);
+}
+
+.tableHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px;
+}
+
+.tableHeading h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.tableHeading p {
+  margin: 6px 0 0;
+  color: #738096;
+  font-size: 13px;
+}
+
+.tableHeading > strong {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: #edf2ff;
+  color: #2f5bea;
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.tableCard table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+}
+
+.tableCard th,
+.tableCard td {
+  border-top: 1px solid #e8ecf3;
+  padding: 15px 18px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tableCard th {
+  background: #f8f9fc;
+  color: #768096;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tableCard td {
+  color: #3e485b;
+  font-size: 13px;
+}
+
+.tableCard td strong,
+.tableCard td small {
+  display: block;
+}
+
+.tableCard td strong {
+  color: #172033;
+}
+
+.tableCard td small {
+  max-width: 240px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: #7b8497;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusReady,
+.statusUnavailable {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.statusReady {
+  background: #e8f6ef;
+  color: #18794e;
+}
+
+.statusUnavailable {
+  background: #f2f3f6;
+  color: #697386;
+}
+
+@keyframes linkerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 560px) {
+  .summaryGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+.recordLayout {
+  display: grid;
+  gap: 22px;
+}
+
+.recordCard {
+  padding: 28px;
+  text-align: left;
+}
+
+.recordHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.recordHeading .emptyIcon {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.recordHeading h2 {
+  margin: 2px 0 0;
+}
+
+.recordHeading p {
+  margin: 7px 0 0;
+}
+
+.recordForm {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 28px;
+}
+
+.recordForm label {
+  display: grid;
+  gap: 8px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.recordForm label > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recordForm label small {
+  color: #8992a3;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.recordForm input,
+.recordForm select,
+.recordForm textarea {
+  width: 100%;
+  border: 1px solid #d8deea;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 12px 13px;
+  color: #172033;
+  font: inherit;
+  font-weight: 500;
+  outline: none;
+}
+
+.recordForm textarea {
+  resize: vertical;
+}
+
+.recordForm input:focus,
+.recordForm select:focus,
+.recordForm textarea:focus {
+  border-color: #2f5bea;
+  box-shadow:
+    0 0 0 3px rgba(47, 91, 234, 0.12);
+}
+
+.recordForm input:disabled,
+.recordForm select:disabled,
+.recordForm textarea:disabled {
+  background: #f4f6f9;
+  color: #8a93a5;
+}
+
+.fullField,
+.formError,
+.formSuccess,
+.recordForm .submitButton {
+  grid-column: 1 / -1;
+}
+
+.formError,
+.formSuccess {
+  margin: 0;
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.formError {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.formSuccess {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.recordCard .submitButton {
+  width: fit-content;
+  margin: 0;
+  background: #2f5bea;
+  padding: 12px 20px;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.recordCard .submitButton:disabled {
+  background: #dfe4ee;
+  color: #8a93a5;
+  cursor: not-allowed;
+}
+
+.requestHistory {
+  overflow: hidden;
+  border: 1px solid #e2e7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 28px rgba(37, 52, 84, 0.04);
+}
+
+.requestHistory table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+}
+
+.requestHistory th,
+.requestHistory td {
+  border-top: 1px solid #e8ecf3;
+  padding: 15px 18px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.requestHistory th {
+  background: #f8f9fc;
+  color: #768096;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.requestHistory td {
+  color: #3e485b;
+  font-size: 13px;
+}
+
+.requestHistory a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #2f5bea;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.statusPending {
+  display: inline-flex;
+  border-radius: 999px;
+  background: #fff4e5;
+  padding: 5px 9px;
+  color: #9a5b13;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: capitalize;
+}
+
+.historyStatus {
+  display: flex;
+  min-height: 140px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-top: 1px solid #e8ecf3;
+  color: #738096;
+}
+
+@media (max-width: 680px) {
+  .recordForm {
+    grid-template-columns: 1fr;
+  }
+
+  .recordHeading {
+    align-items: center;
+  }
+
+  .recordCard {
+    padding: 22px 18px;
+  }
+
+  .recordCard .submitButton {
+    width: 100%;
+  }
+}
+
+
+/* Linker Figma shell alignment */
+
+.workspace {
+  background: #f7f8fb;
+  color: #171b26;
+}
+
+.sidebar,
+.sidebarOpen {
+  width: 220px;
+  border-right: 1px solid #e5e8ef;
+  background: #f7f9ff;
+  padding: 30px 12px 22px;
+}
+
+.brandRow {
+  margin-bottom: 28px;
+  padding: 0 10px;
+}
+
+.brand {
+  gap: 8px;
+  color: #171b26;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.brand img {
+  width: 23px;
+  height: 23px;
+}
+
+.sidebar nav,
+.sidebarOpen nav {
+  gap: 4px;
+}
+
+.navItem,
+.navActive {
+  min-height: 38px;
+  gap: 10px;
+  border-radius: 5px;
+  padding: 0 11px;
+  color: #666d7b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.navActive {
+  background: #e8eeff;
+  color: #2457d6;
+}
+
+.navItem svg,
+.navActive svg {
+  width: 15px;
+  height: 15px;
+}
+
+.account {
+  grid-template-columns:
+    30px minmax(0, 1fr) 28px;
+  gap: 8px;
+  border-top: 0;
+  padding: 18px 7px 0;
+}
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+
+.accountText strong {
+  font-size: 11px;
+}
+
+.accountText small {
+  font-size: 9px;
+}
+
+.account button {
+  width: 28px;
+  height: 28px;
+}
+
+.main {
+  margin-left: 220px;
+  background: #ffffff;
+}
+
+.content {
+  width: 100%;
+  max-width: 1440px;
+  padding: 34px 32px 56px;
+}
+
+.pageHeader {
+  margin-bottom: 26px;
+}
+
+.pageHeader h1 {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.pageHeader p {
+  margin-top: 5px;
+  color: #8a909d;
+  font-size: 11px;
+}
+
+@media (max-width: 860px) {
+  .main {
+    margin-left: 0;
+  }
+
+  .content {
+    padding: 28px 20px 48px;
+  }
+}
+
+@media (max-width: 560px) {
+  .sidebar,
+  .sidebarOpen {
+    width: min(86vw, 300px);
+  }
+}
+
+
+/* Linker Figma dashboard alignment */
+
+.figmaDashboard {
+  position: relative;
+  display: grid;
+  gap: 28px;
+  padding-top: 38px;
+}
+
+.dashboardSearch {
+  position: absolute;
+  top: -60px;
+  right: 0;
+}
+
+.dashboardSearch input {
+  width: 220px;
+  border: 1px solid #e1e5ed;
+  border-radius: 0;
+  background: #f0f3fb;
+  padding: 9px 13px;
+  color: #303644;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.dashboardSearch input:focus {
+  border-color: #2457d6;
+}
+
+.figmaMetrics {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.figmaMetrics article {
+  min-height: 110px;
+  border: 1px solid #e5e8ef;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 19px 17px;
+}
+
+.figmaMetrics span,
+.figmaMetrics strong,
+.figmaMetrics small {
+  display: block;
+}
+
+.figmaMetrics span {
+  color: #646b79;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.figmaMetrics strong {
+  margin-top: 13px;
+  color: #111522;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.figmaMetrics small {
+  margin-top: 13px;
+  color: #9aa1ae;
+  font-size: 9px;
+}
+
+.figmaDashboardTable {
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.figmaDashboardTable > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 13px;
+}
+
+.figmaDashboardTable h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.figmaDashboardTable select {
+  border: 0;
+  background: transparent;
+  color: #555d6d;
+  font: inherit;
+  font-size: 10px;
+  outline: none;
+}
+
+.figmaDashboardTable table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+}
+
+.figmaDashboardTable th,
+.figmaDashboardTable td {
+  border-bottom: 1px solid #f0f1f4;
+  padding: 14px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.figmaDashboardTable th {
+  background: #fafbfc;
+  color: #767d89;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.figmaDashboardTable td {
+  color: #3e4552;
+  font-size: 10px;
+}
+
+.figmaDashboardTable a {
+  display: inline-flex;
+  color: #2457d6;
+  text-decoration: none;
+}
+
+.figmaDashboardTable a svg {
+  width: 13px;
+  height: 13px;
+}
+
+.figmaRejected,
+.figmaInfo {
+  display: inline-flex;
+  border-radius: 3px;
+  padding: 4px 7px;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.figmaRejected {
+  background: #ffe7e8;
+  color: #df3341;
+}
+
+.figmaInfo {
+  background: #e8efff;
+  color: #3164d8;
+}
+
+.figmaTableEmpty {
+  height: 150px;
+  color: #8c93a0 !important;
+  text-align: center !important;
+}
+
+@media (max-width: 980px) {
+  .figmaMetrics {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .figmaDashboard {
+    padding-top: 0;
+  }
+
+  .dashboardSearch {
+    position: static;
+  }
+
+  .dashboardSearch input {
+    width: 100%;
+  }
+
+  .figmaMetrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Linker Figma assigned Clients */
+
+.figmaClients {
+  display: grid;
+  gap: 20px;
+}
+
+.clientMetrics,
+.clientDetailMetrics {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.clientMetrics article,
+.clientDetailMetrics article {
+  min-height: 86px;
+  border: 1px solid #e7e9ef;
+  background: #ffffff;
+  padding: 17px;
+}
+
+.clientMetrics span,
+.clientMetrics strong,
+.clientDetailMetrics span,
+.clientDetailMetrics strong {
+  display: block;
+}
+
+.clientMetrics span,
+.clientDetailMetrics span {
+  color: #727987;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.clientMetrics strong,
+.clientDetailMetrics strong {
+  margin-top: 11px;
+  font-size: 20px;
+}
+
+.clientSearch input {
+  width: 100%;
+  border: 1px solid #e4e7ed;
+  background: #fafbfc;
+  padding: 10px 13px;
+  color: #303644;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.clientTabs {
+  display: flex;
+  gap: 26px;
+  border-bottom: 1px solid #e8eaf0;
+}
+
+.clientTab,
+.clientTabActive {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0 0 10px;
+  color: #757d8c;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.clientTabActive {
+  border-bottom-color: #2457d6;
+  color: #2457d6;
+  font-weight: 700;
+}
+
+.clientCardGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.clientCard {
+  border: 1px solid #e4e7ed;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.clientCard header,
+.clientCard footer,
+.progressLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.clientCard h2 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.clientCard header p {
+  margin: 4px 0 0;
+  color: #838a97;
+  font-size: 9px;
+}
+
+.progressLabel {
+  margin-top: 18px;
+  color: #4f5665;
+  font-size: 9px;
+}
+
+.clientProgress {
+  height: 3px;
+  margin-top: 7px;
+  overflow: hidden;
+  background: #e8ebf1;
+}
+
+.clientProgress span {
+  display: block;
+  height: 100%;
+  background: #2457d6;
+}
+
+.clientCard dl {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 17px 0;
+}
+
+.clientCard dt,
+.clientCard dd {
+  margin: 0;
+  font-size: 9px;
+}
+
+.clientCard dt {
+  color: #8b929f;
+}
+
+.clientCard dd {
+  margin-top: 4px;
+  color: #303644;
+}
+
+.clientCard footer {
+  border-top: 1px solid #eef0f4;
+  padding-top: 12px;
+  color: #646c7a;
+  font-size: 9px;
+}
+
+.clientCard footer button,
+.backLink {
+  border: 0;
+  background: transparent;
+  color: #424a58;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.clientEmpty {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  color: #8b929f;
+  font-size: 12px;
+}
+
+.clientDetail {
+  display: grid;
+  gap: 28px;
+}
+
+.backLink {
+  width: fit-content;
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.detailPlan {
+  margin: -23px 0 0 22px;
+  color: #8a919e;
+  font-size: 9px;
+}
+
+.clientDetailMetrics {
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+}
+
+.readinessSection,
+.clientInformation,
+.adminNotes {
+  border-top: 1px solid #eceef2;
+  padding-top: 20px;
+}
+
+.readinessSection > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.readinessSection h2,
+.clientInformation h2,
+.adminNotes h2 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.readinessGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 15px;
+}
+
+.readinessGrid article {
+  min-height: 58px;
+  border: 1px solid #e5e8ee;
+  background: #fafbfc;
+  padding: 12px;
+}
+
+.readinessGrid strong,
+.readinessGrid span {
+  display: block;
+  font-size: 9px;
+}
+
+.readinessGrid span {
+  margin-top: 5px;
+  color: #777f8d;
+}
+
+.readinessWarning {
+  border-color: #f0a1a6 !important;
+  background: #fff1f2 !important;
+}
+
+.clientInformation dl {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 15px 22px;
+  margin: 17px 0 0;
+}
+
+.clientInformation dl div {
+  border: 1px solid #e5e8ee;
+  padding: 11px 12px;
+}
+
+.clientInformation dt,
+.clientInformation dd {
+  margin: 0;
+  font-size: 9px;
+}
+
+.clientInformation dt {
+  color: #838b98;
+}
+
+.clientInformation dd {
+  margin-top: 5px;
+  color: #272d39;
+}
+
+.adminNotes p {
+  margin: 12px 0 0;
+  color: #838b98;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+@media (max-width: 980px) {
+  .clientMetrics,
+  .clientDetailMetrics {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .clientCardGrid,
+  .readinessGrid,
+  .clientInformation dl {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .clientMetrics,
+  .clientDetailMetrics {
+    grid-template-columns: 1fr;
+  }
+
+  .clientTabs {
+    gap: 14px;
+    overflow-x: auto;
+  }
+}
+
+
+/* Linker Figma assigned Applicants */
+
+.figmaApplicants {
+  display: grid;
+  gap: 20px;
+}
+
+.applicantMetrics {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.applicantMetrics article {
+  min-height: 86px;
+  border: 1px solid #e7e9ef;
+  background: #ffffff;
+  padding: 17px;
+}
+
+.applicantMetrics span,
+.applicantMetrics strong {
+  display: block;
+}
+
+.applicantMetrics span {
+  color: #727987;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.applicantMetrics strong {
+  margin-top: 11px;
+  color: #171b26;
+  font-size: 20px;
+}
+
+.applicantSearch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #e4e7ed;
+  background: #fafbfc;
+  padding: 0 12px;
+}
+
+.applicantSearch svg {
+  width: 13px;
+  height: 13px;
+  color: #8a919e;
+}
+
+.applicantSearch input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 10px 0;
+  color: #303644;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.applicantTabs {
+  display: flex;
+  gap: 26px;
+  border-bottom: 1px solid #e8eaf0;
+}
+
+.applicantTab,
+.applicantTabActive {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0 0 10px;
+  color: #757d8c;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.applicantTabActive {
+  border-bottom-color: #2457d6;
+  color: #2457d6;
+  font-weight: 700;
+}
+
+.applicantTable {
+  overflow: hidden;
+  border: 1px solid #eaecf1;
+  background: #ffffff;
+}
+
+.applicantTable table {
+  width: 100%;
+  min-width: 900px;
+  border-collapse: collapse;
+}
+
+.applicantTable th,
+.applicantTable td {
+  border-bottom: 1px solid #eff1f4;
+  padding: 14px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.applicantTable th {
+  background: #fafbfc;
+  color: #727987;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.applicantTable td {
+  color: #3e4552;
+  font-size: 10px;
+}
+
+.applicantTable td strong,
+.applicantTable td small {
+  display: block;
+}
+
+.applicantTable td strong {
+  color: #272d39;
+  font-size: 10px;
+}
+
+.applicantTable td small {
+  max-width: 190px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: #8a919e;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applicantAvailable,
+.applicantUnavailable {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 3px;
+  padding: 4px 7px;
+  font-size: 8px;
+  font-weight: 650;
+}
+
+.applicantAvailable {
+  background: #dcf8e8;
+  color: #16804d;
+}
+
+.applicantUnavailable {
+  background: #fff0cc;
+  color: #a96b00;
+}
+
+.completionValue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.completionValue > span {
+  width: 28px;
+}
+
+.completionValue > div {
+  width: 54px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5e8ee;
+}
+
+.completionValue > div span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2457d6;
+}
+
+.applicantAction {
+  display: inline-flex;
+  border: 1px solid #dce4fa;
+  background: #edf2ff;
+  padding: 5px 8px;
+  color: #2457d6;
+  font-size: 8px;
+  text-decoration: none;
+}
+
+.applicantTableEmpty {
+  height: 150px;
+  color: #8b929f !important;
+  text-align: center !important;
+}
+
+.applicantSummary {
+  margin: -8px 0 0;
+  color: #858c99;
+  font-size: 9px;
+  text-align: right;
+}
+
+@media (max-width: 980px) {
+  .applicantMetrics {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .applicantMetrics {
+    grid-template-columns: 1fr;
+  }
+
+  .applicantTabs {
+    gap: 14px;
+    overflow-x: auto;
+  }
+}
+
+
+/* Linker Figma Record Job Application */
+
+.figmaRecordPage {
+  display: grid;
+  gap: 24px;
+}
+
+.recordPageHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.recordPageHeader > span {
+  color: #687080;
+  font-size: 13px;
+}
+
+.recordPageHeader h2 {
+  margin: 0;
+  color: #171b26;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.recordPageHeader p {
+  margin: 4px 0 0;
+  color: #8a919e;
+  font-size: 9px;
+}
+
+.figmaRecordForm {
+  display: grid;
+  gap: 18px;
+}
+
+.figmaRecordForm fieldset {
+  margin: 0;
+  border: 1px solid #e6e9ef;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.figmaRecordForm legend {
+  padding: 0 6px;
+  color: #272d39;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.recordFieldGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 13px 18px;
+}
+
+.recordFieldGrid label,
+.recordFullField {
+  display: grid;
+  gap: 6px;
+}
+
+.recordFullField {
+  grid-column: 1 / -1;
+}
+
+.figmaRecordForm label > span {
+  color: #353c49;
+  font-size: 8px;
+  font-weight: 550;
+}
+
+.figmaRecordForm sup {
+  margin-left: 2px;
+  color: #df3341;
+}
+
+.figmaRecordForm input,
+.figmaRecordForm select,
+.figmaRecordForm textarea {
+  width: 100%;
+  border: 1px solid #e3e6ec;
+  border-radius: 1px;
+  background: #ffffff;
+  padding: 9px 10px;
+  color: #303644;
+  font: inherit;
+  font-size: 9px;
+  outline: none;
+}
+
+.figmaRecordForm input,
+.figmaRecordForm select {
+  height: 34px;
+}
+
+.figmaRecordForm textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.figmaRecordForm input:focus,
+.figmaRecordForm select:focus,
+.figmaRecordForm textarea:focus {
+  border-color: #2457d6;
+  box-shadow:
+    0 0 0 2px rgba(36, 87, 214, 0.09);
+}
+
+.figmaRecordForm input:disabled,
+.figmaRecordForm select:disabled,
+.figmaRecordForm textarea:disabled {
+  background: #f5f6f8;
+  cursor: not-allowed;
+}
+
+.recordActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.clearRecordButton,
+.saveRecordButton {
+  min-height: 34px;
+  border-radius: 2px;
+  padding: 0 17px;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.clearRecordButton {
+  border: 1px solid #e3e6ec;
+  background: #ffffff;
+  color: #626a78;
+}
+
+.saveRecordButton {
+  border: 1px solid #2457d6;
+  background: #2457d6;
+  color: #ffffff;
+}
+
+.clearRecordButton:disabled,
+.saveRecordButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (max-width: 680px) {
+  .recordFieldGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .recordFullField {
+    grid-column: auto;
+  }
+
+  .recordActions {
+    flex-direction: column-reverse;
+  }
+
+  .clearRecordButton,
+  .saveRecordButton {
+    width: 100%;
+  }
+}
+
+
+/* Linker Figma Feedback and Messages */
+
+.figmaFeedback {
+  display: grid;
+  gap: 18px;
+}
+
+.feedbackTabs {
+  display: flex;
+  gap: 30px;
+  border-bottom: 1px solid #e6e9ef;
+}
+
+.feedbackTab,
+.feedbackTabActive {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0 0 11px;
+  color: #727987;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.feedbackTabActive {
+  border-bottom-color: #2457d6;
+  color: #2457d6;
+  font-weight: 650;
+}
+
+.feedbackWorkspace {
+  display: grid;
+  grid-template-columns:
+    minmax(260px, 0.9fr)
+    minmax(320px, 1.1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.feedbackList {
+  display: grid;
+  gap: 10px;
+}
+
+.feedbackCard,
+.feedbackCardActive {
+  width: 100%;
+  border: 1px solid #e4e7ed;
+  background: #ffffff;
+  padding: 15px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.feedbackCardActive {
+  border-color: #cbd8fa;
+  box-shadow:
+    0 0 0 1px #dce5fc;
+}
+
+.feedbackCard header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.feedbackCard strong,
+.feedbackCard span,
+.feedbackCard time,
+.feedbackCardActive strong,
+.feedbackCardActive span,
+.feedbackCardActive time {
+  display: block;
+}
+
+.feedbackCard strong,
+.feedbackCardActive strong {
+  color: #282e3a;
+  font-size: 11px;
+}
+
+.feedbackCard header span,
+.feedbackCardActive header span {
+  margin-top: 3px;
+  color: #6f7785;
+  font-size: 9px;
+}
+
+.feedbackCard p,
+.feedbackCardActive p {
+  margin: 14px 0;
+  color: #454c59;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.feedbackCard time,
+.feedbackCardActive time {
+  border-top: 1px solid #eceef2;
+  padding-top: 12px;
+  color: #8a919e;
+  font-size: 8px;
+}
+
+.feedbackResolved,
+.feedbackPending {
+  height: fit-content;
+  border-radius: 3px;
+  padding: 4px 7px;
+  font-size: 8px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.feedbackResolved {
+  background: #dcf8e8;
+  color: #16804d;
+}
+
+.feedbackPending {
+  background: #fff0c7;
+  color: #aa6d00;
+}
+
+.feedbackDetail {
+  position: sticky;
+  top: 20px;
+  border: 1px solid #e4e7ed;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.feedbackDetail > h2 {
+  margin: 0 0 16px;
+  font-size: 12px;
+}
+
+.feedbackDetail > header {
+  border-bottom: 1px solid #eceef2;
+  padding-bottom: 13px;
+}
+
+.feedbackDetail > header strong,
+.feedbackDetail > header span,
+.feedbackDetail > header time {
+  display: block;
+}
+
+.feedbackDetail > header strong {
+  font-size: 11px;
+}
+
+.feedbackDetail > header span,
+.feedbackDetail > header time {
+  margin-top: 4px;
+  color: #7d8592;
+  font-size: 8px;
+}
+
+.feedbackThread {
+  display: grid;
+  gap: 9px;
+  max-height: 270px;
+  margin: 14px 0;
+  overflow-y: auto;
+}
+
+.feedbackThread article {
+  border: 1px solid #e8eaf0;
+  padding: 10px;
+}
+
+.feedbackThread article strong {
+  font-size: 8px;
+}
+
+.feedbackThread article p {
+  margin: 6px 0;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.feedbackThread article time {
+  color: #8b929f;
+  font-size: 7px;
+}
+
+.clientMessage {
+  background: #fafbfc;
+}
+
+.linkerMessage {
+  margin-left: 24px;
+  border-color: #d9e3fc !important;
+  background: #f2f6ff;
+}
+
+.feedbackDetail form label {
+  display: grid;
+  gap: 7px;
+}
+
+.feedbackDetail form label > span {
+  color: #343b48;
+  font-size: 9px;
+}
+
+.feedbackDetail textarea {
+  width: 100%;
+  min-height: 115px;
+  border: 1px solid #e3e6ec;
+  background: #fafbfc;
+  padding: 10px;
+  color: #303644;
+  font: inherit;
+  font-size: 9px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+}
+
+.feedbackDetail textarea:focus {
+  border-color: #2457d6;
+}
+
+.feedbackDetail form > button {
+  width: 100%;
+  min-height: 34px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: #2457d6;
+  color: #ffffff;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.feedbackDetail form > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.feedbackResolution {
+  margin-top: 8px;
+  border: 1px solid #e6e9ef;
+  padding: 8px;
+  color: #687080;
+  font-size: 8px;
+  text-align: center;
+}
+
+.feedbackEmpty {
+  min-height: 280px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  color: #818895;
+  text-align: center;
+}
+
+.feedbackEmpty svg {
+  width: 26px;
+  height: 26px;
+}
+
+.feedbackEmpty h2,
+.feedbackEmpty p {
+  margin: 0;
+}
+
+.feedbackEmpty h2 {
+  color: #343b48;
+  font-size: 13px;
+}
+
+.feedbackEmpty p {
+  max-width: 360px;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+@media (max-width: 820px) {
+  .feedbackWorkspace {
+    grid-template-columns: 1fr;
+  }
+
+  .feedbackDetail {
+    position: static;
+  }
+}
+
+
+/* Linker Figma Performance and Settings */
+
+.figmaPerformance,
+.figmaSettings {
+  display: grid;
+  gap: 22px;
+}
+
+.performanceMetrics {
+  display: grid;
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.performanceMetrics article {
+  min-height: 94px;
+  border: 1px solid #e6e9ef;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.performanceMetrics span,
+.performanceMetrics strong,
+.performanceMetrics small {
+  display: block;
+}
+
+.performanceMetrics span {
+  color: #737b89;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.performanceMetrics strong {
+  margin-top: 12px;
+  color: #171b26;
+  font-size: 19px;
+}
+
+.performanceMetrics small {
+  margin-top: 7px;
+  color: #5f9c6f;
+  font-size: 7px;
+}
+
+.performanceLevel,
+.recentPerformance,
+.performanceAchievements {
+  border-top: 1px solid #eceef2;
+  padding-top: 18px;
+}
+
+.performanceLevel h2,
+.recentPerformance h2,
+.performanceAchievements h2,
+.settingsSection h2 {
+  margin: 0;
+  color: #282e3a;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.performanceLevelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+
+.performanceLevelHeader strong,
+.performanceLevelHeader span {
+  display: block;
+}
+
+.performanceLevelHeader strong {
+  font-size: 13px;
+}
+
+.performanceLevelHeader span,
+.performanceLevelHeader small {
+  margin-top: 3px;
+  color: #7f8794;
+  font-size: 8px;
+}
+
+.performanceTrack {
+  height: 4px;
+  margin-top: 14px;
+  background: #e5e8ee;
+}
+
+.performanceTrack span {
+  display: block;
+  height: 100%;
+  background: #2457d6;
+}
+
+.performanceLabels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 7px;
+}
+
+.performanceLabels span {
+  color: #858c99;
+  font-size: 7px;
+}
+
+.performanceLabels .performanceCurrent {
+  color: #d89500;
+  font-weight: 700;
+}
+
+.recentPerformance > div {
+  margin-top: 15px;
+  border: 1px solid #e6e9ef;
+  padding: 14px;
+}
+
+.recentPerformance article {
+  padding: 9px 0;
+}
+
+.recentPerformance article +
+article {
+  border-top: 1px solid #eef0f4;
+}
+
+.recentPerformance article > strong {
+  font-size: 9px;
+}
+
+.recentPerformance dl {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 9px 0 0;
+}
+
+.recentPerformance dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recentPerformance dt,
+.recentPerformance dd {
+  margin: 0;
+  font-size: 8px;
+}
+
+.recentPerformance dt {
+  color: #727987;
+}
+
+.recentPerformance dd {
+  color: #2457d6;
+  font-weight: 650;
+}
+
+.performanceAchievements p {
+  margin: 14px 0 0;
+  border: 1px solid #e6e9ef;
+  padding: 18px;
+  color: #818895;
+  font-size: 9px;
+}
+
+.settingsIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settingsAvatar {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 10px;
+  background: #dfe7fb;
+  color: #2457d6;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.settingsIdentity strong,
+.settingsIdentity span {
+  display: block;
+}
+
+.settingsIdentity strong {
+  font-size: 12px;
+}
+
+.settingsIdentity span {
+  margin-top: 4px;
+  color: #858c99;
+  font-size: 8px;
+}
+
+.settingsSection {
+  border-top: 1px solid #eceef2;
+  padding-top: 18px;
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin: 15px 0 0;
+}
+
+.settingsGrid div {
+  border: 1px solid #e4e7ed;
+  padding: 10px;
+}
+
+.settingsFull {
+  grid-column: 1 / -1;
+}
+
+.settingsGrid dt,
+.settingsGrid dd {
+  margin: 0;
+  font-size: 8px;
+}
+
+.settingsGrid dt {
+  color: #777f8d;
+}
+
+.settingsGrid dd {
+  margin-top: 6px;
+  color: #303644;
+}
+
+.settingsNotice {
+  margin: 10px 0 0;
+  color: #888f9c;
+  font-size: 8px;
+}
+
+.securityPanel,
+.preferenceList > div,
+.companySettings > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.securityPanel {
+  margin-top: 14px;
+  border: 1px solid #e4e7ed;
+  padding: 13px;
+}
+
+.securityPanel strong,
+.securityPanel span,
+.preferenceList strong,
+.preferenceList span,
+.companySettings strong,
+.companySettings span {
+  display: block;
+}
+
+.securityPanel strong,
+.preferenceList strong,
+.companySettings strong {
+  font-size: 9px;
+}
+
+.securityPanel span,
+.preferenceList span,
+.companySettings span {
+  margin-top: 4px;
+  color: #818895;
+  font-size: 8px;
+}
+
+.securityPanel a {
+  border: 1px solid #dce4fa;
+  background: #edf2ff;
+  padding: 7px 10px;
+  color: #2457d6;
+  font-size: 8px;
+  text-decoration: none;
+}
+
+.preferenceList,
+.companySettings {
+  display: grid;
+  margin-top: 12px;
+}
+
+.preferenceList > div,
+.companySettings > div {
+  border-bottom: 1px solid #eceef2;
+  padding: 12px 0;
+}
+
+.preferenceList small {
+  color: #737b89;
+  font-size: 8px;
+}
+
+.companySettings small {
+  color: #737b89;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.companySettings button {
+  border: 1px solid #dfe4ec;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px 11px;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.companySettings button:disabled {
+  cursor: not-allowed;
+}
+
+.companySettings button:not(:disabled) {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+
+.companySettings button:not(:disabled):hover {
+  background: #dbeafe;
+}
+
+.settingsDocumentError {
+  margin: 10px 0 0;
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .performanceMetrics {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .performanceMetrics,
+  .settingsGrid,
+  .recentPerformance dl {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsFull {
+    grid-column: auto;
+  }
+
+  .securityPanel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+
+/* APPLYLOOP LINKER LAUNCH READABILITY PASS */
+
+/*
+ * Launch readability treatment.
+ * Keep the Linker workflow intact while
+ * improving typography, spacing and visual
+ * hierarchy for daily operational use.
+ */
+
+.workspace {
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.main {
+  background: #f6f8fc;
+}
+
+.content {
+  width: 100%;
+  max-width: 1500px;
+  padding: 42px 42px 68px;
+}
+
+.pageHeader {
+  margin-bottom: 34px;
+}
+
+.pageHeader h1 {
+  color: #111827;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.pageHeader p {
+  max-width: 720px;
+  margin-top: 7px;
+  color: #737b8c;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+
+/* Sidebar */
+
+.brand {
+  font-size: 18px;
+}
+
+.navItem,
+.navActive {
+  min-height: 46px;
+  font-size: 14px;
+}
+
+.accountText strong {
+  font-size: 13px;
+}
+
+.accountText small {
+  font-size: 11px;
+}
+
+
+/* Dashboard */
+
+.figmaDashboard {
+  gap: 30px;
+  padding-top: 0;
+}
+
+.dashboardSearch {
+  top: -66px;
+}
+
+.dashboardSearch input {
+  width: 270px;
+  min-height: 42px;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 0 15px;
+  font-size: 13px;
+}
+
+.figmaMetrics {
+  gap: 18px;
+}
+
+.figmaMetrics article {
+  min-height: 122px;
+  border-radius: 12px;
+  padding: 22px;
+  box-shadow:
+    0 4px 18px
+    rgba(15, 23, 42, 0.035);
+}
+
+.figmaMetrics span {
+  font-size: 11px;
+  letter-spacing: 0.035em;
+}
+
+.figmaMetrics strong {
+  margin-top: 14px;
+  font-size: 28px;
+}
+
+.figmaMetrics small {
+  margin-top: 13px;
+  font-size: 11px;
+}
+
+.figmaDashboardTable {
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.figmaDashboardTable > header {
+  margin-bottom: 16px;
+}
+
+.figmaDashboardTable h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.figmaDashboardTable select {
+  min-height: 36px;
+  border: 1px solid #e3e7ee;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.figmaDashboardTable th,
+.figmaDashboardTable td {
+  padding: 16px 14px;
+}
+
+.figmaDashboardTable th {
+  font-size: 11px;
+  letter-spacing: 0.025em;
+}
+
+.figmaDashboardTable td {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.figmaRejected,
+.figmaInfo {
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+
+/* Assigned Clients */
+
+.figmaClients,
+.figmaApplicants,
+.figmaPerformance,
+.figmaSettings {
+  gap: 24px;
+}
+
+.clientMetrics,
+.clientDetailMetrics,
+.applicantMetrics,
+.performanceMetrics {
+  gap: 16px;
+}
+
+.clientMetrics article,
+.clientDetailMetrics article,
+.applicantMetrics article,
+.performanceMetrics article {
+  min-height: 108px;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow:
+    0 4px 16px
+    rgba(15, 23, 42, 0.025);
+}
+
+.clientMetrics span,
+.clientDetailMetrics span,
+.applicantMetrics span,
+.performanceMetrics span {
+  font-size: 11px;
+  letter-spacing: 0.025em;
+}
+
+.clientMetrics strong,
+.clientDetailMetrics strong,
+.applicantMetrics strong,
+.performanceMetrics strong {
+  margin-top: 12px;
+  font-size: 25px;
+}
+
+.clientSearch input {
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.clientTabs,
+.applicantTabs,
+.feedbackTabs {
+  gap: 30px;
+}
+
+.clientTab,
+.clientTabActive,
+.applicantTab,
+.applicantTabActive,
+.feedbackTab,
+.feedbackTabActive {
+  padding-bottom: 12px;
+  font-size: 13px;
+}
+
+.clientCardGrid {
+  gap: 18px;
+}
+
+.clientCard {
+  border-radius: 12px;
+  padding: 21px;
+  box-shadow:
+    0 4px 18px
+    rgba(15, 23, 42, 0.025);
+}
+
+.clientCard h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.clientCard header p {
+  margin-top: 5px;
+  font-size: 12px;
+}
+
+.progressLabel {
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.clientProgress {
+  height: 5px;
+  margin-top: 9px;
+  border-radius: 999px;
+}
+
+.clientCard dl {
+  gap: 14px 20px;
+  margin: 20px 0;
+}
+
+.clientCard dt {
+  font-size: 11px;
+}
+
+.clientCard dd {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.clientCard footer {
+  padding-top: 15px;
+  font-size: 12px;
+}
+
+.clientCard footer button {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.detailPlan {
+  font-size: 12px;
+}
+
+.readinessSection h2,
+.clientInformation h2,
+.adminNotes h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.readinessGrid {
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.readinessGrid article {
+  min-height: 76px;
+  border-radius: 10px;
+  padding: 15px;
+}
+
+.readinessGrid strong {
+  font-size: 12px;
+}
+
+.readinessGrid span {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.clientInformation dl {
+  gap: 16px;
+}
+
+.clientInformation dl div {
+  border-radius: 10px;
+  padding: 15px;
+}
+
+.clientInformation dt {
+  font-size: 11px;
+}
+
+.clientInformation dd {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.adminNotes p {
+  font-size: 13px;
+}
+
+
+/* Assigned Applicants */
+
+.applicantSearch {
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 0 14px;
+  background: #ffffff;
+}
+
+.applicantSearch svg {
+  width: 16px;
+  height: 16px;
+}
+
+.applicantSearch input {
+  padding: 11px 0;
+  font-size: 13px;
+}
+
+.applicantTable {
+  border-radius: 12px;
+}
+
+.applicantTable th,
+.applicantTable td {
+  padding: 16px 14px;
+}
+
+.applicantTable th {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.applicantTable td {
+  font-size: 13px;
+}
+
+.applicantTable td strong {
+  font-size: 13px;
+}
+
+.applicantTable td small {
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.applicantAvailable,
+.applicantUnavailable {
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+.applicantAction {
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.applicantSummary {
+  font-size: 12px;
+}
+
+
+/* Send Job Link */
+
+.figmaRecordPage {
+  gap: 28px;
+}
+
+.recordPageHeader {
+  gap: 13px;
+}
+
+.recordPageHeader > span {
+  font-size: 18px;
+}
+
+.recordPageHeader h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.recordPageHeader p {
+  margin-top: 6px;
+  color: #737b8c;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.figmaRecordForm {
+  gap: 22px;
+}
+
+.figmaRecordForm fieldset {
+  border-radius: 12px;
+  padding: 22px;
+  box-shadow:
+    0 4px 16px
+    rgba(15, 23, 42, 0.025);
+}
+
+.figmaRecordForm legend {
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.recordFieldGrid {
+  gap: 17px 20px;
+}
+
+.recordFieldGrid label,
+.recordFullField {
+  gap: 8px;
+}
+
+.figmaRecordForm label > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.figmaRecordForm input,
+.figmaRecordForm select,
+.figmaRecordForm textarea {
+  border-radius: 8px;
+  padding: 11px 12px;
+  font-size: 13px;
+}
+
+.figmaRecordForm input,
+.figmaRecordForm select {
+  height: 44px;
+}
+
+.figmaRecordForm textarea {
+  min-height: 120px;
+  line-height: 1.55;
+}
+
+.recordActions {
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.clearRecordButton,
+.saveRecordButton {
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+
+/* Feedback & Messages */
+
+.figmaFeedback {
+  gap: 22px;
+}
+
+.feedbackWorkspace {
+  gap: 16px;
+}
+
+.feedbackList {
+  gap: 12px;
+}
+
+.feedbackCard,
+.feedbackCardActive {
+  border-radius: 11px;
+  padding: 18px;
+}
+
+.feedbackCard strong,
+.feedbackCardActive strong {
+  font-size: 14px;
+}
+
+.feedbackCard header span,
+.feedbackCardActive header span {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.feedbackCard p,
+.feedbackCardActive p {
+  margin: 15px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.feedbackCard time,
+.feedbackCardActive time {
+  font-size: 11px;
+}
+
+.feedbackResolved,
+.feedbackPending {
+  border-radius: 999px;
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
+.feedbackDetail {
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.feedbackDetail > h2 {
+  font-size: 16px;
+}
+
+.feedbackDetail > header strong {
+  font-size: 14px;
+}
+
+.feedbackDetail > header span,
+.feedbackDetail > header time {
+  font-size: 11px;
+}
+
+.feedbackThread {
+  max-height: 360px;
+  gap: 12px;
+}
+
+.feedbackThread article {
+  border-radius: 10px;
+  padding: 13px;
+}
+
+.feedbackThread article strong {
+  font-size: 11px;
+}
+
+.feedbackThread article p {
+  margin: 7px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.feedbackThread article time {
+  font-size: 10px;
+}
+
+.feedbackDetail form label > span {
+  font-size: 12px;
+}
+
+.feedbackDetail textarea {
+  min-height: 130px;
+  border-radius: 9px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.feedbackDetail form > button {
+  min-height: 42px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.feedbackResolution {
+  padding: 10px;
+  font-size: 11px;
+}
+
+.feedbackEmpty h2 {
+  font-size: 16px;
+}
+
+.feedbackEmpty p {
+  font-size: 13px;
+}
+
+
+/* Performance */
+
+.performanceMetrics small {
+  margin-top: 8px;
+  font-size: 11px;
+}
+
+.performanceLevel,
+.recentPerformance,
+.performanceAchievements,
+.settingsSection {
+  padding-top: 22px;
+}
+
+.performanceLevel h2,
+.recentPerformance h2,
+.performanceAchievements h2,
+.settingsSection h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.performanceLevelHeader strong {
+  font-size: 15px;
+}
+
+.performanceLevelHeader span,
+.performanceLevelHeader small {
+  font-size: 11px;
+}
+
+.performanceTrack {
+  height: 6px;
+  border-radius: 999px;
+}
+
+.performanceTrack span {
+  border-radius: inherit;
+}
+
+.performanceLabels span {
+  font-size: 10px;
+}
+
+.recentPerformance > div {
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.recentPerformance article {
+  padding: 12px 0;
+}
+
+.recentPerformance article > strong {
+  font-size: 13px;
+}
+
+.recentPerformance dt,
+.recentPerformance dd {
+  font-size: 12px;
+}
+
+.performanceAchievements p {
+  border-radius: 10px;
+  padding: 20px;
+  font-size: 13px;
+}
+
+
+/* Settings */
+
+.settingsAvatar {
+  width: 54px;
+  height: 54px;
+  font-size: 19px;
+}
+
+.settingsIdentity strong {
+  font-size: 15px;
+}
+
+.settingsIdentity span {
+  font-size: 12px;
+}
+
+.settingsGrid {
+  gap: 14px 18px;
+  margin-top: 18px;
+}
+
+.settingsGrid div {
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.settingsGrid dt {
+  font-size: 11px;
+}
+
+.settingsGrid dd {
+  margin-top: 7px;
+  font-size: 13px;
+}
+
+.settingsNotice {
+  font-size: 12px;
+}
+
+.securityPanel {
+  border-radius: 10px;
+  padding: 15px;
+}
+
+.securityPanel strong,
+.preferenceList strong,
+.companySettings strong {
+  font-size: 13px;
+}
+
+.securityPanel span,
+.preferenceList span,
+.companySettings span {
+  font-size: 11px;
+}
+
+.securityPanel a {
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12px;
+}
+
+.preferenceList small {
+  font-size: 11px;
+}
+
+
+/* Mobile readability */
+
+@media (max-width: 860px) {
+  .content {
+    padding: 30px 20px 52px;
+  }
+
+  .pageHeader h1 {
+    font-size: 25px;
+  }
+
+  .pageHeader p {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 680px) {
+  .figmaDashboard {
+    padding-top: 0;
+  }
+
+  .dashboardSearch {
+    position: static;
+  }
+
+  .dashboardSearch input {
+    width: 100%;
+  }
+
+  .figmaRecordForm fieldset {
+    padding: 18px;
+  }
+}

@@ -6,7 +6,6 @@ import {
   FiAlertCircle,
   FiArrowLeft,
   FiArrowRight,
-  FiAward,
   FiBell,
   FiBriefcase,
   FiCalendar,
@@ -16,15 +15,14 @@ import {
   FiClock,
   FiCopy,
   FiDownload,
-  FiEdit3,
   FiExternalLink,
   FiFileText,
   FiHome,
   FiLink,
   FiLock,
   FiLogOut,
-  FiMenu,
   FiMessageSquare,
+  FiPlus,
   FiRefreshCw,
   FiSave,
   FiSearch,
@@ -38,25 +36,30 @@ import {
 } from 'react-icons/fi';
 import { useAuth } from '../../shared/context/AuthContext';
 import { createClient } from '../../lib/supabase/client';
-import { getRoleHome, USER_ROLES } from '../../shared/config/roles';
 import {
-  CLIENT_FEEDBACK,
-  LINK_SOURCE_OPTIONS,
-  PERFORMANCE_PERIODS,
+  getRoleHome,
+  ROLE_NAVIGATION,
+  ROLE_PAGE_META,
+  USER_ROLES,
+} from '../../shared/config/roles';
+import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import {
   STATUS_OPTIONS,
 } from '../../data/applicantData';
 import styles from './ApplicantPortal.module.css';
 
-const NAVIGATION = [
-  { section: 'dashboard', label: 'Dashboard', icon: FiHome, href: '/applicant' },
-  { section: 'clients', label: 'My Clients', icon: FiUsers, href: '/applicant/clients' },
-  { section: 'workshop', label: 'Workshop', icon: FiMessageSquare, href: '/applicant/workshop' },
-  { section: 'feedback', label: 'Feedback and Messages', icon: FiMessageSquare, href: '/applicant/feedback' },
-  { section: 'performance', label: 'Performance', icon: FiTrendingUp, href: '/applicant/performance' },
-  { section: 'settings', label: 'Settings', icon: FiSettings, href: '/applicant/settings' },
-];
-
 const classNames = (...values) => values.filter(Boolean).join(' ');
+
+const EMPTY_APPLICANT_PERFORMANCE = {
+  dailyTarget: 0,
+  completedTasks: 0,
+  clientSatisfaction: 0,
+  ratingCount: 0,
+  completionRate: 0,
+  monitoredWorkdays: 0,
+  todayCompleted: 0,
+  todayCompletionRate: 0,
+};
 
 async function getApplicantAccessToken() {
   const supabase = createClient();
@@ -114,10 +117,16 @@ const getParts = (router) => {
 const getStatusClass = (status) => {
   if (status === 'Interview Scheduled') return styles.statusInterview;
   if (status === 'Waiting') return styles.statusWaiting;
-  if (status === 'Offer Received') return styles.statusOffer;
   if (status === 'Rejected') return styles.statusRejected;
   return styles.statusSubmitted;
 };
+
+const getStatusLabel = (
+  status
+) =>
+  status === 'Rejected'
+    ? 'Declined'
+    : status;
 
 const normalizeAssignedClient = (
   client = {}
@@ -169,6 +178,57 @@ const normalizeAssignedClient = (
     client.targetCountries ||
     client.country ||
     'Not provided',
+  currentLocation:
+    client.currentLocation ||
+    'Not provided',
+  targetMarkets:
+    Array.isArray(client.targetMarkets)
+      ? client.targetMarkets
+      : [],
+  targetRoles:
+    Array.isArray(client.targetRoles)
+      ? client.targetRoles
+      : [],
+  targetIndustries:
+    client.targetIndustries ||
+    'Not provided',
+  specialization:
+    client.specialization ||
+    'Not provided',
+  employmentType:
+    client.employmentType ||
+    'Not provided',
+  duration:
+    client.duration ||
+    'Not provided',
+  salaryExpectation:
+    client.salaryExpectation ||
+    'Not provided',
+  workAuthorization:
+    client.workAuthorization ||
+    'Not provided',
+  sponsorship:
+    client.sponsorship ||
+    'Not provided',
+  yearsExperience:
+    client.yearsExperience ||
+    'Not provided',
+  linkedinUrl:
+    client.linkedinUrl || '',
+  portfolioUrl:
+    client.portfolioUrl || '',
+  additionalPreferences:
+    client.additionalPreferences ||
+    'Not provided',
+  jobRequests:
+    Array.isArray(client.jobRequests)
+      ? client.jobRequests
+      : [],
+  hasResume:
+    Boolean(client.hasResume),
+  onboardingStatus:
+    client.onboardingStatus ||
+    'not_started',
   progress:
     Number(
       client.progress || 0
@@ -201,6 +261,39 @@ const normalizeAssignedClient = (
     Number(
       client.applicationLimit || 0
     ),
+  applicantTarget:
+    Number(
+      client.applicantTarget || 0
+    ),
+  applicantPeriodCompleted:
+    Number(
+      client.applicantPeriodCompleted ||
+        0
+    ),
+  applicantTargetRemaining:
+    Number(
+      client.applicantTargetRemaining ||
+        0
+    ),
+  applicantTargetProgress:
+    Number(
+      client.applicantTargetProgress ||
+        0
+    ),
+  clientPeriodCompleted:
+    Number(
+      client.clientPeriodCompleted || 0
+    ),
+  subscriptionStatus:
+    client.subscriptionStatus || null,
+  subscriptionPeriodStart:
+    client.subscriptionPeriodStart ||
+    null,
+  subscriptionPeriodEnd:
+    client.subscriptionPeriodEnd ||
+    null,
+  gracePeriodEndsAt:
+    client.gracePeriodEndsAt || null,
   status:
     client.status || 'active',
   notes:
@@ -208,8 +301,21 @@ const normalizeAssignedClient = (
     'No admin notes available.',
 });
 
-function Avatar({ name, large = false }) {
-  return <span className={large ? styles.avatarLarge : styles.avatar}>{initials(name)}</span>;
+function Avatar({
+  name,
+  large = false,
+}) {
+  return (
+    <span
+      className={
+        large
+          ? styles.avatarLarge
+          : styles.avatar
+      }
+    >
+      {initials(name)}
+    </span>
+  );
 }
 
 function NotificationButton() {
@@ -220,147 +326,70 @@ function NotificationButton() {
   );
 }
 
-function ApplicantShell({
-  section,
-  children,
-  displayUser,
-  isPreview = false,
-  previewApplicantId = '',
-  onExitPreview,
+function PageHeader({
+  title,
+  subtitle,
+  searchable = false,
+  search = '',
+  onSearch,
+  action,
+  showHeading = true,
+  showNotification = true,
 }) {
-  const { user, logout } = useAuth();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const hasActions =
+    searchable ||
+    Boolean(action) ||
+    showNotification;
 
-  const shellUser =
-    displayUser || user;
-
-  const getNavigationHref = (href) =>
-    isPreview
-      ? {
-          pathname: href,
-          query: {
-            previewApplicantId,
-          },
-        }
-      : href;
+  if (
+    !showHeading &&
+    !hasActions
+  ) {
+    return null;
+  }
 
   return (
-    <div className={styles.app}>
-      <div className={styles.shell}>
-        {mobileOpen && <button type="button" aria-label="Close menu" className={styles.backdrop} onClick={() => setMobileOpen(false)} />}
-        <aside className={classNames(styles.sidebar, mobileOpen && styles.sidebarOpen)}>
-          <Link href={getNavigationHref('/applicant')} className={styles.brand} onClick={() => setMobileOpen(false)}>
-            <img src="/logo.svg" alt="ApplyLoop" className={styles.brandLogo} />
-            <span>ApplyLoop</span>
-          </Link>
-          <nav className={styles.navigation}>
-            {NAVIGATION.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.section}
-                  href={getNavigationHref(item.href)}
-                  onClick={() => setMobileOpen(false)}
-                  className={classNames(styles.navLink, section === item.section && styles.navLinkActive)}
-                >
-                  <Icon className={styles.navIcon} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-          <div className={styles.profileWrap}>
-            <button type="button" className={styles.profile} onClick={() => setProfileOpen((value) => !value)}>
-              <Avatar name={shellUser?.name || 'Applicant'} />
-              <span className={styles.profileText}>
-                <span className={styles.profileName}>
-                  {shellUser?.name || 'Applicant'}
-                </span>
-                <span className={styles.profileEmail}>
-                  {shellUser?.email || ''}
-                </span>
-              </span>
-            </button>
-            {profileOpen && (
-              <div className={styles.profileMenu}>
-                {isPreview ? (
-                  <button
-                    type="button"
-                    onClick={onExitPreview}
-                  >
-                    <FiArrowLeft />
-                    Back to Applicants Management
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={logout}
-                  >
-                    <FiLogOut />
-                    Sign out
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </aside>
+    <div
+      className={classNames(
+        styles.pageHeader,
+        !showHeading &&
+          styles.pageHeaderActionsOnly
+      )}
+    >
+      {showHeading && (
+        <div className={styles.pageHeading}>
+          <h1>{title}</h1>
+          {subtitle && (
+            <p>{subtitle}</p>
+          )}
+        </div>
+      )}
 
-        <div className={styles.mainRail}>
-          {isPreview && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-200 bg-blue-50 px-5 py-3 text-sm">
-              <div className="flex min-w-0 items-center gap-2 text-blue-900">
-                <FiUser className="h-4 w-4 shrink-0" />
+      {hasActions && (
+        <div className={styles.headerActions}>
+          {searchable && (
+            <label className={styles.searchBox}>
+              <FiSearch />
 
-                <span className="truncate">
-                  Viewing as{' '}
-                  <strong>
-                    {shellUser?.name ||
-                      'Applicant'}
-                  </strong>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={onExitPreview}
-                className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 shadow-sm transition hover:bg-blue-100"
-              >
-                <FiArrowLeft className="h-3.5 w-3.5" />
-                Back to Applicants Management
-              </button>
-            </div>
+              <input
+                value={search}
+                onChange={(event) =>
+                  onSearch?.(
+                    event.target.value
+                  )
+                }
+                placeholder="Search Applications"
+              />
+            </label>
           )}
 
-          <div className={styles.mobileBar}>
-            <button type="button" aria-label="Open menu" onClick={() => setMobileOpen(true)}><FiMenu size={22} /></button>
-            <span>ApplyLoop</span>
-            <NotificationButton />
-          </div>
-          <main className={styles.pageSurface}>{children}</main>
-        </div>
-      </div>
-    </div>
-  );
-}
+          {action}
 
-function PageHeader({ title, subtitle, searchable = false, search = '', onSearch, action }) {
-  return (
-    <div className={styles.pageHeader}>
-      <div className={styles.pageHeading}>
-        <h1>{title}</h1>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
-      <div className={styles.headerActions}>
-        {searchable && (
-          <label className={styles.searchBox}>
-            <FiSearch />
-            <input value={search} onChange={(event) => onSearch?.(event.target.value)} placeholder="Search Applications" />
-          </label>
-        )}
-        {action}
-        <NotificationButton />
-      </div>
+          {showNotification && (
+            <NotificationButton />
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -454,21 +483,25 @@ function ApplicationTable({
                     onClick={(event) => event.stopPropagation()}
                     onChange={(event) => onChangeRecord(record.id, { status: event.target.value })}
                   >
-                    {STATUS_OPTIONS.map((option) => <option key={option}>{option}</option>)}
+                    {STATUS_OPTIONS.map(
+                      (option) => (
+                        <option
+                          key={option}
+                          value={option}
+                        >
+                          {getStatusLabel(
+                            option
+                          )}
+                        </option>
+                      )
+                    )}
                   </select>
                 </td>
                 <td>
                   <div className={styles.sourceCell}>
-                    <select
-                      aria-label={`Link source for ${record.company}`}
-                      value={record.linkSource}
-                      disabled={readOnly}
-                      className={styles.sourceSelect}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => onChangeRecord(record.id, { linkSource: event.target.value })}
-                    >
-                      {LINK_SOURCE_OPTIONS.map((option) => <option key={option}>{option}</option>)}
-                    </select>
+                    <span title="Automatically recorded from the original link provider">
+                      {record.linkSource || 'Not recorded'}
+                    </span>
                     <button type="button" className={styles.rowLinkButton} aria-label={`Open ${record.company} application`} onClick={(event) => { event.stopPropagation(); onOpen(record); }}>
                       <FiExternalLink />
                     </button>
@@ -497,21 +530,107 @@ function Dashboard({
   applications,
   applicationTotal,
   clients,
+  performance =
+    EMPTY_APPLICANT_PERFORMANCE,
   onChangeRecord,
   onOpenApplication,
   readOnly = false,
 }) {
-  const [search, setSearch] = useState('');
-  const [clientFilter, setClientFilter] = useState('');
+  const [
+    search,
+    setSearch,
+  ] = useState('');
+
+  const [
+    clientFilter,
+    setClientFilter,
+  ] = useState('');
+
+  const dailyTarget =
+    Number(
+      performance.dailyTarget || 0
+    );
+
+  const todayCompleted =
+    Number(
+      performance.todayCompleted || 0
+    );
+
+  const todayCompletionRate =
+    Number(
+      performance.todayCompletionRate ||
+        0
+    );
+
+  const remainingToday =
+    Math.max(
+      0,
+      dailyTarget -
+        todayCompleted
+    );
+
+  const pendingLinkRequests =
+    clients.flatMap(
+      (client) =>
+        (
+          client.jobRequests ||
+          []
+        ).filter(
+          (request) =>
+            [
+              'new',
+              'in_review',
+            ].includes(
+              request.status
+            )
+        )
+    );
+
+  const pendingLinks =
+    pendingLinkRequests.length;
+
+  const pendingClientLinks =
+    pendingLinkRequests.filter(
+      (request) =>
+        String(
+          request.source || ''
+        ).toLowerCase() ===
+        'client'
+    ).length;
+
+  const pendingLinkerLinks =
+    pendingLinkRequests.filter(
+      (request) =>
+        String(
+          request.source || ''
+        ).toLowerCase() ===
+        'linker'
+    ).length;
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle="Welcome back! Here’s your overview for today." searchable search={search} onSearch={setSearch} />
-      <div className={styles.statsGrid}>
+      <PageHeader
+        title="Dashboard"
+        subtitle="Welcome back! Here’s your overview for today."
+        searchable
+        search={search}
+        onSearch={setSearch}
+        showHeading={false}
+        showNotification={false}
+      />
+
+      <div
+        className={
+          styles.statsGrid
+        }
+      >
         <StatCard
           label="Total Clients"
-          value={clients.length}
+          value={
+            clients.length
+          }
         />
+
         <StatCard
           label="Active Clients"
           value={
@@ -522,53 +641,685 @@ function Dashboard({
             ).length
           }
         />
+
         <StatCard
           label="Completed Applications"
-          value={applicationTotal}
+          value={
+            applicationTotal
+          }
         />
+
         <StatCard
           label="Client Feedback"
-          value="0"
+          value={
+            clients.reduce(
+              (
+                total,
+                client
+              ) =>
+                total +
+                Number(
+                  client.feedbacks ||
+                    0
+                ),
+              0
+            )
+          }
         />
       </div>
-      <div className={styles.sectionTitleRow}>
-        <h2 className={styles.sectionTitle}>All Assigned Clients</h2>
-        <select className={styles.selectPlain} value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}>
-          <option value="">Select Client</option>
-          {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+
+      <section className="mb-7 mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-950">
+              Daily Application Pipeline
+            </h2>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Track today&apos;s Application workload against your daily target.
+            </p>
+          </div>
+
+          <div className="text-left sm:text-right">
+            <strong className="block text-2xl font-bold text-slate-950">
+              {todayCompletionRate.toFixed(
+                1
+              )}
+              %
+            </strong>
+
+            <span className="text-xs text-slate-500">
+              today&apos;s target completion
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 h-2 overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="h-full rounded-full bg-[#1E50C3] transition-all"
+            style={{
+              width:
+                `${Math.min(
+                  100,
+                  todayCompletionRate
+                )}%`,
+            }}
+          />
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Daily Target
+            </span>
+
+            <strong className="mt-2 block text-2xl font-bold text-slate-950">
+              {dailyTarget > 0
+                ? dailyTarget
+                : '—'}
+            </strong>
+
+            <small className="mt-1 block text-xs text-slate-400">
+              Applications expected today
+            </small>
+          </div>
+
+          <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-4">
+            <span className="text-xs font-semibold uppercase tracking-wide text-blue-600">
+              Completed Today
+            </span>
+
+            <strong className="mt-2 block text-2xl font-bold text-blue-800">
+              {todayCompleted}
+            </strong>
+
+            <small className="mt-1 block text-xs text-blue-500">
+              Applications recorded today
+            </small>
+          </div>
+
+          <div className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-4">
+            <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              Remaining Today
+            </span>
+
+            <strong className="mt-2 block text-2xl font-bold text-amber-800">
+              {dailyTarget > 0
+                ? remainingToday
+                : '—'}
+            </strong>
+
+            <small className="mt-1 block text-xs text-amber-600">
+              Applications still needed
+            </small>
+          </div>
+
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-4">
+            <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              Pending Links
+            </span>
+
+            <strong className="mt-2 block text-2xl font-bold text-emerald-800">
+              {pendingLinks}
+            </strong>
+
+            <small className="mt-1 block text-xs font-medium text-emerald-600">
+              {pendingClientLinks}
+              {' '}
+              Client
+
+              <span className="mx-2 text-emerald-300">
+                |
+              </span>
+
+              {pendingLinkerLinks}
+              {' '}
+              Linker
+            </small>
+          </div>
+        </div>
+      </section>
+
+      <div
+        className={
+          styles.sectionTitleRow
+        }
+      >
+        <h2
+          className={
+            styles.sectionTitle
+          }
+        >
+          All Assigned Clients
+        </h2>
+
+        <select
+          className={
+            styles.selectPlain
+          }
+          value={
+            clientFilter
+          }
+          onChange={
+            (event) =>
+              setClientFilter(
+                event.target.value
+              )
+          }
+        >
+          <option value="">
+            Select Client
+          </option>
+
+          {clients.map(
+            (client) => (
+              <option
+                key={
+                  client.id
+                }
+                value={
+                  client.id
+                }
+              >
+                {client.name}
+              </option>
+            )
+          )}
         </select>
       </div>
+
       <ApplicationTable
-        records={applications}
+        records={
+          applications
+        }
         search={search}
-        clientFilter={clientFilter}
-        onChangeRecord={onChangeRecord}
-        onOpen={onOpenApplication}
-        readOnly={readOnly}
+        clientFilter={
+          clientFilter
+        }
+        onChangeRecord={
+          onChangeRecord
+        }
+        onOpen={
+          onOpenApplication
+        }
+        readOnly={
+          readOnly
+        }
       />
     </>
   );
 }
 
-function ClientCard({ client, onOpen }) {
+function JobLinksPage({
+  clients,
+  workshopHref,
+  onOpenApplication,
+}) {
+  const [search, setSearch] = useState('');
+  const [clientFilter, setClientFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('active');
+  const [sourceFilter, setSourceFilter] = useState('');
+
+  const jobLinks = useMemo(
+    () =>
+      clients.flatMap((client) =>
+        (client.jobRequests || []).map(
+          (request) => ({
+            ...request,
+            clientId: client.id,
+            clientName: client.name,
+          })
+        )
+      ),
+    [clients]
+  );
+
+  const filteredJobLinks = jobLinks.filter((request) => {
+    const normalizedSearch = search.trim().toLowerCase();
+    const matchesSearch =
+      !normalizedSearch ||
+      [
+        request.clientName,
+        request.jobCompany,
+        request.jobPosition,
+        request.jobLocation,
+        request.jobLink,
+        request.comment,
+      ].some((value) =>
+        String(value || '')
+          .toLowerCase()
+          .includes(normalizedSearch)
+      );
+    const matchesClient =
+      !clientFilter ||
+      request.clientId === clientFilter;
+    const matchesSource =
+      !sourceFilter ||
+      request.source === sourceFilter;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'active'
+        ? ['new', 'in_review'].includes(request.status)
+        : statusFilter === 'completed'
+          ? ['converted', 'dismissed'].includes(request.status)
+          : request.status === statusFilter);
+
+    return (
+      matchesSearch &&
+      matchesClient &&
+      matchesSource &&
+      matchesStatus
+    );
+  });
+
+  const getProvider = (request) => {
+    if (request.linkProvider) {
+      return request.linkProvider;
+    }
+
+    try {
+      return new URL(request.jobLink).hostname.replace(/^www\./, '');
+    } catch {
+      return 'Job link';
+    }
+  };
+
+  const getWorkshopLink =
+    (request) => {
+      const base =
+        typeof workshopHref ===
+        'string'
+          ? {
+              pathname:
+                workshopHref,
+              query: {},
+            }
+          : {
+              pathname:
+                workshopHref
+                  ?.pathname ||
+                '/applicant/workshop',
+              query:
+                workshopHref
+                  ?.query || {},
+            };
+
+      return {
+        pathname:
+          base.pathname,
+        query: {
+          ...base.query,
+          clientId:
+            request.clientId,
+          jobRequestId:
+            request.id,
+        },
+      };
+    };
+
+  const newLinkerLinks =
+    jobLinks.filter(
+      (request) =>
+        request.source ===
+          'Linker' &&
+        request.status === 'new'
+    ).length;
+
   return (
-    <article className={styles.clientCard}>
-      <h3 className={styles.clientName}>{client.name}</h3>
-      <p className={styles.clientRole}>{client.role}</p>
-      <div className={styles.progressHeader}><span>Application Progress</span><span>{client.progress}/100</span></div>
-      <div className={styles.progressTrack}><div className={styles.progressFill} style={{ width: `${client.progress}%` }} /></div>
-      <div className={styles.clientFacts}>
-        <span>Rejected Roles:</span><span>{client.rejectedRoles}</span>
-        <span>Client Feedback:</span><span>{client.feedbacks ?? 2}</span>
-        <span>Job Offers:</span><span>{client.offers}</span>
-        <span>Target Countries:</span><span>{client.targetCountries}</span>
+    <>
+      <PageHeader
+        title="Job Links"
+        subtitle="Review opportunities sent by Clients and Linkers, then start the application workflow."
+        searchable
+        search={search}
+        onSearch={setSearch}
+        showHeading={false}
+        showNotification={false}
+        action={
+          <Link
+            href={workshopHref}
+            className={styles.primaryButton}
+          >
+            <FiBriefcase />
+            Start New Application
+          </Link>
+        }
+      />
+
+      {newLinkerLinks > 0 && (
+        <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-blue-900/40 dark:bg-blue-900/20">
+          <div className="flex items-start gap-3">
+            <FiBell className="mt-0.5 shrink-0 text-[#1E50C3]" />
+
+            <div>
+              <strong className="text-sm text-gray-900 dark:text-white">
+                {newLinkerLinks} new job link{newLinkerLinks === 1 ? '' : 's'} from your Linker
+              </strong>
+
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Review the opportunit{newLinkerLinks === 1 ? 'y' : 'ies'} and start an application when ready.
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1E50C3] shadow-sm dark:bg-gray-900">
+            New
+          </span>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Job link status">
+            {[
+              ['active', 'Active'],
+              ['withdrawn', 'Withdrawn'],
+              ['completed', 'Completed'],
+              ['all', 'All'],
+            ].map(([status, label]) => (
+              <button
+                key={status}
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === status}
+                onClick={() => setStatusFilter(status)}
+                className={classNames(
+                  'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
+                  statusFilter === status
+                    ? 'bg-[#1E50C3] text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600'
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={clientFilter}
+              onChange={(event) => setClientFilter(event.target.value)}
+              aria-label="Filter job links by client"
+              className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+            >
+              <option value="">All clients</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sourceFilter}
+              onChange={(event) => setSourceFilter(event.target.value)}
+              aria-label="Filter job links by source"
+              className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+            >
+              <option value="">All sources</option>
+              <option value="Client">Client</option>
+              <option value="Linker">Linker</option>
+            </select>
+          </div>
+        </div>
+
+        <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+          {filteredJobLinks.length} job link{filteredJobLinks.length === 1 ? '' : 's'} shown
+        </p>
+
+        {filteredJobLinks.length > 0 ? (
+          <div className="mt-4 space-y-3">
+            {filteredJobLinks.map((request) => (
+              <article
+                key={request.id}
+                className="rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900"
+              >
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                        {request.source || 'Client'}
+                      </span>
+                      <span className="rounded-full bg-gray-200 px-2.5 py-1 text-[11px] font-semibold capitalize text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+                        {request.status === 'new'
+                          ? 'New'
+                          : request.status === 'in_review'
+                            ? 'In Review'
+                            : request.status === 'converted'
+                              ? 'Application Recorded'
+                              : request.status === 'dismissed'
+                                ? 'Closed'
+                                : request.status === 'withdrawn'
+                                  ? 'Withdrawn'
+                                  : String(
+                                      request.status ||
+                                        'new'
+                                    ).replace(
+                                      /_/g,
+                                      ' '
+                                    )}
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {request.clientName}
+                      </span>
+                    </div>
+
+                    <h2 className="mt-3 text-base font-bold text-gray-900 dark:text-white">
+                      {request.jobPosition || 'Position not provided'}
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                      {request.jobCompany || getProvider(request)}
+                    </p>
+
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                      {request.jobLocation && <span>{request.jobLocation}</span>}
+                      {request.jobType && <span>{request.jobType}</span>}
+                      {request.salaryRange && <span>{request.salaryRange}</span>}
+                      <span>{getProvider(request)}</span>
+                    </div>
+
+                    {request.comment && (
+                      <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+                        {request.comment}
+                      </p>
+                    )}
+
+                    <p className="mt-3 break-all text-xs text-gray-500 dark:text-gray-400">
+                      {request.jobLink}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {['new', 'in_review'].includes(request.status) && (
+                      <Link
+                        href={getWorkshopLink(request)}
+                        className="rounded-xl bg-[#1E50C3] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A45A7]"
+                      >
+                        Start Application
+                      </Link>
+                    )}
+
+                    {request.status === 'converted' &&
+                      request.convertedApplicationId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenApplication?.({
+                              id:
+                                request.convertedApplicationId,
+                              clientId:
+                                request.clientId,
+                            })
+                          }
+                          className="rounded-xl bg-[#1E50C3] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A45A7]"
+                        >
+                          Open Application
+                        </button>
+                      )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl border border-dashed border-gray-200 px-4 py-6 text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+            No job links match these filters.
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function ClientCard({ client, onOpen }) {
+  const subscriptionPaused =
+    client.subscriptionStatus ===
+      'paused' ||
+    client.status === 'paused';
+
+  const targetProgress =
+    Math.min(
+      100,
+      Math.max(
+        0,
+        Number(
+          client.applicantTargetProgress ||
+            0
+        )
+      )
+    );
+
+  return (
+    <article className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-bold text-slate-950">
+            {client.name}
+          </h3>
+
+          <p className="mt-0.5 truncate text-xs text-slate-500">
+            {client.contract}
+          </p>
+        </div>
+
+        <span
+          className={classNames(
+            'shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold',
+            subscriptionPaused
+              ? 'bg-rose-50 text-rose-700'
+              : 'bg-emerald-50 text-emerald-700'
+          )}
+        >
+          {subscriptionPaused
+            ? 'Subscription Paused'
+            : 'Active'}
+        </span>
       </div>
-      <div className={styles.cardFooter}>
-        <button type="button" className={styles.textButton} onClick={() => onOpen(client)}>View Details <FiArrowRight /></button>
+
+      <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-4">
+        <div>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Allowance
+          </span>
+
+          <strong className="mt-0.5 block text-sm text-slate-900">
+            {client.applicationLimit}
+          </strong>
+        </div>
+
+        <div>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Progress
+          </span>
+
+          <strong className="mt-0.5 block text-sm text-slate-900">
+            {client.applicantPeriodCompleted}
+            {' / '}
+            {client.applicantTarget}
+          </strong>
+        </div>
+
+        <div>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Remaining
+          </span>
+
+          <strong className="mt-0.5 block text-sm text-slate-900">
+            {client.applicantTargetRemaining}
+          </strong>
+        </div>
+
+        <div>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Countries
+          </span>
+
+          <strong className="mt-0.5 block truncate text-sm text-slate-900">
+            {client.targetCountries}
+          </strong>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="h-full rounded-full bg-[#1E50C3]"
+            style={{
+              width:
+                `${targetProgress}%`,
+            }}
+          />
+        </div>
+
+        <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+          <span>
+            {client.applicantTargetRemaining}
+            {' '}
+            remaining
+          </span>
+
+          <span>
+            {targetProgress}%
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        <span className="text-[11px] text-slate-500">
+          {client.subscriptionPeriodEnd
+            ? (
+              <>
+                Period ends{' '}
+                {new Date(
+                  `${client.subscriptionPeriodEnd}T12:00:00`
+                ).toLocaleDateString(
+                  'en-US',
+                  {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }
+                )}
+              </>
+            )
+            : 'No period end date'}
+        </span>
+
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E50C3] hover:text-[#173f9d]"
+          onClick={() =>
+            onOpen(client)
+          }
+        >
+          View Details
+          <FiArrowRight />
+        </button>
       </div>
     </article>
   );
 }
+
 
 function ClientsPage({
   clients,
@@ -596,48 +1347,56 @@ function ClientsPage({
 
   return (
     <>
-      <PageHeader title="Assigned Clients" subtitle="Welcome back! Here’s your overview for today." />
+      <PageHeader
+        title="Assigned Clients"
+        subtitle="Welcome back! Here’s your overview for today."
+        showHeading={false}
+        showNotification={false}
+      />
       <div className={styles.statsGrid}>
         <StatCard
           label="Total Clients"
           value={clients.length}
         />
+
         <StatCard
-          label="Total Applications"
+          label="My Period Target"
           value={
             clients.reduce(
               (total, client) =>
                 total +
                 Number(
-                  client.applications ||
+                  client.applicantTarget ||
                     0
                 ),
               0
             )
           }
         />
+
         <StatCard
-          label="Completed Applications"
+          label="Completed This Period"
           value={
             clients.reduce(
               (total, client) =>
                 total +
                 Number(
-                  client.applications ||
+                  client.applicantPeriodCompleted ||
                     0
                 ),
               0
             )
           }
         />
+
         <StatCard
-          label="Client Feedback"
+          label="Remaining Target"
           value={
             clients.reduce(
               (total, client) =>
                 total +
                 Number(
-                  client.feedbacks ||
+                  client.applicantTargetRemaining ||
                     0
                 ),
               0
@@ -676,8 +1435,18 @@ function ClientsPage({
           })
         </button>
       </div>
-      <div className={styles.clientGrid}>
-        {visible.map((client) => <ClientCard key={client.id} client={client} onOpen={onOpenClient} />)}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {visible.map(
+          (client) => (
+            <ClientCard
+              key={client.id}
+              client={client}
+              onOpen={
+                onOpenClient
+              }
+            />
+          )
+        )}
       </div>
     </>
   );
@@ -712,35 +1481,104 @@ function ClientDetail({
         </div>
         <NotificationButton />
       </div>
-      <div className={classNames(styles.statsGrid, styles.statsGridFive)}>
+      <div
+        className={classNames(
+          styles.statsGrid,
+          styles.statsGridFive
+        )}
+      >
         <StatCard
-          label="Total Applications"
-          value={`${client.applications}/${client.applicationLimit}`}
+          label="My Period Target"
+          value={`${client.applicantPeriodCompleted}/${client.applicantTarget}`}
         />
-        <StatCard label="Upcoming Interviews" value={client.interviews} />
-        <StatCard label="Total Rejected Roles" value={client.rejectedRoles} />
-        <StatCard label="Total Selected Roles" value={client.selectedRoles ?? 3} />
-        <StatCard label="Feedbacks" value="2" />
+
+        <StatCard
+          label="Client Period Usage"
+          value={`${client.clientPeriodCompleted}/${client.applicationLimit}`}
+        />
+
+        <StatCard
+          label="Upcoming Interviews"
+          value={client.interviews}
+        />
+
+        <StatCard
+          label="Remaining Target"
+          value={
+            client.applicantTargetRemaining
+          }
+        />
+
+        <StatCard
+          label="Feedbacks"
+          value={client.feedbacks}
+        />
       </div>
       <section className={styles.readiness}>
-        <div className={styles.readinessHead}><h3>Client Dashboard Readiness</h3><span className={styles.setupTag}>Setup Required</span></div>
+        <div className={styles.readinessHead}>
+          <h3>Client Dashboard Readiness</h3>
+
+          <span className={styles.setupTag}>
+            {client.hasResume &&
+            client.onboardingStatus === 'submitted'
+              ? 'Ready'
+              : 'Setup Required'}
+          </span>
+        </div>
+
         <div className={styles.readinessGrid}>
-          <div className={styles.readinessItem}>
-            <div className={styles.readinessTitle}><FiCheckCircle color="#1f56c6" /> Resume</div>
-            <p>Current resume version available</p>
+          <div
+            className={classNames(
+              styles.readinessItem,
+              !client.hasResume &&
+                styles.readinessDanger
+            )}
+          >
+            <div className={styles.readinessTitle}>
+              {client.hasResume ? (
+                <FiCheckCircle color="#1f56c6" />
+              ) : (
+                <FiAlertCircle color="#e12b49" />
+              )}
+              Resume
+            </div>
+
+            <p>
+              {client.hasResume
+                ? 'Current resume version available'
+                : 'No resume is currently available'}
+            </p>
           </div>
-          <div className={styles.readinessItem}>
-            <div className={styles.readinessTitle}><FiTarget color="#1f56c6" /> Tracker</div>
-            <p>Application tracking system active</p>
-          </div>
-          <div className={classNames(styles.readinessItem, styles.readinessDanger)}>
-            <div className={styles.readinessTitle}><FiAlertCircle color="#e12b49" /> Prompt Available</div>
-            <p>AI prompt template needs setup</p>
+
+          <div
+            className={classNames(
+              styles.readinessItem,
+              client.onboardingStatus !==
+                'submitted' &&
+                styles.readinessDanger
+            )}
+          >
+            <div className={styles.readinessTitle}>
+              {client.onboardingStatus ===
+              'submitted' ? (
+                <FiCheckCircle color="#1f56c6" />
+              ) : (
+                <FiAlertCircle color="#e12b49" />
+              )}
+              Job Search Preferences
+            </div>
+
+            <p>
+              {client.onboardingStatus ===
+              'submitted'
+                ? 'Client onboarding preferences submitted'
+                : 'Client onboarding preferences are incomplete'}
+            </p>
           </div>
         </div>
       </section>
       <div className={styles.formGrid}>
-        <ReadonlyField label="Full Name" value={`${client.name} T.`} copy />
+        <ReadonlyField label="Full Name" value={client.name} copy />
         <ReadonlyField label="Gender" value={client.gender} />
         <ReadonlyField label="Email Address" value={client.email} copy />
         <ReadonlyField label="Phone Number" value={client.phone} copy />
@@ -750,15 +1588,121 @@ function ClientDetail({
         <ReadonlyField label="Veteran" value={client.veteran} />
       </div>
       <section className={styles.formSection}>
-        <h3>Work Availability</h3>
+        <h3>Job Search Preferences</h3>
         <div className={styles.formGrid}>
-          <ReadonlyField label="Work Type" value={client.workType} />
-          <ReadonlyField label="Work Schedule Preference" value={client.schedule} />
-          <ReadonlyField label="Duration of Contract" value={client.contract} />
+          <ReadonlyField
+            label="Current Location"
+            value={client.currentLocation}
+          />
+          <ReadonlyField
+            label="Target Markets"
+            value={
+              client.targetMarkets.length > 0
+                ? client.targetMarkets.join(', ')
+                : 'Not provided'
+            }
+          />
+          <ReadonlyField
+            label="Target Roles"
+            value={
+              client.targetRoles.length > 0
+                ? client.targetRoles.join(', ')
+                : 'Not provided'
+            }
+          />
+          <ReadonlyField
+            label="Target Industries"
+            value={client.targetIndustries}
+          />
+          <ReadonlyField
+            label="Specialization"
+            value={client.specialization}
+          />
+          <ReadonlyField
+            label="Salary Expectation"
+            value={client.salaryExpectation}
+          />
+          <ReadonlyField
+            label="Work Arrangement"
+            value={client.workType}
+          />
+          <ReadonlyField
+            label="Employment Type"
+            value={client.employmentType}
+          />
+          <ReadonlyField
+            label="Work Schedule Preference"
+            value={client.schedule}
+          />
+          <ReadonlyField
+            label="Preferred Duration"
+            value={client.duration}
+          />
+
           <div className={styles.field}>
             <label>Location Preferences</label>
-            <div className={styles.locationPills}>{client.locations.map((location) => <span key={location}>{location}</span>)}</div>
+
+            <div className={styles.locationPills}>
+              {client.locations.length > 0 ? (
+                client.locations.map(
+                  (location) => (
+                    <span key={location}>
+                      {location}
+                    </span>
+                  )
+                )
+              ) : (
+                <span>Not provided</span>
+              )}
+            </div>
           </div>
+        </div>
+      </section>
+
+      <section className={styles.formSection}>
+        <h3>Authorization and Experience</h3>
+
+        <div className={styles.formGrid}>
+          <ReadonlyField
+            label="Work Authorization"
+            value={client.workAuthorization}
+          />
+          <ReadonlyField
+            label="Sponsorship Required"
+            value={client.sponsorship}
+          />
+          <ReadonlyField
+            label="Relevant Experience"
+            value={client.yearsExperience}
+          />
+          <ReadonlyField
+            label="Resume on File"
+            value={
+              client.hasResume
+                ? 'Yes'
+                : 'No'
+            }
+          />
+          <ReadonlyField
+            label="LinkedIn"
+            value={
+              client.linkedinUrl ||
+              'Not provided'
+            }
+            copy
+          />
+          <ReadonlyField
+            label="Portfolio"
+            value={
+              client.portfolioUrl ||
+              'Not provided'
+            }
+            copy
+          />
+          <ReadonlyField
+            label="Additional Preferences"
+            value={client.additionalPreferences}
+          />
         </div>
       </section>
       {showInternalNotes && (
@@ -801,7 +1745,7 @@ function ApplicationDetail({ application, onBack }) {
       </div>
       <button type="button" className={styles.textButton} style={{ marginBottom: 17 }} onClick={onBack}><FiArrowLeft /> Back to client</button>
       <dl className={styles.applicationMeta}>
-        <dt><FiRefreshCw /> Status</dt><dd><span className={classNames(styles.statusSelect, getStatusClass(application.status))}>{application.status}</span></dd>
+        <dt><FiRefreshCw /> Status</dt><dd><span className={classNames(styles.statusSelect, getStatusClass(application.status))}>{getStatusLabel(application.status)}</span></dd>
         <dt><FiBriefcase /> Role</dt><dd>{application.role}</dd>
         <dt><FiCalendar /> Date</dt><dd>{application.date}</dd>
         <dt><FiClock /> Application Time</dt><dd>{application.applicationTime}</dd>
@@ -825,6 +1769,20 @@ function ApplicationDetail({ application, onBack }) {
           }
         />
       </div>
+
+      {application.tailoredResumeText && (
+        <section className={styles.copySection}>
+          <h3>
+            Resume Used for This Application
+          </h3>
+
+          <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900/30">
+            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6 text-gray-700 dark:text-gray-300">
+              {application.tailoredResumeText}
+            </pre>
+          </div>
+        </section>
+      )}
 
       <section className={styles.copySection}>
         <h3>Job Details</h3>
@@ -919,28 +1877,357 @@ function ScoreCard({ label, value, note, state, icon: Icon }) {
 function WorkshopPage({
   clients,
   onRecordApplication,
-  onPreview,
+  onUpdateJobRequest,
   isPreview = false,
   isRecordingApplication = false,
 }) {
-  const [selectedClientId, setSelectedClientId] = useState('');
-  const [companyName, setCompanyName] = useState('');
-  const [jobUrl, setJobUrl] = useState('');
-  const [jobDescription, setJobDescription] = useState('');
-  const [analysisState, setAnalysisState] = useState('neutral');
-  const [processing, setProcessing] = useState(false);
+  const router = useRouter();
+
+  const [selectedClientId, setSelectedClientId] =
+    useState('');
+  const [companyName, setCompanyName] =
+    useState('');
+  const [position, setPosition] =
+    useState('');
+  const [jobLocation, setJobLocation] =
+    useState('');
+  const [jobUrl, setJobUrl] =
+    useState('');
+  const [jobDescription, setJobDescription] =
+    useState('');
+
+  const [resumeStatus, setResumeStatus] =
+    useState('');
+  const [isOpeningResume, setIsOpeningResume] =
+    useState(false);
+
+  const [
+    tailoredResume,
+    setTailoredResume,
+  ] = useState('');
+
+  const [
+    tailoredResumePreviewUrl,
+    setTailoredResumePreviewUrl,
+  ] = useState('');
+
+  const [
+    tailoredResumeFingerprint,
+    setTailoredResumeFingerprint,
+  ] = useState('');
+
+  const [
+    resumeGenerationError,
+    setResumeGenerationError,
+  ] = useState('');
+
+  const [
+    resumeAnalysisError,
+    setResumeAnalysisError,
+  ] = useState('');
+
+  const [
+    atsAuditError,
+    setAtsAuditError,
+  ] = useState('');
+
+  const [
+    resumePreviewOpen,
+    setResumePreviewOpen,
+  ] = useState(false);
+
+  const [
+    resumeReviewPromptOpen,
+    setResumeReviewPromptOpen,
+  ] = useState(false);
+
+  const [
+    resumeReviewed,
+    setResumeReviewed,
+  ] = useState(false);
+
+  const [
+    activeJobRequestId,
+    setActiveJobRequestId,
+  ] = useState('');
+
+  const [
+    workflowStatus,
+    setWorkflowStatus,
+  ] = useState('');
+
+  const [
+    applicationDrafts,
+    setApplicationDrafts,
+  ] = useState([]);
+
+  const [
+    activeDraftId,
+    setActiveDraftId,
+  ] = useState('');
+
+  const [
+    isLoadingDrafts,
+    setIsLoadingDrafts,
+  ] = useState(false);
+
+  const [
+    isRunningFitAnalysis,
+    setIsRunningFitAnalysis,
+  ] = useState(false);
+
+  const [
+    draftError,
+    setDraftError,
+  ] = useState('');
+
+  const jobLinkHandoffRef =
+    useRef('');
+
+  const activeDraftIdRef =
+    useRef('');
+
+  useEffect(() => {
+    activeDraftIdRef.current =
+      activeDraftId;
+  }, [
+    activeDraftId,
+  ]);
+
   const activeClients =
-    clients.filter(
-      (client) =>
-        client.status === 'active'
+    useMemo(
+      () =>
+        clients.filter(
+          (client) =>
+            client.status ===
+            'active'
+        ),
+      [
+        clients,
+      ]
     );
 
   const selectedClient =
     activeClients.find(
       (client) =>
-        client.id ===
-        selectedClientId
+        client.id === selectedClientId
     );
+
+  const selectedClientJobRequests =
+    selectedClient?.jobRequests || [];
+
+  const activeJobRequests =
+    selectedClientJobRequests.filter(
+      (request) =>
+        [
+          'new',
+          'in_review',
+        ].includes(
+          request.status
+        )
+    );
+
+  const clearJobLinkHandoffFromUrl =
+    async () => {
+      const routeClientId =
+        Array.isArray(
+          router.query.clientId
+        )
+          ? router.query
+              .clientId[0]
+          : router.query
+              .clientId;
+
+      const routeJobRequestId =
+        Array.isArray(
+          router.query
+            .jobRequestId
+        )
+          ? router.query
+              .jobRequestId[0]
+          : router.query
+              .jobRequestId;
+
+      if (
+        !routeClientId &&
+        !routeJobRequestId
+      ) {
+        return;
+      }
+
+      /*
+       * Suppress the old handoff while
+       * Next removes it from the URL.
+       */
+      if (
+        routeClientId &&
+        routeJobRequestId
+      ) {
+        jobLinkHandoffRef.current =
+          `${routeClientId}:${routeJobRequestId}`;
+      }
+
+      await router.replace(
+        '/applicant/workshop',
+        undefined,
+        {
+          shallow: true,
+        }
+      );
+
+      /*
+       * Future genuine Job-Link
+       * navigation should be allowed.
+       */
+      jobLinkHandoffRef.current =
+        '';
+    };
+
+  useEffect(() => {
+    if (
+      !router.isReady ||
+      isPreview
+    ) {
+      return;
+    }
+
+    const requestedClientId =
+      Array.isArray(
+        router.query.clientId
+      )
+        ? router.query.clientId[0]
+        : router.query.clientId;
+
+    const requestedJobRequestId =
+      Array.isArray(
+        router.query.jobRequestId
+      )
+        ? router.query
+            .jobRequestId[0]
+        : router.query
+            .jobRequestId;
+
+    if (
+      !requestedClientId ||
+      !requestedJobRequestId
+    ) {
+      return;
+    }
+
+    const handoffKey =
+      `${requestedClientId}:${requestedJobRequestId}`;
+
+    if (
+      jobLinkHandoffRef.current ===
+      handoffKey
+    ) {
+      return;
+    }
+
+    const handoffClient =
+      activeClients.find(
+        (client) =>
+          client.id ===
+          requestedClientId
+      );
+
+    if (!handoffClient) {
+      return;
+    }
+
+    const handoffRequest =
+      (
+        handoffClient.jobRequests ||
+        []
+      ).find(
+        (request) =>
+          request.id ===
+          requestedJobRequestId
+      );
+
+    if (
+      !handoffRequest ||
+      ![
+        'new',
+        'in_review',
+      ].includes(
+        handoffRequest.status
+      )
+    ) {
+      return;
+    }
+
+    jobLinkHandoffRef.current =
+      handoffKey;
+
+    setSelectedClientId(
+      handoffClient.id
+    );
+
+    setCompanyName(
+      handoffRequest.jobCompany ||
+        ''
+    );
+
+    setPosition(
+      handoffRequest.jobPosition ||
+        ''
+    );
+
+    setJobLocation(
+      handoffRequest.jobLocation ||
+        ''
+    );
+
+    setJobUrl(
+      handoffRequest.jobLink ||
+        ''
+    );
+
+    setJobDescription('');
+    setActiveJobRequestId(
+      handoffRequest.id
+    );
+
+    setWorkflowStatus('');
+    setResumeStatus('');
+    setTailoredResume('');
+    setTailoredResumePreviewUrl('');
+    setTailoredResumeFingerprint('');
+    setResumeGenerationError('');
+    setResumeAnalysisError('');
+    setAtsAuditError('');
+    setResumePreviewOpen(false);
+    setResumeReviewPromptOpen(false);
+    setResumeReviewed(false);
+    setActiveDraftId('');
+    setDraftError('');
+
+    if (
+      handoffRequest.status ===
+        'new' &&
+      onUpdateJobRequest
+    ) {
+      Promise.resolve(
+        onUpdateJobRequest(
+          handoffRequest.id,
+          'in_review'
+        )
+      ).catch((error) => {
+        setResumeStatus(
+          error?.message ||
+            'The job link was loaded, but its status could not be updated.'
+        );
+      });
+    }
+  }, [
+    activeClients,
+    isPreview,
+    onUpdateJobRequest,
+    router.isReady,
+    router.query.clientId,
+    router.query.jobRequestId,
+  ]);
 
   const isQuotaReached =
     Boolean(
@@ -955,178 +2242,4266 @@ function WorkshopPage({
           )
     );
 
-  const score = analysisState === 'green' ? { resume: 80, fit: 100 } : { resume: 0, fit: 0 };
+  const resumeFingerprint =
+    JSON.stringify([
+      selectedClientId,
+      companyName.trim(),
+      position.trim(),
+      jobLocation.trim(),
+      jobUrl.trim(),
+      jobDescription.trim(),
+    ]);
 
-  const runAnalysis = () => {
-    const goodMatch = jobDescription.trim().length > 30 || /software|product|remote|design/i.test(jobDescription);
-    setAnalysisState(goodMatch ? 'green' : 'red');
-  };
+  const tailoredResumeIsCurrent =
+    Boolean(
+      tailoredResume &&
+      tailoredResumeFingerprint ===
+        resumeFingerprint
+    );
 
-  const generate = (type) => {
-    if (!selectedClient) return;
-    setProcessing(true);
-    window.setTimeout(() => {
-      setProcessing(false);
-      setAnalysisState('green');
-      onPreview(type);
-    }, 1300);
-  };
+  const validJobUrl =
+    /^https?:\/\/\S+/i.test(
+      jobUrl.trim()
+    );
+
+  const coreJobDetailsComplete =
+    Boolean(
+      selectedClient &&
+      companyName.trim() &&
+      position.trim() &&
+      jobLocation.trim() &&
+      validJobUrl &&
+      jobDescription.trim()
+    );
+
+  const hasCurrentApplicationWork =
+    Boolean(
+      selectedClient &&
+      (
+        companyName.trim() ||
+        position.trim() ||
+        jobLocation.trim() ||
+        jobUrl.trim() ||
+        jobDescription.trim() ||
+        tailoredResume.trim()
+      )
+    );
+
+  const targetRoles =
+    selectedClient?.targetRoles?.length
+      ? selectedClient.targetRoles.join(
+          ', '
+        )
+      : 'Not provided';
+
+  const targetMarkets =
+    selectedClient?.targetMarkets?.length
+      ? selectedClient.targetMarkets.join(
+          ', '
+        )
+      : 'Not provided';
+
+  const preferredLocations =
+    selectedClient?.locations?.length
+      ? selectedClient.locations.join(
+          ', '
+        )
+      : 'Not provided';
+
+  const activeDraft =
+    applicationDrafts.find(
+      (draft) =>
+        draft.id ===
+        activeDraftId
+    ) || null;
+
+  const formDraftFingerprint =
+    JSON.stringify([
+      selectedClientId,
+      companyName.trim(),
+      position.trim(),
+      jobLocation.trim(),
+      jobUrl.trim(),
+      jobDescription.trim(),
+    ]);
+
+  const activeDraftFingerprint =
+    activeDraft
+      ? JSON.stringify([
+          activeDraft.clientId,
+          String(
+            activeDraft.company ||
+              ''
+          ).trim(),
+          String(
+            activeDraft.position ||
+              ''
+          ).trim(),
+          String(
+            activeDraft.location ||
+              ''
+          ).trim(),
+          String(
+            activeDraft.jobUrl ||
+              ''
+          ).trim(),
+          String(
+            activeDraft.jobDescription ||
+              ''
+          ).trim(),
+        ])
+      : '';
+
+  const activeDraftIsCurrent =
+    Boolean(
+      activeDraft &&
+      formDraftFingerprint ===
+        activeDraftFingerprint
+    );
+
+  const fitAnalysisIsCurrent =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.fitStatus ===
+        'completed'
+    );
+
+  const activeResumeGenerating =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.resumeStatus ===
+        'generating'
+    );
+
+  const resumeTextMatchesDraft =
+    Boolean(
+      activeDraftIsCurrent &&
+      String(
+        tailoredResume || ''
+      ) ===
+        String(
+          activeDraft
+            ?.tailoredResumeText ||
+            ''
+        )
+    );
+
+  const resumeAnalysis =
+    activeDraftIsCurrent &&
+    activeDraft?.resumeAnalysis &&
+    typeof activeDraft.resumeAnalysis ===
+      'object'
+      ? activeDraft.resumeAnalysis
+      : {};
+
+  const resumeAnalysisStatus =
+    resumeAnalysis?.status ||
+    'not_started';
+
+  const resumeAnalysisRunning =
+    resumeAnalysisStatus ===
+    'analyzing';
+
+  const resumeAnalysisCompleted =
+    Boolean(
+      resumeAnalysisStatus ===
+        'completed' &&
+      resumeTextMatchesDraft
+    );
+
+  const resumeAnalysisNeedsRefresh =
+    Boolean(
+      resumeAnalysisStatus ===
+        'completed' &&
+      !resumeTextMatchesDraft
+    );
+
+  const canRunResumeAnalysis =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.resumeStatus ===
+        'completed' &&
+      tailoredResumeIsCurrent &&
+      !resumeAnalysisRunning &&
+      !isPreview
+    );
+
+  const atsAudit =
+    activeDraftIsCurrent &&
+    activeDraft?.atsAudit &&
+    typeof activeDraft.atsAudit ===
+      'object'
+      ? activeDraft.atsAudit
+      : {};
+
+  const atsAuditHistory =
+    Array.isArray(
+      atsAudit?.history
+    )
+      ? atsAudit.history
+      : [];
+
+  const previousAtsScore =
+    atsAuditHistory.length > 1
+      ? Number(
+          atsAuditHistory[
+            atsAuditHistory.length -
+              2
+          ]?.score
+        )
+      : null;
+
+  const atsAuditRunning =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.auditStatus ===
+        'auditing'
+    );
+
+  const atsAuditCompleted =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.auditStatus ===
+        'completed' &&
+      atsAudit?.status ===
+        'completed' &&
+      resumeAnalysisCompleted &&
+      resumeTextMatchesDraft
+    );
+
+  const atsAuditNeedsRefresh =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.auditStatus ===
+        'completed' &&
+      !resumeAnalysisCompleted
+    );
+
+  const canRunAtsAudit =
+    Boolean(
+      activeDraftIsCurrent &&
+      activeDraft?.resumeStatus ===
+        'completed' &&
+      resumeAnalysisCompleted &&
+      tailoredResumeIsCurrent &&
+      !atsAuditRunning &&
+      !isPreview
+    );
+
+  /*
+   * Final Review is deliberately the
+   * last quality-control step.
+   *
+   * Generate Resume
+   * -> Resume Analysis
+   * -> ATS Audit
+   * -> Final Review
+   * -> Mark as Applied
+   */
+  const finalReviewReady =
+    Boolean(
+      resumeAnalysisCompleted &&
+      atsAuditCompleted &&
+      tailoredResumeIsCurrent
+    );
+
+  const canMarkApplied =
+    Boolean(
+      coreJobDetailsComplete &&
+      finalReviewReady &&
+      resumeReviewed &&
+      !isRecordingApplication &&
+      !isQuotaReached &&
+      !isPreview
+    );
+
+  const canGenerateTailoredResume =
+    Boolean(
+      selectedClient?.hasResume &&
+      coreJobDetailsComplete &&
+      fitAnalysisIsCurrent &&
+      !activeResumeGenerating &&
+      !isPreview
+    );
+
+  const fitScore =
+    fitAnalysisIsCurrent
+      ? Number(
+          activeDraft
+            ?.applicabilityScore ||
+            0
+        )
+      : 0;
+
+  const fitDirective =
+    fitAnalysisIsCurrent
+      ? activeDraft
+          ?.applicabilityDirective ||
+        'Review'
+      : '';
+
+  const fitSummary =
+    fitAnalysisIsCurrent
+      ? activeDraft
+          ?.fitAnalysis
+          ?.summary ||
+        ''
+      : '';
+
+  const preferenceAlignment =
+    fitAnalysisIsCurrent
+      ? activeDraft
+          ?.preferenceAlignment ||
+        []
+      : [];
+
+  const fitStrengths =
+    fitAnalysisIsCurrent
+      ? activeDraft
+          ?.fitAnalysis
+          ?.strengths ||
+        []
+      : [];
+
+  const fitConcerns =
+    fitAnalysisIsCurrent
+      ? activeDraft
+          ?.fitAnalysis
+          ?.concerns ||
+        []
+      : [];
+
+  const preferenceCounts =
+    preferenceAlignment.reduce(
+      (counts, item) => {
+        if (
+          item.status === 'match'
+        ) {
+          counts.match += 1;
+        } else if (
+          item.status ===
+          'conflict'
+        ) {
+          counts.conflict += 1;
+        } else {
+          counts.unknown += 1;
+        }
+
+        return counts;
+      },
+      {
+        match: 0,
+        conflict: 0,
+        unknown: 0,
+      }
+    );
+
+  const fitTone =
+    fitScore >= 70
+      ? {
+          wrap:
+            'border-emerald-200 bg-emerald-50',
+          text:
+            'text-emerald-700',
+        }
+      : fitScore >= 45
+        ? {
+            wrap:
+              'border-amber-200 bg-amber-50',
+            text:
+              'text-amber-700',
+          }
+        : {
+            wrap:
+              'border-red-200 bg-red-50',
+            text:
+              'text-red-600',
+          };
+
+  const directiveTone =
+    fitDirective === 'Proceed'
+      ? 'bg-emerald-100 text-emerald-700'
+      : fitDirective === 'Decline'
+        ? 'bg-red-100 text-red-700'
+        : 'bg-amber-100 text-amber-700';
+
+  const mergeDraft =
+    (nextDraft) => {
+      if (!nextDraft?.id) {
+        return;
+      }
+
+      setApplicationDrafts(
+        (current) => {
+          const exists =
+            current.some(
+              (draft) =>
+                draft.id ===
+                nextDraft.id
+            );
+
+          if (!exists) {
+            return [
+              nextDraft,
+              ...current,
+            ];
+          }
+
+          return current.map(
+            (draft) =>
+              draft.id ===
+                nextDraft.id
+                ? nextDraft
+                : draft
+          );
+        }
+      );
+    };
+
+
+  const fetchLatestApplicationDraft =
+    async (draftId) => {
+      const accessToken =
+        await getApplicantAccessToken();
+
+      const response =
+        await fetch(
+          `/api/applicant/application-drafts/${encodeURIComponent(
+            draftId
+          )}`,
+          {
+            headers: {
+              Authorization:
+                `Bearer ${accessToken}`,
+            },
+          }
+        );
+
+      const result =
+        await response
+          .json()
+          .catch(
+            () => ({})
+          );
+
+      if (!response.ok) {
+        throw new Error(
+          result.error ||
+            'The application could not be refreshed.'
+        );
+      }
+
+      if (!result.draft) {
+        throw new Error(
+          'The refreshed application was not returned.'
+        );
+      }
+
+      return result.draft;
+    };
+
+  useEffect(() => {
+    if (isPreview) {
+      return undefined;
+    }
+
+    let cancelled =
+      false;
+
+    const loadDrafts =
+      async () => {
+        setIsLoadingDrafts(
+          true
+        );
+
+        setDraftError('');
+
+        try {
+          const accessToken =
+            await getApplicantAccessToken();
+
+          const response =
+            await fetch(
+              '/api/applicant/application-drafts',
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(
+                () => ({})
+              );
+
+          if (!response.ok) {
+            throw new Error(
+              result.error ||
+                'Applications in progress could not be loaded.'
+            );
+          }
+
+          if (!cancelled) {
+            setApplicationDrafts(
+              result.drafts ||
+                []
+            );
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setDraftError(
+              error?.message ||
+                'Applications in progress could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoadingDrafts(
+              false
+            );
+          }
+        }
+      };
+
+    loadDrafts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isPreview,
+  ]);
+
+  const hasRunningDraftWork =
+    applicationDrafts.some(
+      (draft) =>
+        draft.fitStatus ===
+          'analyzing' ||
+        draft.resumeStatus ===
+          'generating' ||
+        draft.resumeAnalysis
+          ?.status ===
+          'analyzing' ||
+        draft.auditStatus ===
+          'auditing'
+    );
+
+  useEffect(() => {
+    if (
+      isPreview ||
+      !hasRunningDraftWork
+    ) {
+      return undefined;
+    }
+
+    let cancelled =
+      false;
+
+    const refreshDrafts =
+      async () => {
+        try {
+          const accessToken =
+            await getApplicantAccessToken();
+
+          const response =
+            await fetch(
+              '/api/applicant/application-drafts',
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(
+                () => ({})
+              );
+
+          if (
+            !response.ok ||
+            cancelled
+          ) {
+            return;
+          }
+
+          const refreshedDrafts =
+            result.drafts || [];
+
+          setApplicationDrafts(
+            refreshedDrafts
+          );
+
+          /*
+           * Keep the active Draft object
+           * synchronized with completed
+           * background work.
+           */
+          const refreshedActive =
+            refreshedDrafts.find(
+              (draft) =>
+                draft.id ===
+                activeDraftIdRef
+                  .current
+            );
+
+          if (
+            refreshedActive &&
+            refreshedActive.resumeStatus ===
+              'failed'
+          ) {
+            setResumeGenerationError(
+              refreshedActive
+                .lastError ||
+                'The tailored resume could not be generated.'
+            );
+          }
+
+          if (
+            refreshedActive
+              ?.resumeAnalysis
+              ?.status ===
+              'failed'
+          ) {
+            setResumeAnalysisError(
+              refreshedActive
+                .resumeAnalysis
+                ?.error ||
+                refreshedActive
+                  .lastError ||
+                'Resume Analysis could not be completed.'
+            );
+          }
+
+          if (
+            refreshedActive
+              ?.auditStatus ===
+              'failed'
+          ) {
+            setAtsAuditError(
+              refreshedActive
+                ?.atsAudit
+                ?.error ||
+                refreshedActive
+                  ?.lastError ||
+                'ATS Readiness Audit could not be completed.'
+            );
+          }
+        } catch (error) {
+          console.warn(
+            'Unable to refresh Applications in Progress:',
+            error
+          );
+        }
+      };
+
+    const intervalId =
+      window.setInterval(
+        refreshDrafts,
+        5000
+      );
+
+    return () => {
+      cancelled = true;
+
+      window.clearInterval(
+        intervalId
+      );
+    };
+  }, [
+    hasRunningDraftWork,
+    isPreview,
+  ]);
+
+  const getDraftStage =
+    (draft) => {
+      if (
+        draft.auditStatus ===
+        'auditing'
+      ) {
+        return 'Auditing resume';
+      }
+
+      if (
+        draft.resumeStatus ===
+        'generating'
+      ) {
+        return 'Generating resume';
+      }
+
+      if (
+        draft.resumeAnalysis
+          ?.status ===
+          'analyzing'
+      ) {
+        return 'Analyzing resume';
+      }
+
+      if (
+        draft.fitStatus ===
+        'analyzing'
+      ) {
+        return 'Checking fit';
+      }
+
+      if (
+        draft.auditStatus ===
+        'failed'
+      ) {
+        return 'Audit failed';
+      }
+
+      if (
+        draft.resumeAnalysis
+          ?.status ===
+          'failed'
+      ) {
+        return 'Resume Analysis failed';
+      }
+
+      if (
+        draft.resumeStatus ===
+        'failed'
+      ) {
+        return 'Resume failed';
+      }
+
+      if (
+        draft.fitStatus ===
+        'failed'
+      ) {
+        return 'Fit check failed';
+      }
+
+      if (
+        draft.auditStatus ===
+        'completed'
+      ) {
+        return 'ATS audit complete';
+      }
+
+      if (
+        draft.resumeAnalysis
+          ?.status ===
+          'completed'
+      ) {
+        return 'Resume analyzed';
+      }
+
+      if (
+        draft.resumeStatus ===
+        'completed'
+      ) {
+        return 'Resume ready';
+      }
+
+      if (
+        draft.fitStatus ===
+        'completed'
+      ) {
+        return 'Fit checked';
+      }
+
+      return 'In progress';
+    };
+
+  const openApplicationDraft =
+    async (selectedDraft) => {
+      let draft =
+        selectedDraft;
+
+      const isSwitchingDraft =
+        draft.id !==
+        activeDraftId;
+
+      /*
+       * Save the application we are
+       * actually leaving.
+       */
+      if (
+        isSwitchingDraft &&
+        hasCurrentApplicationWork &&
+        selectedClient
+      ) {
+        try {
+          await saveApplicationDraft();
+        } catch (error) {
+          setDraftError(
+            error?.message ||
+              'Your current application could not be saved. It has not been closed.'
+          );
+
+          return;
+        }
+      }
+
+      /*
+       * The card in React may be older
+       * than the database, especially
+       * after background AI work.
+       *
+       * Always open the authoritative
+       * Supabase version.
+       */
+      try {
+        draft =
+          await fetchLatestApplicationDraft(
+            selectedDraft.id
+          );
+
+        mergeDraft(
+          draft
+        );
+      } catch (error) {
+        setDraftError(
+          error?.message ||
+            'The latest version of this application could not be loaded.'
+        );
+
+        return;
+      }
+
+      const draftClient =
+        activeClients.find(
+          (client) =>
+            client.id ===
+            draft.clientId
+        );
+
+      if (!draftClient) {
+        setDraftError(
+          'This application belongs to a Client who is no longer available in your workspace.'
+        );
+        return;
+      }
+
+      setActiveDraftId(
+        draft.id
+      );
+
+      setSelectedClientId(
+        draft.clientId
+      );
+
+      setCompanyName(
+        draft.company || ''
+      );
+
+      setPosition(
+        draft.position || ''
+      );
+
+      setJobLocation(
+        draft.location || ''
+      );
+
+      setJobUrl(
+        draft.jobUrl || ''
+      );
+
+      setJobDescription(
+        draft.jobDescription ||
+          ''
+      );
+
+      setActiveJobRequestId(
+        draft.jobRequestId ||
+          ''
+      );
+
+      setTailoredResume(
+        draft.tailoredResumeText ||
+          ''
+      );
+
+      setTailoredResumePreviewUrl(
+        ''
+      );
+
+      const draftResumeFingerprint =
+        JSON.stringify([
+          draft.clientId,
+          String(
+            draft.company || ''
+          ).trim(),
+          String(
+            draft.position || ''
+          ).trim(),
+          String(
+            draft.location || ''
+          ).trim(),
+          String(
+            draft.jobUrl || ''
+          ).trim(),
+          String(
+            draft.jobDescription ||
+              ''
+          ).trim(),
+        ]);
+
+      setTailoredResumeFingerprint(
+        draft.tailoredResumeText
+          ? draftResumeFingerprint
+          : ''
+      );
+
+      setResumeReviewed(
+        Boolean(
+          draft.resumeReviewedAt
+        )
+      );
+
+      setResumePreviewOpen(
+        false
+      );
+
+      setResumeReviewPromptOpen(
+        false
+      );
+
+      setResumeGenerationError(
+        draft.resumeStatus ===
+          'failed'
+          ? (
+              draft.lastError ||
+              'The tailored resume could not be generated.'
+            )
+          : ''
+      );
+
+      setResumeAnalysisError(
+        draft.resumeAnalysis
+          ?.status ===
+          'failed'
+          ? (
+              draft.resumeAnalysis
+                ?.error ||
+              draft.lastError ||
+              'Resume Analysis could not be completed.'
+            )
+          : ''
+      );
+
+      setAtsAuditError(
+        draft.auditStatus ===
+          'failed'
+          ? (
+              draft.atsAudit
+                ?.error ||
+              draft.lastError ||
+              'ATS Readiness Audit could not be completed.'
+            )
+          : ''
+      );
+
+      setDraftError('');
+
+      setWorkflowStatus(
+        'Application loaded.'
+      );
+
+      /*
+       * The Draft is now the source of
+       * truth. The old Job-Link URL must
+       * stop re-hydrating a different
+       * opportunity over this form.
+       */
+      await clearJobLinkHandoffFromUrl();
+    };
+
+  const discardCurrentApplication =
+    async () => {
+      if (!activeDraftId) {
+        return;
+      }
+
+      const currentDraft =
+        applicationDrafts.find(
+          (draft) =>
+            draft.id ===
+            activeDraftId
+        );
+
+      if (!currentDraft) {
+        return;
+      }
+
+      const hasJobLink =
+        Boolean(
+          currentDraft.jobRequestId
+        );
+
+      const confirmed =
+        window.confirm(
+          hasJobLink
+            ? 'Discard this application? The Job Link will return to Job Links so it can be started again.'
+            : 'Discard this application? This draft will be removed from Applications in Progress.'
+        );
+
+      if (!confirmed) {
+        return;
+      }
+
+      try {
+        setDraftError('');
+
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/application-drafts/${encodeURIComponent(
+              activeDraftId
+            )}`,
+            {
+              method:
+                'PATCH',
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                'Content-Type':
+                  'application/json',
+              },
+
+              body:
+                JSON.stringify({
+                  cancel:
+                    true,
+                }),
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'The application could not be discarded.'
+          );
+        }
+
+        setApplicationDrafts(
+          (current) =>
+            current.filter(
+              (draft) =>
+                draft.id !==
+                activeDraftId
+            )
+        );
+
+        await clearJobLinkHandoffFromUrl();
+
+        setActiveDraftId('');
+        setSelectedClientId('');
+        setCompanyName('');
+        setPosition('');
+        setJobLocation('');
+        setJobUrl('');
+        setJobDescription('');
+        setActiveJobRequestId('');
+        setTailoredResume('');
+        setTailoredResumePreviewUrl('');
+        setTailoredResumeFingerprint('');
+        setResumeGenerationError('');
+        setResumeAnalysisError('');
+        setAtsAuditError('');
+        setResumeStatus('');
+        setResumePreviewOpen(false);
+        setResumeReviewPromptOpen(false);
+        setResumeReviewed(false);
+        setDraftError('');
+
+        setWorkflowStatus(
+          hasJobLink
+            ? 'Application discarded. The Job Link is available again in Job Links.'
+            : 'Application discarded.'
+        );
+
+        jobLinkHandoffRef.current =
+          '';
+      } catch (error) {
+        setDraftError(
+          error?.message ||
+            'The application could not be discarded.'
+        );
+      }
+    };
+
+
+  const startNewApplication =
+    async () => {
+      if (
+        hasCurrentApplicationWork &&
+        selectedClient
+      ) {
+        try {
+          await saveApplicationDraft();
+        } catch (error) {
+          setDraftError(
+            error?.message ||
+              'Your current application could not be saved. A new application was not opened.'
+          );
+
+          return;
+        }
+      }
+
+      await clearJobLinkHandoffFromUrl();
+
+      setActiveDraftId('');
+      setSelectedClientId('');
+      setCompanyName('');
+      setPosition('');
+      setJobLocation('');
+      setJobUrl('');
+      setJobDescription('');
+      setActiveJobRequestId('');
+      setTailoredResume('');
+      setTailoredResumePreviewUrl('');
+      setTailoredResumeFingerprint('');
+      setResumeGenerationError('');
+      setResumeAnalysisError('');
+      setAtsAuditError('');
+      setResumeStatus('');
+      setResumePreviewOpen(false);
+      setResumeReviewPromptOpen(false);
+      setResumeReviewed(false);
+      setWorkflowStatus('');
+      setDraftError('');
+
+      jobLinkHandoffRef.current =
+        '';
+    };
+
+  const saveApplicationDraft =
+    async (overrides = {}) => {
+      if (!selectedClient) {
+        throw new Error(
+          'Choose a Client first.'
+        );
+      }
+
+      const accessToken =
+        await getApplicantAccessToken();
+
+      const isExisting =
+        Boolean(
+          activeDraftId
+        );
+
+      const nextResumeText =
+        Object.prototype
+          .hasOwnProperty.call(
+            overrides,
+            'tailoredResumeText'
+          )
+          ? overrides
+              .tailoredResumeText
+          : tailoredResume;
+
+      const nextResumeReviewed =
+        Object.prototype
+          .hasOwnProperty.call(
+            overrides,
+            'resumeReviewed'
+          )
+          ? overrides
+              .resumeReviewed
+          : resumeReviewed;
+
+      const payload = {
+        clientId:
+          selectedClient.id,
+
+        jobRequestId:
+          activeJobRequestId ||
+          null,
+
+        company:
+          companyName.trim(),
+
+        position:
+          position.trim(),
+
+        location:
+          jobLocation.trim(),
+
+        jobUrl:
+          jobUrl.trim(),
+
+        jobDescription:
+          jobDescription.trim(),
+      };
+
+      /*
+       * Generated resume content is part
+       * of the Draft, not temporary page
+       * state.
+       */
+      if (
+        isExisting &&
+        activeDraft?.resumeStatus ===
+          'completed' &&
+        String(
+          nextResumeText || ''
+        ).trim()
+      ) {
+        payload.tailoredResumeText =
+          String(
+            nextResumeText
+          );
+
+        payload.resumeReviewed =
+          Boolean(
+            nextResumeReviewed
+          );
+      }
+
+      const endpoint =
+        isExisting
+          ? `/api/applicant/application-drafts/${encodeURIComponent(
+              activeDraftId
+            )}`
+          : '/api/applicant/application-drafts';
+
+      const response =
+        await fetch(
+          endpoint,
+          {
+            method:
+              isExisting
+                ? 'PATCH'
+                : 'POST',
+
+            headers: {
+              Authorization:
+                `Bearer ${accessToken}`,
+
+              'Content-Type':
+                'application/json',
+            },
+
+            body:
+              JSON.stringify(
+                payload
+              ),
+          }
+        );
+
+      const result =
+        await response
+          .json()
+          .catch(
+            () => ({})
+          );
+
+      if (!response.ok) {
+        throw new Error(
+          result.error ||
+            'The application could not be saved.'
+        );
+      }
+
+      if (!result.draft) {
+        throw new Error(
+          'The saved application was not returned.'
+        );
+      }
+
+      setActiveDraftId(
+        result.draft.id
+      );
+
+      /*
+       * React state updates asynchronously.
+       * Keep the ref synchronized now so
+       * an in-flight AI response cannot
+       * mistake this Draft for another one.
+       */
+      activeDraftIdRef.current =
+        result.draft.id;
+
+      mergeDraft(
+        result.draft
+      );
+
+      return result.draft;
+    };
+
+  const runFitAnalysis =
+    async () => {
+      if (
+        !coreJobDetailsComplete
+      ) {
+        setDraftError(
+          'Complete the company, position, location, job URL and Job Description before checking fit.'
+        );
+        return;
+      }
+
+      if (
+        isRunningFitAnalysis ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setIsRunningFitAnalysis(
+        true
+      );
+
+      setDraftError('');
+
+      try {
+        const savedDraft =
+          await saveApplicationDraft();
+
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/application-drafts/${encodeURIComponent(
+              savedDraft.id
+            )}/fit-analysis`,
+            {
+              method: 'POST',
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                'Content-Type':
+                  'application/json',
+              },
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'The opportunity could not be checked right now.'
+          );
+        }
+
+        if (result.draft) {
+          mergeDraft(
+            result.draft
+          );
+
+          setActiveDraftId(
+            result.draft.id
+          );
+        }
+
+        setWorkflowStatus(
+          'Job fit checked.'
+        );
+      } catch (error) {
+        setDraftError(
+          error?.message ||
+            'The opportunity could not be checked right now.'
+        );
+      } finally {
+        setIsRunningFitAnalysis(
+          false
+        );
+      }
+    };
+
+  const handleClientChange =
+    async (event) => {
+      const nextClientId =
+        event.target.value;
+
+      if (
+        nextClientId !==
+          selectedClientId &&
+        hasCurrentApplicationWork &&
+        selectedClient
+      ) {
+        try {
+          await saveApplicationDraft();
+        } catch (error) {
+          setDraftError(
+            error?.message ||
+              'Your current application could not be saved. The Client was not changed.'
+          );
+
+          return;
+        }
+      }
+
+      await clearJobLinkHandoffFromUrl();
+
+      setSelectedClientId(
+        nextClientId
+      );
+
+      setCompanyName('');
+      setPosition('');
+      setJobLocation('');
+      setJobUrl('');
+      setJobDescription('');
+      setResumeStatus('');
+      setTailoredResume('');
+      setTailoredResumePreviewUrl('');
+      setTailoredResumeFingerprint('');
+      setResumeGenerationError('');
+      setResumePreviewOpen(false);
+      setResumeReviewPromptOpen(false);
+      setResumeReviewed(false);
+      setActiveJobRequestId('');
+      setWorkflowStatus('');
+      setActiveDraftId('');
+      setDraftError('');
+
+      jobLinkHandoffRef.current =
+        '';
+    };
+
+  const openClientResume =
+    async () => {
+      if (
+        !selectedClient?.hasResume
+      ) {
+        setResumeStatus(
+          'This Client does not have a resume on file.'
+        );
+        return;
+      }
+
+      if (isPreview) {
+        setResumeStatus(
+          'Applicant preview is read-only.'
+        );
+        return;
+      }
+
+      if (isOpeningResume) {
+        return;
+      }
+
+      setIsOpeningResume(true);
+      setResumeStatus('');
+
+      const resumeWindow =
+        window.open(
+          'about:blank',
+          '_blank'
+        );
+
+      try {
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/clients/${encodeURIComponent(
+              selectedClient.id
+            )}/resume`,
+            {
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+              },
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'The Client resume could not be opened.'
+          );
+        }
+
+        if (!result.url) {
+          throw new Error(
+            'The Client resume URL was not returned.'
+          );
+        }
+
+        if (resumeWindow) {
+          resumeWindow.opener =
+            null;
+
+          resumeWindow.location.href =
+            result.url;
+        } else {
+          window.location.assign(
+            result.url
+          );
+        }
+      } catch (error) {
+        if (resumeWindow) {
+          resumeWindow.close();
+        }
+
+        setResumeStatus(
+          error?.message ||
+            'The Client resume could not be opened.'
+        );
+      } finally {
+        setIsOpeningResume(
+          false
+        );
+      }
+    };
+
+  const generateTailoredResume =
+    async ({
+      improve = false,
+    } = {}) => {
+      if (!selectedClient) {
+        setResumeGenerationError(
+          'Select a Client first.'
+        );
+        return;
+      }
+
+      if (
+        !selectedClient.hasResume
+      ) {
+        setResumeGenerationError(
+          'This Client does not have a resume on file.'
+        );
+        return;
+      }
+
+      if (
+        !coreJobDetailsComplete
+      ) {
+        setResumeGenerationError(
+          'Complete the company, position, location, valid job URL and Job Description first.'
+        );
+        return;
+      }
+
+      if (
+        !fitAnalysisIsCurrent
+      ) {
+        setResumeGenerationError(
+          'Check Job Fit before generating the tailored resume.'
+        );
+        return;
+      }
+
+      if (
+        activeResumeGenerating ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setResumeGenerationError('');
+      setResumeAnalysisError('');
+      setTailoredResumePreviewUrl('');
+      setResumeReviewed(false);
+      setResumeReviewPromptOpen(
+        false
+      );
+
+      let generationDraft =
+        null;
+
+      let generationFingerprint =
+        '';
+
+      try {
+        const savedDraft =
+          await saveApplicationDraft();
+
+        if (
+          savedDraft.fitStatus !==
+          'completed'
+        ) {
+          throw new Error(
+            'Check Job Fit before generating the tailored resume.'
+          );
+        }
+
+        generationDraft =
+          savedDraft;
+
+        const generationDraftId =
+          savedDraft.id;
+
+        generationFingerprint =
+          JSON.stringify([
+            savedDraft.clientId,
+            String(
+              savedDraft.company ||
+                ''
+            ).trim(),
+            String(
+              savedDraft.position ||
+                ''
+            ).trim(),
+            String(
+              savedDraft.location ||
+                ''
+            ).trim(),
+            String(
+              savedDraft.jobUrl ||
+                ''
+            ).trim(),
+            String(
+              savedDraft.jobDescription ||
+                ''
+            ).trim(),
+          ]);
+
+        /*
+         * Immediately mark this Draft
+         * as generating in the UI.
+         *
+         * The Applicant can now open
+         * another Draft without waiting.
+         */
+        mergeDraft({
+          ...savedDraft,
+
+          resumeStatus:
+            'generating',
+
+          resumeAnalysis:
+            {},
+
+          resumeReviewedAt:
+            null,
+
+          auditStatus:
+            'not_started',
+
+          atsScore:
+            null,
+
+          atsAudit:
+            {},
+
+          lastError:
+            '',
+        });
+
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/application-drafts/${encodeURIComponent(
+              generationDraftId
+            )}/generate-resume`,
+            {
+              method:
+                'POST',
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                'Content-Type':
+                  'application/json',
+              },
+
+              body:
+                JSON.stringify({
+                  mode:
+                    improve
+                      ? 'improve'
+                      : 'generate',
+                }),
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'The tailored resume could not be generated.'
+          );
+        }
+
+        if (
+          !result.draft ||
+          !result.draft
+            .tailoredResumeText
+        ) {
+          throw new Error(
+            'The resume generator returned an empty result.'
+          );
+        }
+
+        /*
+         * Always update the Draft card.
+         * Only update the visible editor
+         * when the Applicant is still
+         * looking at this same Draft.
+         */
+        mergeDraft(
+          result.draft
+        );
+
+        if (
+          activeDraftIdRef
+            .current ===
+          generationDraftId
+        ) {
+          setTailoredResumePreviewUrl(
+            ''
+          );
+
+          setTailoredResume(
+            result.draft
+              .tailoredResumeText
+          );
+
+          setTailoredResumeFingerprint(
+            generationFingerprint
+          );
+
+          setResumePreviewOpen(
+            true
+          );
+
+          /*
+           * Human review belongs after
+           * Resume Analysis and ATS Audit.
+           */
+          setResumeReviewPromptOpen(
+            false
+          );
+
+          setResumeGenerationError(
+            ''
+          );
+        }
+      } catch (error) {
+        const message =
+          error?.message ||
+          'The tailored resume could not be generated.';
+
+        /*
+         * A browser/network error does not
+         * prove the server-side generation
+         * failed.
+         *
+         * The request may have completed
+         * successfully in Supabase after
+         * the browser stopped waiting.
+         */
+        if (generationDraft) {
+          try {
+            const latestDraft =
+              await fetchLatestApplicationDraft(
+                generationDraft.id
+              );
+
+            mergeDraft(
+              latestDraft
+            );
+
+            if (
+              latestDraft.resumeStatus ===
+                'completed' &&
+              latestDraft
+                .tailoredResumeText
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                const latestFingerprint =
+                  JSON.stringify([
+                    latestDraft.clientId,
+                    String(
+                      latestDraft.company ||
+                        ''
+                    ).trim(),
+                    String(
+                      latestDraft.position ||
+                        ''
+                    ).trim(),
+                    String(
+                      latestDraft.location ||
+                        ''
+                    ).trim(),
+                    String(
+                      latestDraft.jobUrl ||
+                        ''
+                    ).trim(),
+                    String(
+                      latestDraft
+                        .jobDescription ||
+                        ''
+                    ).trim(),
+                  ]);
+
+                setTailoredResume(
+                  latestDraft
+                    .tailoredResumeText
+                );
+
+                setTailoredResumeFingerprint(
+                  latestFingerprint
+                );
+
+                setResumeGenerationError(
+                  ''
+                );
+              }
+
+              return;
+            }
+
+            if (
+              latestDraft.resumeStatus ===
+                'failed'
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                setResumeGenerationError(
+                  latestDraft
+                    .lastError ||
+                    message
+                );
+              }
+
+              return;
+            }
+
+            /*
+             * Still generating or the
+             * database has not reached a
+             * terminal state yet.
+             *
+             * Leave it alone. Polling will
+             * resolve the correct result.
+             */
+            if (
+              latestDraft.resumeStatus ===
+                'generating'
+            ) {
+              return;
+            }
+          } catch {
+            /*
+             * Reconciliation itself failed.
+             * Keep the optimistic
+             * "generating" state so polling
+             * can recover later.
+             */
+          }
+        }
+
+        if (
+          !generationDraft ||
+          activeDraftIdRef
+            .current ===
+            generationDraft.id
+        ) {
+          setResumeGenerationError(
+            message
+          );
+        }
+      }
+    };
+
+  const runResumeAnalysis =
+    async () => {
+      if (
+        !activeDraftId ||
+        !activeDraftIsCurrent
+      ) {
+        setResumeAnalysisError(
+          'Open a saved application before running Resume Analysis.'
+        );
+        return;
+      }
+
+      if (
+        !tailoredResumeIsCurrent ||
+        !tailoredResume.trim()
+      ) {
+        setResumeAnalysisError(
+          'Generate the current tailored resume before running Resume Analysis.'
+        );
+        return;
+      }
+
+      if (
+        resumeAnalysisRunning ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setResumeAnalysisError('');
+      setAtsAuditError('');
+      setResumeReviewed(false);
+      setResumeReviewPromptOpen(
+        false
+      );
+
+      let analysisDraft =
+        null;
+
+      try {
+        /*
+         * Persist any Applicant edits
+         * before analyzing the resume.
+         */
+        const savedDraft =
+          await saveApplicationDraft({
+            tailoredResumeText:
+              tailoredResume,
+
+            resumeReviewed:
+              false,
+          });
+
+        analysisDraft =
+          savedDraft;
+
+        mergeDraft({
+          ...savedDraft,
+
+          resumeAnalysis: {
+            status:
+              'analyzing',
+
+            startedAt:
+              new Date()
+                .toISOString(),
+          },
+
+          resumeReviewedAt:
+            null,
+
+          auditStatus:
+            'not_started',
+
+          atsScore:
+            null,
+
+          atsAudit:
+            {},
+
+          lastError:
+            '',
+        });
+
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/application-drafts/${encodeURIComponent(
+              savedDraft.id
+            )}/resume-analysis`,
+            {
+              method:
+                'POST',
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                'Content-Type':
+                  'application/json',
+              },
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'Resume Analysis could not be completed.'
+          );
+        }
+
+        if (!result.draft) {
+          throw new Error(
+            'Resume Analysis completed without returning the application.'
+          );
+        }
+
+        mergeDraft(
+          result.draft
+        );
+
+        if (
+          activeDraftIdRef
+            .current ===
+          result.draft.id
+        ) {
+          setResumeAnalysisError(
+            ''
+          );
+        }
+
+        return result.draft;
+      } catch (error) {
+        const message =
+          error?.message ||
+          'Resume Analysis could not be completed.';
+
+        /*
+         * As with resume generation,
+         * reconcile with Supabase before
+         * declaring the AI job failed.
+         */
+        if (analysisDraft) {
+          try {
+            const latestDraft =
+              await fetchLatestApplicationDraft(
+                analysisDraft.id
+              );
+
+            mergeDraft(
+              latestDraft
+            );
+
+            const latestStatus =
+              latestDraft
+                ?.resumeAnalysis
+                ?.status;
+
+            if (
+              latestStatus ===
+                'completed'
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                setResumeAnalysisError(
+                  ''
+                );
+              }
+
+              return latestDraft;
+            }
+
+            if (
+              latestStatus ===
+                'failed'
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                setResumeAnalysisError(
+                  latestDraft
+                    ?.resumeAnalysis
+                    ?.error ||
+                    latestDraft
+                      ?.lastError ||
+                    message
+                );
+              }
+
+              return;
+            }
+
+            if (
+              latestStatus ===
+                'analyzing'
+            ) {
+              return;
+            }
+          } catch {
+            /*
+             * Polling can reconcile an
+             * in-flight server result.
+             */
+          }
+        }
+
+        if (
+          !analysisDraft ||
+          activeDraftIdRef
+            .current ===
+            analysisDraft.id
+        ) {
+          setResumeAnalysisError(
+            message
+          );
+        }
+      }
+    };
+
+
+  const runAtsAudit =
+    async (
+      analysisDraftOverride = null
+    ) => {
+      if (
+        !activeDraftId ||
+        !activeDraftIsCurrent
+      ) {
+        setAtsAuditError(
+          'Open a saved application before running ATS Readiness Audit.'
+        );
+        return;
+      }
+
+      const hasCompletedAnalysis =
+        Boolean(
+          resumeAnalysisCompleted ||
+          analysisDraftOverride
+            ?.resumeAnalysis
+            ?.status ===
+              'completed'
+        );
+
+      if (
+        !hasCompletedAnalysis
+      ) {
+        setAtsAuditError(
+          'The resume must be analyzed before it can be audited.'
+        );
+        return;
+      }
+
+      if (
+        atsAuditRunning ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setAtsAuditError('');
+      setResumeReviewed(false);
+      setResumeReviewPromptOpen(
+        false
+      );
+
+      let auditDraft =
+        null;
+
+      try {
+        /*
+         * Save the final text before
+         * auditing it. If the Applicant
+         * changed the resume after
+         * Resume Analysis, the save will
+         * invalidate that analysis and
+         * the audit must not continue.
+         */
+        const savedDraft =
+          analysisDraftOverride
+            ?.id ===
+          activeDraftIdRef.current
+            ? analysisDraftOverride
+            : await saveApplicationDraft({
+                tailoredResumeText:
+                  tailoredResume,
+
+                resumeReviewed:
+                  false,
+              });
+
+        if (
+          savedDraft
+            ?.resumeAnalysis
+            ?.status !==
+          'completed'
+        ) {
+          throw new Error(
+            'The resume changed after Resume Analysis. Run Resume Analysis again before ATS Audit.'
+          );
+        }
+
+        auditDraft =
+          savedDraft;
+
+        mergeDraft({
+          ...savedDraft,
+
+          auditStatus:
+            'auditing',
+
+          atsScore:
+            null,
+
+          atsAudit: {
+            status:
+              'auditing',
+
+            startedAt:
+              new Date()
+                .toISOString(),
+          },
+
+          resumeReviewedAt:
+            null,
+
+          lastError:
+            '',
+        });
+
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            `/api/applicant/application-drafts/${encodeURIComponent(
+              savedDraft.id
+            )}/resume-audit`,
+            {
+              method:
+                'POST',
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                'Content-Type':
+                  'application/json',
+              },
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'ATS Readiness Audit could not be completed.'
+          );
+        }
+
+        if (!result.draft) {
+          throw new Error(
+            'ATS Readiness Audit completed without returning the application.'
+          );
+        }
+
+        mergeDraft(
+          result.draft
+        );
+
+        if (
+          activeDraftIdRef
+            .current ===
+          result.draft.id
+        ) {
+          setAtsAuditError(
+            ''
+          );
+
+          setResumeReviewed(
+            false
+          );
+        }
+      } catch (error) {
+        const message =
+          error?.message ||
+          'ATS Readiness Audit could not be completed.';
+
+        /*
+         * Do not manufacture an Audit
+         * failure from a browser/network
+         * error. Ask Supabase what
+         * actually happened first.
+         */
+        if (auditDraft) {
+          try {
+            const latestDraft =
+              await fetchLatestApplicationDraft(
+                auditDraft.id
+              );
+
+            mergeDraft(
+              latestDraft
+            );
+
+            if (
+              latestDraft
+                ?.auditStatus ===
+              'completed'
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                setAtsAuditError(
+                  ''
+                );
+
+                setResumeReviewed(
+                  Boolean(
+                    latestDraft
+                      .resumeReviewedAt
+                  )
+                );
+              }
+
+              return;
+            }
+
+            if (
+              latestDraft
+                ?.auditStatus ===
+              'failed'
+            ) {
+              if (
+                activeDraftIdRef
+                  .current ===
+                latestDraft.id
+              ) {
+                setAtsAuditError(
+                  latestDraft
+                    ?.atsAudit
+                    ?.error ||
+                    latestDraft
+                      ?.lastError ||
+                    message
+                );
+              }
+
+              return;
+            }
+
+            if (
+              latestDraft
+                ?.auditStatus ===
+              'auditing'
+            ) {
+              return;
+            }
+          } catch {
+            /*
+             * Polling will reconcile an
+             * in-flight server result.
+             */
+          }
+        }
+
+        if (
+          !auditDraft ||
+          activeDraftIdRef
+            .current ===
+            auditDraft.id
+        ) {
+          setAtsAuditError(
+            message
+          );
+        }
+      }
+    };
+
+
+  const runResumeAudit =
+    async () => {
+      if (
+        !activeDraftId ||
+        !activeDraftIsCurrent ||
+        !tailoredResumeIsCurrent ||
+        !tailoredResume.trim() ||
+        resumeAnalysisRunning ||
+        atsAuditRunning ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setResumeAnalysisError('');
+      setAtsAuditError('');
+
+      let analyzedDraft =
+        null;
+
+      if (
+        resumeAnalysisCompleted &&
+        !resumeAnalysisNeedsRefresh
+      ) {
+        analyzedDraft =
+          activeDraft;
+      } else {
+        analyzedDraft =
+          await runResumeAnalysis();
+      }
+
+      if (
+        !analyzedDraft ||
+        analyzedDraft
+          ?.resumeAnalysis
+          ?.status !==
+            'completed'
+      ) {
+        return;
+      }
+
+      await runAtsAudit(
+        analyzedDraft
+      );
+    };
+
+
+  const markTailoredResumeReviewed =
+    async () => {
+      if (
+        !activeDraftId ||
+        !tailoredResume.trim()
+      ) {
+        setResumeGenerationError(
+          'The tailored resume must be saved before it can be marked reviewed.'
+        );
+
+        return;
+      }
+
+      if (!finalReviewReady) {
+        setResumeGenerationError(
+          'Complete Resume Audit before Final Review.'
+        );
+
+        return;
+      }
+
+      try {
+        const savedDraft =
+          await saveApplicationDraft({
+            tailoredResumeText:
+              tailoredResume,
+
+            resumeReviewed:
+              true,
+          });
+
+        setResumeReviewed(
+          Boolean(
+            savedDraft
+              ?.resumeReviewedAt
+          )
+        );
+
+        setResumeReviewPromptOpen(
+          false
+        );
+
+        setResumePreviewOpen(
+          true
+        );
+
+        setResumeGenerationError(
+          ''
+        );
+      } catch (error) {
+        setResumeGenerationError(
+          error?.message ||
+            'The resume review could not be saved.'
+        );
+      }
+    };
+
+
+  const copyTailoredResume =
+    async () => {
+      if (!tailoredResume) {
+        return;
+      }
+
+      try {
+        await navigator
+          .clipboard
+          .writeText(
+            tailoredResume
+          );
+
+        setResumeGenerationError(
+          ''
+        );
+      } catch {
+        setResumeGenerationError(
+          'The resume could not be copied automatically.'
+        );
+      }
+    };
+
+  const handleRecordApplication =
+    async () => {
+      if (!canMarkApplied) {
+        return;
+      }
+
+      const completedJobRequestId =
+        activeJobRequestId;
+
+      const nextJobQueue =
+        activeClients.flatMap(
+          (client) => {
+            const applicationLimit =
+              Number(
+                client.applicationLimit ||
+                  0
+              );
+
+            const currentApplications =
+              Number(
+                client.applications ||
+                  0
+              );
+
+            const applicationsAfterRecord =
+              currentApplications +
+              (
+                client.id ===
+                  selectedClient.id
+                  ? 1
+                  : 0
+              );
+
+            const hasCapacity =
+              applicationsAfterRecord <
+              applicationLimit;
+
+            if (!hasCapacity) {
+              return [];
+            }
+
+            return (
+              client.jobRequests ||
+              []
+            )
+              .filter(
+                (request) =>
+                  request.id !==
+                    completedJobRequestId &&
+                  [
+                    'new',
+                    'in_review',
+                  ].includes(
+                    request.status
+                  )
+              )
+              .map(
+                (request) => ({
+                  client,
+                  request,
+                })
+              );
+          }
+        );
+
+      const nextJob =
+        completedJobRequestId
+          ? (
+              nextJobQueue.find(
+                (entry) =>
+                  entry.client.id ===
+                  selectedClient.id
+              ) ||
+              nextJobQueue[0] ||
+              null
+            )
+          : null;
+
+      const recorded =
+        await onRecordApplication(
+          selectedClient,
+          companyName,
+          position,
+          jobLocation,
+          jobUrl,
+          jobDescription,
+          completedJobRequestId,
+          tailoredResume
+        );
+
+      if (!recorded) {
+        return;
+      }
+
+      setTailoredResume('');
+      setTailoredResumePreviewUrl('');
+      setTailoredResumeFingerprint('');
+      setResumeGenerationError('');
+      setResumeAnalysisError('');
+      setAtsAuditError('');
+      setResumeStatus('');
+      setResumePreviewOpen(false);
+      setResumeReviewPromptOpen(false);
+      setResumeReviewed(false);
+
+      if (
+        completedJobRequestId &&
+        nextJob
+      ) {
+        const {
+          client:
+            nextClient,
+          request:
+            nextRequest,
+        } = nextJob;
+
+        setSelectedClientId(
+          nextClient.id
+        );
+
+        setCompanyName(
+          nextRequest.jobCompany ||
+            ''
+        );
+
+        setPosition(
+          nextRequest.jobPosition ||
+            ''
+        );
+
+        setJobLocation(
+          nextRequest.jobLocation ||
+            ''
+        );
+
+        setJobUrl(
+          nextRequest.jobLink ||
+            ''
+        );
+
+        setJobDescription('');
+
+        setActiveJobRequestId(
+          nextRequest.id
+        );
+
+        setWorkflowStatus(
+          `Application recorded. Next job link loaded for ${nextClient.name}.`
+        );
+
+        jobLinkHandoffRef.current =
+          `${nextClient.id}:${nextRequest.id}`;
+
+        if (
+          nextRequest.status ===
+            'new' &&
+          onUpdateJobRequest
+        ) {
+          try {
+            await Promise.resolve(
+              onUpdateJobRequest(
+                nextRequest.id,
+                'in_review'
+              )
+            );
+          } catch (error) {
+            setResumeStatus(
+              error?.message ||
+                'The next job link loaded, but its status could not be updated.'
+            );
+          }
+        }
+
+        router.replace(
+          {
+            pathname:
+              '/applicant/workshop',
+            query: {
+              clientId:
+                nextClient.id,
+              jobRequestId:
+                nextRequest.id,
+            },
+          },
+          undefined,
+          {
+            shallow: true,
+          }
+        );
+
+        return;
+      }
+
+      setCompanyName('');
+      setPosition('');
+      setJobLocation('');
+      setJobUrl('');
+      setJobDescription('');
+      setActiveJobRequestId('');
+
+      if (
+        completedJobRequestId
+      ) {
+        setWorkflowStatus(
+          'Application recorded. There are no more active job links waiting right now.'
+        );
+
+        jobLinkHandoffRef.current =
+          '';
+
+        router.replace(
+          '/applicant/workshop',
+          undefined,
+          {
+            shallow: true,
+          }
+        );
+      } else {
+        setWorkflowStatus(
+          'Application recorded. The Workshop is ready for another Applicant-sourced opportunity.'
+        );
+      }
+    };
+
+
+  const resumeStageComplete =
+    Boolean(
+      tailoredResumeIsCurrent &&
+      activeDraft?.resumeStatus ===
+        'completed'
+    );
+
+
+  const workshopStages = [
+    {
+      label:
+        'Job Fit',
+
+      complete:
+        fitAnalysisIsCurrent,
+
+      active:
+        Boolean(
+          selectedClient &&
+          !fitAnalysisIsCurrent
+        ),
+    },
+
+    {
+      label:
+        'Resume',
+
+      complete:
+        resumeStageComplete,
+
+      active:
+        Boolean(
+          fitAnalysisIsCurrent &&
+          !resumeStageComplete
+        ),
+    },
+
+    {
+      label:
+        'Resume Audit',
+
+      complete:
+        atsAuditCompleted,
+
+      active:
+        Boolean(
+          resumeStageComplete &&
+          !atsAuditCompleted
+        ),
+    },
+
+    {
+      label:
+        'Final Review',
+
+      complete:
+        resumeReviewed,
+
+      active:
+        Boolean(
+          atsAuditCompleted &&
+          !resumeReviewed
+        ),
+    },
+
+    {
+      label:
+        'Ready to Apply',
+
+      complete:
+        canMarkApplied,
+
+      active:
+        Boolean(
+          resumeReviewed &&
+          !canMarkApplied
+        ),
+    },
+  ];
+
 
   return (
     <>
       <PageHeader
         title="Prompt Center"
-        subtitle="Analyze job fit, generate tailored resumes and cover letters"
+        subtitle="Prepare each application, check Client fit and complete the resume review before applying."
+        showHeading
+        showNotification
         action={
           selectedClient &&
           !isPreview ? (
             <button
               type="button"
-              className={styles.primaryButton}
+              onClick={
+                handleRecordApplication
+              }
               disabled={
-                isRecordingApplication ||
-                isQuotaReached
+                !canMarkApplied
               }
-              onClick={() =>
-                onRecordApplication(
-                  selectedClient,
-                  companyName,
-                  jobUrl,
-                  jobDescription
-                )
+              title={
+                canMarkApplied
+                  ? 'Record this application as applied'
+                  : 'Complete the job details, generate a current tailored resume and confirm that it has been reviewed.'
               }
+              className={classNames(
+                'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition',
+                canMarkApplied
+                  ? 'bg-[#1E50C3] text-white shadow-sm hover:bg-[#1A45A7]'
+                  : 'cursor-not-allowed border border-slate-200 bg-slate-200 text-slate-500 shadow-none'
+              )}
             >
               <FiSave />
+
               {isQuotaReached
                 ? 'Application Limit Reached'
                 : isRecordingApplication
                   ? 'Recording...'
-                  : 'Record Application'}
+                  : 'Mark as Applied'}
             </button>
           ) : null
         }
       />
-      <section className={styles.workshopPanel}>
-        <div className={styles.clientSelector}>
-          <label className={styles.fieldLabel}>Select Client</label>
-          <select value={selectedClientId} onChange={(event) => { setSelectedClientId(event.target.value); setAnalysisState('neutral'); }}>
-            <option value="">Select a client</option>
+
+      {!isPreview && (
+        <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Applications in Progress
+              </h2>
+
+              <p className="mt-1 text-xs text-slate-500">
+                Move between active applications without losing your work.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeDraftId && (
+                <button
+                  type="button"
+                  onClick={
+                    discardCurrentApplication
+                  }
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                >
+                  <FiX />
+                  Discard Current
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={
+                  startNewApplication
+                }
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1A45A7]"
+              >
+                <FiPlus />
+                New Application
+              </button>
+            </div>
+          </div>
+
+          {isLoadingDrafts ? (
+            <div className="mt-4 flex items-center gap-2 text-sm text-slate-500">
+              <FiRefreshCw className="animate-spin" />
+              Loading applications...
+            </div>
+          ) : applicationDrafts.length >
+            0 ? (
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              {applicationDrafts.map(
+                (draft) => {
+                  const isActive =
+                    draft.id ===
+                    activeDraftId;
+
+                  return (
+                    <button
+                      key={
+                        draft.id
+                      }
+                      type="button"
+                      onClick={() =>
+                        openApplicationDraft(
+                          draft
+                        )
+                      }
+                      className={classNames(
+                        'flex w-full items-center justify-between gap-4 rounded-xl border p-4 text-left transition',
+                        isActive
+                          ? 'border-blue-300 bg-blue-50'
+                          : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50'
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {draft.company ||
+                            'Untitled application'}
+                        </p>
+
+                        <p className="mt-1 truncate text-xs text-slate-500">
+                          {draft.position ||
+                            'Role not added yet'}
+                        </p>
+                      </div>
+
+                      <span
+                        className={classNames(
+                          'shrink-0 rounded-full px-3 py-1 text-xs font-semibold',
+                          draft.resumeStatus ===
+                            'generating' ||
+                          draft.fitStatus ===
+                            'analyzing' ||
+                          draft.auditStatus ===
+                            'auditing'
+                            ? 'bg-blue-100 text-blue-700'
+                            : draft.resumeStatus ===
+                                  'failed' ||
+                                draft.fitStatus ===
+                                  'failed' ||
+                                draft.auditStatus ===
+                                  'failed'
+                              ? 'bg-red-100 text-red-700'
+                              : draft.auditStatus ===
+                                    'completed' ||
+                                  draft.resumeStatus ===
+                                    'completed'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
+                        )}
+                      >
+                        {
+                          getDraftStage(
+                            draft
+                          )
+                        }
+                      </span>
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-slate-500">
+              No applications in progress yet.
+            </p>
+          )}
+
+          {draftError && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+            >
+              {draftError}
+            </div>
+          )}
+        </section>
+      )}
+
+      {selectedClient && (
+        <section className="mb-5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <p className="shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500">
+              Application Progress
+            </p>
+
+            <p className="truncate text-xs text-slate-400">
+              {companyName ||
+                position ||
+                selectedClient.name}
+            </p>
+          </div>
+
+          <div className="mt-3 flex items-center overflow-x-auto pb-1">
+            {workshopStages.map(
+              (
+                stage,
+                index
+              ) => (
+                <div
+                  key={
+                    stage.label
+                  }
+                  className="flex min-w-0 flex-1 items-center"
+                >
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={classNames(
+                        'flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold transition',
+                        stage.complete
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : stage.active
+                            ? 'bg-blue-100 text-[#1E50C3]'
+                            : 'bg-slate-100 text-slate-400'
+                      )}
+                    >
+                      {stage.complete ? (
+                        <FiCheckCircle />
+                      ) : (
+                        index + 1
+                      )}
+                    </span>
+
+                    <span
+                      className={classNames(
+                        'whitespace-nowrap text-xs font-semibold',
+                        stage.complete
+                          ? 'text-emerald-700'
+                          : stage.active
+                            ? 'text-[#1E50C3]'
+                            : 'text-slate-400'
+                      )}
+                    >
+                      {
+                        stage.label
+                      }
+                    </span>
+                  </div>
+
+                  {index <
+                    workshopStages.length -
+                      1 && (
+                    <div
+                      className={classNames(
+                        'mx-3 h-px min-w-6 flex-1',
+                        stage.complete
+                          ? 'bg-emerald-200'
+                          : 'bg-slate-200'
+                      )}
+                    />
+                  )}
+                </div>
+              )
+            )}
+          </div>
+        </section>
+      )}
+
+      <section
+        className={
+          styles.workshopPanel
+        }
+      >
+        <div
+          className={
+            styles.clientSelector
+          }
+        >
+          <label
+            className={
+              styles.fieldLabel
+            }
+          >
+            Select Client
+          </label>
+
+          <select
+            value={
+              selectedClientId
+            }
+            onChange={
+              handleClientChange
+            }
+            disabled={
+              isRecordingApplication
+            }
+          >
+            <option value="">
+              Select a client
+            </option>
+
             {activeClients.map(
               (client) => (
                 <option
-                  key={client.id}
-                  value={client.id}
+                  key={
+                    client.id
+                  }
+                  value={
+                    client.id
+                  }
                 >
-                  {client.name}
+                  {
+                    client.name
+                  }
                 </option>
               )
             )}
           </select>
         </div>
+
         {selectedClient && (
-          <div className={styles.selectedClient}>
-            <Avatar name={selectedClient.name} />
-            <div className={styles.selectedClientInfo}>
-              <strong>{selectedClient.name}</strong>
-              <p>{selectedClient.role} · Remote</p>
-              <p>Job Type: Full-time | Location: Remote | Salary: $40k–$70k | Industry: Technology | Role DevOps Engineer | Experience: 6+ years | Skills: Kubernetes, Docker, AWS, Terraform</p>
+          <div
+            className={
+              styles.selectedClient
+            }
+          >
+            <Avatar
+              name={
+                selectedClient.name
+              }
+            />
+
+            <div
+              className={
+                styles.selectedClientInfo
+              }
+            >
+              <strong>
+                {
+                  selectedClient.name
+                }
+              </strong>
+
+              <p>
+                Target Roles:{' '}
+                {targetRoles}
+              </p>
+
+              <p>
+                Work Arrangement:{' '}
+                {
+                  selectedClient.workType
+                }{' '}
+                | Employment Type:{' '}
+                {
+                  selectedClient.employmentType
+                }{' '}
+                | Salary:{' '}
+                {
+                  selectedClient.salaryExpectation
+                }
+              </p>
+
+              <p>
+                Target Markets:{' '}
+                {
+                  targetMarkets
+                }{' '}
+                | Industries:{' '}
+                {
+                  selectedClient.targetIndustries
+                }{' '}
+                | Specialization:{' '}
+                {
+                  selectedClient.specialization
+                }
+              </p>
+
+              <p>
+                Preferred Locations:{' '}
+                {
+                  preferredLocations
+                }{' '}
+                | Sponsorship:{' '}
+                {
+                  selectedClient.sponsorship
+                }{' '}
+                | Experience:{' '}
+                {
+                  selectedClient.yearsExperience
+                }
+              </p>
             </div>
-            <button type="button" className={styles.resumeLink} onClick={() => onPreview('resume')}>Client’s Resume</button>
+
+            <button
+              type="button"
+              data-no-glance
+              className={
+                styles.resumeLink
+              }
+              onClick={
+                openClientResume
+              }
+              disabled={
+                isOpeningResume ||
+                !selectedClient.hasResume ||
+                isPreview
+              }
+            >
+              {isOpeningResume
+                ? 'Opening...'
+                : selectedClient
+                    .hasResume
+                  ? "Client's Resume"
+                  : 'Resume Unavailable'}
+            </button>
           </div>
         )}
       </section>
 
       {!selectedClient ? (
-        <section className={styles.workshopPanel}>
-          <div className={styles.emptyWorkshop}>
+        <section
+          className={
+            styles.workshopPanel
+          }
+        >
+          <div
+            className={
+              styles.emptyWorkshop
+            }
+          >
             <FiUser />
-            <h3>No Client Selected</h3>
-            <p>Select a client above to load their preferences, resume, and analyze job fit.</p>
+
+            <h3>
+              No Client Selected
+            </h3>
+
+            <p>
+              Select a Client above
+              to load their
+              preferences, resume
+              and application
+              workflow.
+            </p>
           </div>
         </section>
       ) : (
         <>
-          {processing && (
-            <div className={styles.processingList}>
-              <div className={styles.processingItem}>
-                <div className={styles.processingHead}><span>Request Processing</span><span>Ongoing</span></div>
-                <div className={styles.processingBar}><div className={styles.processingFill} /></div>
-              </div>
-              <div className={styles.processingItem}>
-                <div className={styles.processingHead}><span>Request Processing</span><span>Ongoing</span></div>
-                <div className={styles.processingBar}><div className={styles.processingFill} /></div>
-              </div>
-            </div>
-          )}
-          <div className={styles.scoreGrid}>
-            <ScoreCard label="Resume Match Score" value={score.resume} note="Based on skills & experience alignment" state={analysisState} icon={FiTarget} />
-            <ScoreCard label="Applicability Score" value={score.fit} note="Based on client preferences vs job" state={analysisState} icon={FiBriefcase} />
-          </div>
-          <div
-            className={styles.field}
-            style={{ marginBottom: 14 }}
-          >
-            <label>
-              Company Name
-            </label>
-            <input
-              value={companyName}
-              onChange={(event) =>
-                setCompanyName(
-                  event.target.value
-                )
-              }
-              placeholder="e.g. Microsoft"
-              required
-              aria-required="true"
-            />
-          </div>
+          {activeJobRequests.length >
+            0 && (
+            <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <FiLink className="mt-0.5 shrink-0 text-[#1E50C3]" />
 
-          <div className={styles.field} style={{ marginBottom: 14 }}>
-            <label>Job Posting URL</label>
-            <input value={jobUrl} onChange={(event) => setJobUrl(event.target.value)} placeholder="https://..." />
-          </div>
-          <div className={styles.field}>
-            <label style={{ display: 'flex', justifyContent: 'space-between' }}><span>Job Description</span><button type="button" className={styles.resumeLink} onClick={runAnalysis}>Analyze Job Fit</button></label>
-            <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Job Title: Software Engineer (Remote)" />
-          </div>
-          <div className={styles.analysisGrid}>
-            <div className={styles.analysisBox}>
-              <div className={styles.analysisTitle}><FiTarget color="#18a66d" /> Resume Analysis</div>
-              <ul className={styles.analysisList}>
-                <li className={styles.analysisGood}>Matching Skills</li>
-                <li>• Python</li><li>• AWS</li><li>• Docker</li><li>• Kubernetes</li>
-                <li className={styles.analysisWarn}>Skills to Highlight</li>
-                <li>• React</li><li>• Agile</li><li>• Node</li>
-              </ul>
+                <div>
+                  <strong className="text-sm text-slate-900">
+                    {
+                      activeJobRequests.length
+                    }{' '}
+                    active job link
+                    {activeJobRequests.length ===
+                    1
+                      ? ''
+                      : 's'}{' '}
+                    available
+                  </strong>
+
+                  <p className="mt-1 text-xs text-slate-500">
+                    Select work
+                    from Job Links
+                    or continue with
+                    this opportunity.
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                href="/applicant/job-links"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#1E50C3]"
+              >
+                View Job Links
+                <FiArrowRight />
+              </Link>
+            </section>
+          )}
+
+          <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div
+                className={
+                  styles.field
+                }
+              >
+                <label>
+                  Company Name
+                </label>
+
+                <input
+                  value={
+                    companyName
+                  }
+                  onChange={
+                    (event) =>
+                      setCompanyName(
+                        event.target
+                          .value
+                      )
+                  }
+                  placeholder="e.g. Microsoft"
+                />
+              </div>
+
+              <div
+                className={
+                  styles.field
+                }
+              >
+                <label>
+                  Position
+                </label>
+
+                <input
+                  value={
+                    position
+                  }
+                  onChange={
+                    (event) =>
+                      setPosition(
+                        event.target
+                          .value
+                      )
+                  }
+                  placeholder="e.g. Software Engineer"
+                />
+              </div>
+
+              <div
+                className={
+                  styles.field
+                }
+              >
+                <label>
+                  Job Location
+                </label>
+
+                <input
+                  value={
+                    jobLocation
+                  }
+                  onChange={
+                    (event) =>
+                      setJobLocation(
+                        event.target
+                          .value
+                      )
+                  }
+                  placeholder="e.g. Remote"
+                />
+              </div>
+
+              <div
+                className={
+                  styles.field
+                }
+              >
+                <label>
+                  Job Posting URL
+                </label>
+
+                <input
+                  value={
+                    jobUrl
+                  }
+                  onChange={
+                    (event) =>
+                      setJobUrl(
+                        event.target
+                          .value
+                      )
+                  }
+                  placeholder="https://..."
+                />
+
+                {jobUrl.trim() &&
+                  !validJobUrl && (
+                  <p className="mt-2 text-xs font-medium text-red-600">
+                    Enter a complete
+                    http:// or https://
+                    job URL.
+                  </p>
+                )}
+
+                {validJobUrl && (
+                  <a
+                    href={
+                      jobUrl.trim()
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex min-h-10 items-center justify-center rounded-xl border border-[#1E50C3] bg-white px-4 py-2 text-sm font-semibold text-[#1E50C3] transition hover:bg-blue-50"
+                  >
+                    Open Job ↗
+                  </a>
+                )}
+              </div>
             </div>
-            <div className={styles.analysisBox}>
-              <div className={styles.analysisTitle}><FiTrendingUp color="#18a66d" /> Preference Alignment</div>
-              <ul className={styles.analysisList}>
-                <li className={styles.analysisGood}>Matches</li>
-                <li>• Location: Remote match</li>
-                <li>• Role: Software Engineer match found</li>
-              </ul>
-            </div>
-          </div>
-          <section className={styles.generatePanel}>
-            <h3>Generate Documents</h3>
-            <div className={styles.generateButtons}>
-              <button type="button" className={classNames(styles.generateButton, styles.generateButtonActive)} onClick={() => generate('resume')}><FiFileText /> Generate Tailored Resume</button>
-              <button type="button" className={styles.generateButton} onClick={() => generate('cover')}><FiFileText /> Generate Cover Letter</button>
-            </div>
-            <div className={styles.recommendation}>
-              <strong>Recommendation:</strong>
-              <p>{analysisState === 'green' ? 'Very good match. This job aligns with client preferences.' : 'Low match. This job may not align with client preferences. Consider discussing with the client before applying.'}</p>
+
+            <div
+              className={`${styles.field} mt-5`}
+            >
+              <label>
+                Job Description
+              </label>
+
+              <textarea
+                value={
+                  jobDescription
+                }
+                onChange={
+                  (event) =>
+                    setJobDescription(
+                      event.target
+                        .value
+                    )
+                }
+                placeholder="Paste the complete job description here..."
+              />
+
             </div>
           </section>
+
+          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+              <div className="min-w-0 flex-1">
+                {fitAnalysisIsCurrent ? (
+                  (() => {
+                    const additionalPreference =
+                      String(
+                        selectedClient
+                          ?.additionalPreferences ||
+                          ''
+                      ).trim();
+
+                    const fitIssues =
+                      preferenceAlignment.filter(
+                        (item) => {
+                          const preference =
+                            String(
+                              item.preference ||
+                                ''
+                            ).trim();
+
+                          const isAdditional =
+                            preference
+                              .toLowerCase() ===
+                            'additional preferences';
+
+                          return (
+                            preference !==
+                              'Contract Duration' &&
+                            item.status !==
+                              'match' &&
+                            (
+                              !isAdditional ||
+                              Boolean(
+                                additionalPreference
+                              )
+                            )
+                          );
+                        }
+                      );
+
+                    const directiveLabel =
+                      fitDirective === 'Review'
+                        ? 'Needs Review'
+                        : fitDirective;
+
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={classNames(
+                              'text-sm font-bold',
+                              fitTone.text
+                            )}
+                          >
+                            Job Fit
+                          </span>
+
+                          <span
+                            className={classNames(
+                              'rounded-full px-2.5 py-1 text-xs font-bold',
+                              fitScore >= 70
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : fitScore >= 45
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-red-100 text-red-700'
+                            )}
+                          >
+                            {fitScore}%
+                          </span>
+
+                          <span
+                            className={classNames(
+                              'rounded-full px-2.5 py-1 text-xs font-bold',
+                              directiveTone
+                            )}
+                          >
+                            {directiveLabel}
+                          </span>
+
+                          <span className="text-xs font-medium text-slate-400">
+                            {fitIssues.length}
+                            {' '}
+                            {fitIssues.length === 1
+                              ? 'issue'
+                              : 'issues'}
+                          </span>
+                        </div>
+
+                        {fitIssues.length ? (
+                          <div className="mt-3 grid gap-2 md:grid-cols-2">
+                            {fitIssues.map(
+                              (
+                                item,
+                                index
+                              ) => {
+                                const preference =
+                                  String(
+                                    item.preference ||
+                                      ''
+                                  ).trim();
+
+                                const isAdditional =
+                                  preference
+                                    .toLowerCase() ===
+                                  'additional preferences';
+
+                                const displayPreference =
+                                  isAdditional
+                                    ? 'Additional Preference'
+                                    : preference ||
+                                      'Preference';
+
+                                const detail =
+                                  item.explanation ||
+                                  (
+                                    item.clientPreference &&
+                                    item.jobEvidence
+                                      ? `${item.clientPreference} → ${item.jobEvidence}`
+                                      : item.jobEvidence ||
+                                        item.clientPreference ||
+                                        (
+                                          item.status ===
+                                            'conflict'
+                                            ? 'Does not match the Client preference.'
+                                            : 'More information is needed to confirm alignment.'
+                                        )
+                                  );
+
+                                const isConflict =
+                                  item.status ===
+                                  'conflict';
+
+                                return (
+                                  <div
+                                    key={`${preference}-${index}`}
+                                    className={classNames(
+                                      'rounded-lg border px-3 py-2.5',
+                                      isConflict
+                                        ? 'border-red-100 bg-red-50/60'
+                                        : 'border-amber-100 bg-amber-50/60'
+                                    )}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="text-xs font-bold text-slate-800">
+                                        {
+                                          displayPreference
+                                        }
+                                      </span>
+
+                                      <span
+                                        className={classNames(
+                                          'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide',
+                                          isConflict
+                                            ? 'bg-red-100 text-red-700'
+                                            : 'bg-amber-100 text-amber-700'
+                                        )}
+                                      >
+                                        {isConflict
+                                          ? 'Mismatch'
+                                          : 'Review'}
+                                      </span>
+                                    </div>
+
+                                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                                      {detail}
+                                    </p>
+                                  </div>
+                                );
+                              }
+                            )}
+                          </div>
+                        ) : (
+                          <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                            <FiCheckCircle />
+                            All checked preferences match.
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()
+                ) : (
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      Job Fit
+                    </p>
+
+                    <p className="mt-1 text-xs text-slate-500">
+                      Check this job against the Client&apos;s saved preferences.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={
+                  runFitAnalysis
+                }
+                disabled={
+                  !coreJobDetailsComplete ||
+                  isRunningFitAnalysis ||
+                  isPreview
+                }
+                className={classNames(
+                  'inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400',
+                  fitAnalysisIsCurrent
+                    ? 'border border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:text-[#1E50C3]'
+                    : 'bg-[#1E50C3] text-white hover:bg-[#1A45A7]'
+                )}
+              >
+                {isRunningFitAnalysis ? (
+                  <>
+                    <FiRefreshCw className="animate-spin" />
+                    Checking...
+                  </>
+                ) : fitAnalysisIsCurrent ? (
+                  <>
+                    <FiRefreshCw />
+                    Recheck
+                  </>
+                ) : (
+                  <>
+                    <FiTarget />
+                    Check Job Fit
+                  </>
+                )}
+              </button>
+            </div>
+
+            {activeDraft &&
+              !activeDraftIsCurrent && (
+                <p className="mt-2 border-t border-slate-100 pt-2 text-xs font-medium text-amber-700">
+                  Job details changed. Check Job Fit again.
+                </p>
+              )}
+          </div>
+
+          {activeResumeGenerating && (
+            <section className="mt-5 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                    <FiRefreshCw className="animate-spin" />
+                  </span>
+
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      Generating
+                      Tailored Resume
+                    </p>
+
+                    <p className="text-xs text-slate-500">
+                      You can open
+                      another application
+                      while this resume
+                      is being prepared.
+                    </p>
+                  </div>
+                </div>
+
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                  Generating
+                </span>
+              </div>
+
+              <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full w-2/3 animate-pulse rounded-full bg-[#1E50C3]" />
+              </div>
+            </section>
+          )}
+
+          <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">
+              Generate Documents
+            </h3>
+
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={
+                  generateTailoredResume
+                }
+                disabled={
+                  !canGenerateTailoredResume
+                }
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1A45A7] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+              >
+                <FiFileText />
+
+                {activeResumeGenerating
+                  ? 'Generating...'
+                  : tailoredResumeIsCurrent
+                    ? 'Regenerate Resume'
+                    : 'Generate Resume'}
+              </button>
+
+              <button
+                type="button"
+                onClick={
+                  runResumeAudit
+                }
+                disabled={
+                  !tailoredResumeIsCurrent ||
+                  activeDraft?.resumeStatus !==
+                    'completed' ||
+                  resumeAnalysisRunning ||
+                  atsAuditRunning ||
+                  isPreview
+                }
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                {resumeAnalysisRunning ||
+                atsAuditRunning ? (
+                  <FiRefreshCw className="animate-spin" />
+                ) : (
+                  <FiTarget />
+                )}
+
+                {resumeAnalysisRunning ||
+                atsAuditRunning
+                  ? 'Auditing...'
+                  : atsAuditCompleted
+                    ? 'Audit Resume Again'
+                    : 'Audit Resume'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setResumePreviewOpen(
+                    true
+                  )
+                }
+                disabled={
+                  !tailoredResume
+                }
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <FiFileText />
+                Preview Resume
+              </button>
+            </div>
+
+            {!canMarkApplied && (
+              <p className="mt-3 text-xs text-slate-500">
+                Mark as Applied
+                unlocks after the job
+                details are complete,
+                the tailored resume is
+                generated, Resume Audit
+                is complete, and Final
+                Review is confirmed.
+              </p>
+            )}
+
+            {resumeReviewed &&
+              tailoredResumeIsCurrent && (
+              <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-emerald-700">
+                <FiCheckCircle />
+                Final Review
+                complete — Mark as
+                Applied is ready.
+              </div>
+            )}
+
+            {resumeGenerationError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+              >
+                {
+                  resumeGenerationError
+                }
+              </div>
+            )}
+          </section>
+
+          {tailoredResumePreviewUrl &&
+            resumePreviewOpen && (
+            <section className="relative mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+              <button
+                type="button"
+                data-no-glance
+                aria-label="Close resume preview"
+                onClick={() =>
+                  setResumePreviewOpen(
+                    false
+                  )
+                }
+                className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <FiX />
+              </button>
+
+              <h3 className="text-sm font-bold text-slate-900">
+                Source Resume
+                Preview
+              </h3>
+
+              <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                <iframe
+                  src={
+                    tailoredResumePreviewUrl
+                  }
+                  title="Client resume preview"
+                  className="h-[650px] w-full bg-white"
+                />
+              </div>
+            </section>
+          )}
+
+          {tailoredResume &&
+            resumePreviewOpen && (
+            <section className="relative mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+              <button
+                type="button"
+                data-no-glance
+                aria-label="Close tailored resume preview"
+                onClick={() =>
+                  setResumePreviewOpen(
+                    false
+                  )
+                }
+                className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <FiX />
+              </button>
+
+              <div className="pr-12">
+                <div className="flex items-center gap-2">
+                  <FiCheckCircle className="text-emerald-600" />
+
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Tailored Resume
+                    Preview
+                  </h3>
+                </div>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Review and edit the
+                  Hugging Face
+                  generated version
+                  before applying.
+                </p>
+              </div>
+
+              {!tailoredResumeIsCurrent && (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-700">
+                  Job details changed
+                  after this resume was
+                  generated. Generate a
+                  fresh version before
+                  applying.
+                </div>
+              )}
+
+              <textarea
+                value={
+                  tailoredResume
+                }
+                onChange={
+                  (event) => {
+                    setTailoredResume(
+                      event.target
+                        .value
+                    );
+
+                    setResumeReviewed(
+                      false
+                    );
+                  }
+                }
+                rows={26}
+                spellCheck
+                className="mt-4 min-h-[520px] w-full resize-y rounded-xl border border-slate-200 bg-white p-5 font-sans text-sm leading-6 text-slate-800 outline-none focus:border-blue-500"
+                aria-label="Tailored resume preview"
+              />
+
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <button
+                  type="button"
+                  onClick={
+                    copyTailoredResume
+                  }
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+                >
+                  <FiCopy />
+                  Copy Resume
+                </button>
+
+                <p className="text-xs text-slate-500 sm:max-w-xs sm:text-right">
+                  Final Review is
+                  available after the
+                  Resume Audit is complete.
+                </p>
+              </div>
+            </section>
+          )}
+
+          {tailoredResumeIsCurrent &&
+            activeDraft?.resumeStatus ===
+              'completed' && (
+            <section className="mt-3 border-y border-slate-200 bg-white py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <strong className="text-sm text-slate-900">
+                    Resume ATS Audit
+                  </strong>
+
+                  {resumeAnalysisRunning ||
+                  atsAuditRunning ? (
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700">
+                      <FiRefreshCw className="animate-spin" />
+                      Audit in progress
+                    </span>
+                  ) : atsAuditCompleted ? (
+                    <span className="text-xs font-semibold text-emerald-700">
+                      Complete
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-500">
+                      Run Audit Resume when the resume is ready.
+                    </span>
+                  )}
+                </div>
+
+                {atsAuditCompleted && (
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    {Number.isFinite(
+                      previousAtsScore
+                    ) ? (
+                      <>
+                        <span className="text-xs font-semibold text-slate-500">
+                          Before
+                        </span>
+
+                        <strong className="text-sm font-bold text-slate-700">
+                          {previousAtsScore}%
+                        </strong>
+
+                        <span className="text-xs text-slate-400">
+                          →
+                        </span>
+
+                        <span className="text-xs font-semibold text-slate-500">
+                          After
+                        </span>
+
+                        <strong className="text-xl font-bold text-emerald-700">
+                          {Number(
+                            activeDraft?.atsScore ??
+                              0
+                          )}
+                          %
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-slate-500">
+                          ATS Score
+                        </span>
+
+                        <strong className="text-xl font-bold text-slate-950">
+                          {Number(
+                            activeDraft?.atsScore ??
+                              0
+                          )}
+                          %
+                        </strong>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {atsAuditCompleted && (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <span className="text-xs text-slate-500">
+                    Resume checked for relevance, evidence quality and ATS readiness.
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      generateTailoredResume({
+                        improve: true,
+                      })
+                    }
+                    disabled={
+                      !canGenerateTailoredResume
+                    }
+                    className="text-xs font-bold text-emerald-700 hover:text-emerald-800 disabled:cursor-not-allowed disabled:text-slate-400"
+                  >
+                    Improve Resume
+                  </button>
+                </div>
+              )}
+
+              {resumeAnalysisNeedsRefresh && (
+                <p className="mt-2 text-xs font-medium text-amber-700">
+                  The resume changed. Run Audit Resume again.
+                </p>
+              )}
+
+              {atsAuditNeedsRefresh && (
+                <p className="mt-2 text-xs font-medium text-amber-700">
+                  The resume changed after the last audit. Run Audit Resume again.
+                </p>
+              )}
+
+              {resumeAnalysisError && (
+                <div
+                  role="alert"
+                  className="mt-2 text-xs font-medium text-red-600"
+                >
+                  {
+                    resumeAnalysisError
+                  }
+                </div>
+              )}
+
+              {atsAuditError && (
+                <div
+                  role="alert"
+                  className="mt-2 text-xs font-medium text-red-600"
+                >
+                  {
+                    atsAuditError
+                  }
+                </div>
+              )}
+            </section>
+          )}
+
+          {tailoredResumeIsCurrent &&
+            activeDraft?.resumeStatus ===
+              'completed' && (
+            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={classNames(
+                      'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
+                      resumeReviewed
+                        ? 'bg-emerald-50 text-emerald-600'
+                        : finalReviewReady
+                          ? 'bg-blue-50 text-[#1E50C3]'
+                          : 'bg-slate-100 text-slate-400'
+                    )}
+                  >
+                    <FiCheckCircle />
+                  </span>
+
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Final Review
+                      </h3>
+
+                      <span
+                        className={classNames(
+                          'rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide',
+                          resumeReviewed
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : finalReviewReady
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-slate-100 text-slate-500'
+                        )}
+                      >
+                        {resumeReviewed
+                          ? 'Complete'
+                          : finalReviewReady
+                            ? 'Ready'
+                            : 'Pending'}
+                      </span>
+                    </div>
+
+                    <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                      {resumeReviewed
+                        ? 'Final review is complete. This application is ready to be marked as Applied.'
+                        : finalReviewReady
+                          ? 'Resume Audit is complete. Review the final resume, then confirm.'
+                          : 'Complete the Resume Audit before confirming Final Review.'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={
+                    markTailoredResumeReviewed
+                  }
+                  disabled={
+                    !finalReviewReady ||
+                    resumeReviewed
+                  }
+                  className={classNames(
+                    'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition',
+                    resumeReviewed
+                      ? 'cursor-default bg-emerald-100 text-emerald-700'
+                      : finalReviewReady
+                        ? 'bg-[#1E50C3] text-white hover:bg-[#1A45A7]'
+                        : 'cursor-not-allowed bg-slate-200 text-slate-500'
+                  )}
+                >
+                  <FiCheckCircle />
+
+                  {resumeReviewed
+                    ? 'Final Review Complete'
+                    : finalReviewReady
+                      ? 'Confirm Final Review'
+                      : 'Resume Audit Required'}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {workflowStatus && (
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              <FiCheckCircle className="mt-0.5 shrink-0" />
+              {
+                workflowStatus
+              }
+            </div>
+          )}
+
+          {resumeStatus && (
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <FiAlertCircle className="mt-0.5 shrink-0" />
+              {
+                resumeStatus
+              }
+            </div>
+          )}
         </>
+      )}
+
+      {resumeReviewPromptOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 px-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="resume-review-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#1E50C3]">
+              <FiFileText />
+            </div>
+
+            <h2
+              id="resume-review-title"
+              className="mt-4 text-xl font-bold text-slate-950"
+            >
+              Has the tailored
+              resume been reviewed?
+            </h2>
+
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Mark as Applied will
+              remain locked until the
+              Applicant confirms that
+              the generated resume has
+              been reviewed.
+            </p>
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setResumeReviewPromptOpen(
+                    false
+                  );
+
+                  setResumePreviewOpen(
+                    true
+                  );
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"
+              >
+                Not Yet — Review It
+              </button>
+
+              <button
+                type="button"
+                onClick={
+                  markTailoredResumeReviewed
+                }
+                className="rounded-xl bg-[#1E50C3] px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                Yes, I Reviewed It
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </>
   );
 }
 
 function FeedbackPage({
+  clientFeedback = [],
   previewApplicantId = '',
   isPreview = false,
 }) {
@@ -1315,6 +6690,8 @@ function FeedbackPage({
       <PageHeader
         title="Feedback & Messages"
         subtitle="Review client feedback and communicate with the ApplyLoop team"
+        showHeading={false}
+        showNotification={false}
       />
 
       <div
@@ -1334,7 +6711,7 @@ function FeedbackPage({
           }
         >
           Client Feedback (
-          {CLIENT_FEEDBACK.length})
+          {clientFeedback.length})
         </button>
 
         <button
@@ -1357,11 +6734,8 @@ function FeedbackPage({
           className={
             styles.feedbackList
           }
-          style={{
-            maxWidth: 540,
-          }}
         >
-          {CLIENT_FEEDBACK.map(
+          {clientFeedback.map(
             (item) => (
               <article
                 key={item.id}
@@ -1414,7 +6788,9 @@ function FeedbackPage({
                     styles.feedbackDate
                   }
                 >
-                  {item.date}
+                  {formatConversationTime(
+                    item.createdAt
+                  )}
                 </p>
               </article>
             )
@@ -1671,38 +7047,416 @@ function FeedbackPage({
   );
 }
 
-function PerformancePage() {
+function PerformancePage({
+  applications = [],
+  clients = [],
+  applicationTotal,
+  performance =
+    EMPTY_APPLICANT_PERFORMANCE,
+  leaderboard = [],
+}) {
+  const dailyTarget =
+    Number(
+      performance.dailyTarget || 0
+    );
+
+  const todayCompleted =
+    Number(
+      performance.todayCompleted || 0
+    );
+
+  const todayCompletionRate =
+    Number(
+      performance.todayCompletionRate ||
+        0
+    );
+
+  const overallCompletionRate =
+    Number(
+      performance.completionRate || 0
+    );
+
+  const totalApplications =
+    Number(applicationTotal) > 0
+      ? Number(applicationTotal)
+      : applications.length;
+
+  const countStatus =
+    (status) =>
+      applications.filter(
+        (application) =>
+          application.status ===
+          status
+      ).length;
+
+  const interviews =
+    countStatus(
+      'Interview Scheduled'
+    );
+
+  const declines =
+    countStatus(
+      'Rejected'
+    );
+
+  const conversionRate =
+    totalApplications > 0
+      ? (
+          (
+            interviews /
+            totalApplications
+          ) *
+          100
+        )
+      : 0;
+
+  const activeClients =
+    clients.filter(
+      (client) =>
+        client.status ===
+        'active'
+    );
+
+  const activeApplicationTarget =
+    activeClients.reduce(
+      (total, client) =>
+        total +
+        Number(
+          client.applicantTarget ||
+            0
+        ),
+      0
+    );
+
+  const activeCompletedApplications =
+    activeClients.reduce(
+      (total, client) =>
+        total +
+        Number(
+          client.applicantPeriodCompleted ||
+            0
+        ),
+      0
+    );
+
+  const pendingApplications =
+    Math.max(
+      0,
+      activeApplicationTarget -
+        activeCompletedApplications
+    );
+
+  const getPeriodStats =
+    (days) => {
+      const cutoff =
+        new Date();
+
+      cutoff.setHours(
+        0,
+        0,
+        0,
+        0
+      );
+
+      cutoff.setDate(
+        cutoff.getDate() -
+          (days - 1)
+      );
+
+      const rows =
+        applications.filter(
+          (application) => {
+            const date =
+              new Date(
+                application.appliedAt ||
+                application.createdAt ||
+                ''
+              );
+
+            return (
+              !Number.isNaN(
+                date.getTime()
+              ) &&
+              date >= cutoff
+            );
+          }
+        );
+
+      const periodInterviews =
+        rows.filter(
+          (application) =>
+            application.status ===
+            'Interview Scheduled'
+        ).length;
+
+      const periodDeclines =
+        rows.filter(
+          (application) =>
+            application.status ===
+            'Rejected'
+        ).length;
+
+      return {
+        total:
+          rows.length,
+
+        interviews:
+          periodInterviews,
+
+        declines:
+          periodDeclines,
+
+        conversionRate:
+          rows.length > 0
+            ? (
+                (
+                  periodInterviews /
+                  rows.length
+                ) *
+                100
+              )
+            : 0,
+      };
+    };
+
+  const periods = [
+    [
+      'This Week',
+      getPeriodStats(7),
+    ],
+    [
+      'Last 30 Days',
+      getPeriodStats(30),
+    ],
+    [
+      'Last 90 Days',
+      getPeriodStats(90),
+    ],
+  ];
+
+  const pendingApplicationRate =
+    activeApplicationTarget > 0
+      ? (
+          (
+            pendingApplications /
+            activeApplicationTarget
+          ) *
+          100
+        )
+      : 0;
+
+  const summaryCards = [
+    [
+      'Total Active Clients',
+      activeClients.length,
+    ],
+    [
+      'Total Pending Applications',
+      `${pendingApplications} (${pendingApplicationRate.toFixed(
+        1
+      )}%)`,
+    ],
+    [
+      'Daily Completion Rate',
+      `${todayCompletionRate.toFixed(
+        1
+      )}%`,
+    ],
+    [
+      'Overall Completion Rate',
+      `${overallCompletionRate.toFixed(
+        1
+      )}%`,
+    ],
+    [
+      'Conversion Rate',
+      `${conversionRate.toFixed(
+        1
+      )}%`,
+    ],
+    [
+      'Interviews',
+      interviews,
+    ],
+    [
+      'Declines',
+      declines,
+    ],
+  ];
+
   return (
     <>
-      <PageHeader title="Performance" subtitle="Track your productivity and quality metrics" />
-      <div className={styles.performanceStats}>
-        <div className={styles.performanceCard}><span>Total Applications</span><strong>328</strong><small className={styles.statPositive}>↗ 12% from last month</small></div>
-        <div className={styles.performanceCard}><span>Total Rejection</span><strong>100</strong><small>30.5% rejection rate</small></div>
-        <div className={styles.performanceCard}><span>Total Interviews</span><strong>90</strong><small>27.4% interview rate</small></div>
-        <div className={styles.performanceCard}><span>Total Offers</span><strong>90</strong><small className={styles.statPositive}>↗ 8% success rate</small></div>
-        <div className={styles.performanceCard}><span>Client Satisfaction</span><strong>4.8/5.0</strong><small className={styles.statWarning}>★ Excellent Rating</small></div>
-      </div>
-      <section className={styles.performanceLevel}>
-        <div className={styles.levelHeader}>
-          <div className={styles.levelIdentity}><span className={styles.goldMedal}><FiAward /></span><div><strong>Gold</strong><p>328 points to Platinum</p></div></div>
-          <div className={styles.levelStatus}><p>Highest Reached</p><strong>Gold</strong></div>
+      <PageHeader
+        title="Performance"
+        subtitle="Application workload, outcomes and progress at a glance."
+        showHeading={false}
+        showNotification={false}
+      />
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          {summaryCards.map(
+            ([
+              label,
+              value,
+            ], index) => (
+              <div
+                key={label}
+                className={classNames(
+                  'px-5 py-4',
+                  index > 0 &&
+                    'border-t border-slate-100 sm:border-t-0 sm:border-l'
+                )}
+              >
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  {label}
+                </span>
+
+                <strong className="mt-1.5 block text-2xl font-bold text-slate-950">
+                  {value}
+                </strong>
+              </div>
+            )
+          )}
         </div>
-        <div className={styles.levelBar}><span /></div>
-        <div className={styles.levelLabels}><span>Bronze</span><span>Silver</span><span className={styles.levelCurrent}>Gold (Current)</span><span>Platinum</span><span>Diamond</span></div>
       </section>
-      <section className={styles.performancePanel}>
-        <h3>Recent Performance</h3>
-        {PERFORMANCE_PERIODS.map((period) => (
-          <div className={styles.periodRow} key={period.label}>
-            <div><strong>{period.label}</strong><span>Applications<br />Interviews</span></div>
-            <div className={classNames(styles.periodMetric, styles.metricBlue)}>{period.applications}<br />{period.interviews}</div>
-            <div className={styles.periodMetric}>Rejections<br />Offers</div>
-            <div className={classNames(styles.periodMetric, styles.metricRed)}>{period.rejections}<br /><span className={styles.metricGreen}>{period.offers}</span></div>
-            <div />
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-bold text-slate-950">
+            Performance History
+          </h2>
+
+          <p className="mt-1 text-xs text-slate-500">
+            Recent application outcomes.
+          </p>
+
+          <div className="mt-4 divide-y divide-slate-100">
+            {periods.map(
+              ([label, values]) => (
+                <article
+                  key={label}
+                  className="py-3 first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <strong className="text-sm text-slate-900">
+                      {label}
+                    </strong>
+
+                    <span className="text-xs font-semibold text-[#1E50C3]">
+                      {values.total}
+                      {' '}
+                      applications
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
+                    <span>
+                      {
+                        values.interviews
+                      }
+                      {' '}
+                      interviews
+                    </span>
+
+                    <span>
+                      {
+                        values.declines
+                      }
+                      {' '}
+                      declines
+                    </span>
+
+                    <span>
+                      {values.conversionRate.toFixed(
+                        1
+                      )}
+                      % conversion
+                    </span>
+                  </div>
+                </article>
+              )
+            )}
           </div>
-        ))}
-      </section>
-      <section className={styles.achievements}><h3>Achievements</h3></section>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <h2 className="text-base font-bold text-slate-950">
+              Leaderboard
+            </h2>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Active Applicant performance ranking.
+            </p>
+          </div>
+
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+            <div className="grid grid-cols-[56px_minmax(0,1fr)_110px_110px] items-center gap-2 bg-slate-50 px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <span className="text-center">
+                Position
+              </span>
+
+              <span>
+                Applicant
+              </span>
+
+              <span className="text-center">
+                Completion
+              </span>
+
+              <span className="text-center">
+                Interview
+              </span>
+            </div>
+
+            {leaderboard.length > 0 ? (
+              <div className="divide-y divide-slate-100">
+                {leaderboard.map(
+                  (entry) => (
+                    <div
+                      key={
+                        entry.applicantId
+                      }
+                      className="grid grid-cols-[56px_minmax(0,1fr)_110px_110px] items-center gap-2 px-3 py-3 text-xs"
+                    >
+                      <span className="text-center font-bold text-slate-700">
+                        #{entry.position}
+                      </span>
+
+                      <span className="truncate font-semibold text-slate-900">
+                        {entry.name}
+                      </span>
+
+                      <span className="text-center font-semibold text-slate-700">
+                        {Number(
+                          entry.completionRate ||
+                            0
+                        ).toFixed(1)}
+                        %
+                      </span>
+
+                      <span className="text-center font-semibold text-slate-700">
+                        {Number(
+                          entry.interviewConversion ||
+                            0
+                        ).toFixed(1)}
+                        %
+                      </span>
+                    </div>
+                  )
+                )}
+              </div>
+            ) : (
+              <div className="px-5 py-8 text-center">
+                <p className="text-sm font-medium text-slate-500">
+                  No active Applicant performance data yet.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </>
   );
 }
@@ -1729,7 +7483,10 @@ function Toggle({
   );
 }
 
-function SettingsPage() {
+function SettingsPage({
+  lineManager = null,
+  isPreview = false,
+}) {
   const { user, updateProfile, changePassword, logout } = useAuth();
   const nameParts = (user?.name || '')
     .trim()
@@ -1745,20 +7502,188 @@ function SettingsPage() {
     timezone: user?.timezone || '',
   });
   const [emailNotifications, setEmailNotifications] = useState(user?.emailNotifications ?? true);
-  const [pushNotifications, setPushNotifications] = useState(user?.pushNotifications ?? false);
   const [savingNotificationKey, setSavingNotificationKey] = useState('');
 
   useEffect(() => {
     setEmailNotifications(
       user?.emailNotifications ?? true
     );
-    setPushNotifications(
-      user?.pushNotifications ?? false
-    );
   }, [
     user?.emailNotifications,
-    user?.pushNotifications,
   ]);
+  const [
+    employmentDocument,
+    setEmploymentDocument,
+  ] = useState(null);
+
+  const [
+    employmentDocumentError,
+    setEmploymentDocumentError,
+  ] = useState('');
+
+  const [
+    isLoadingEmploymentDocument,
+    setIsLoadingEmploymentDocument,
+  ] = useState(false);
+
+  const [
+    isDownloadingEmploymentDocument,
+    setIsDownloadingEmploymentDocument,
+  ] = useState(false);
+
+  useEffect(() => {
+    if (isPreview) {
+      setEmploymentDocument(null);
+      setEmploymentDocumentError('');
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const loadEmploymentDocument =
+      async () => {
+        setIsLoadingEmploymentDocument(
+          true
+        );
+
+        setEmploymentDocumentError('');
+
+        try {
+          const accessToken =
+            await getApplicantAccessToken();
+
+          const response =
+            await fetch(
+              '/api/applicant/employment-document',
+              {
+                cache: 'no-store',
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (!response.ok) {
+            throw new Error(
+              result.error ||
+                'Your employee agreement could not be loaded.'
+            );
+          }
+
+          if (!cancelled) {
+            setEmploymentDocument(
+              result.document ||
+              null
+            );
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setEmploymentDocumentError(
+              error?.message ||
+                'Your employee agreement could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoadingEmploymentDocument(
+              false
+            );
+          }
+        }
+      };
+
+    loadEmploymentDocument();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPreview]);
+
+  const downloadEmploymentDocument =
+    async () => {
+      if (
+        !employmentDocument ||
+        isPreview
+      ) {
+        return;
+      }
+
+      setIsDownloadingEmploymentDocument(
+        true
+      );
+
+      setEmploymentDocumentError('');
+
+      try {
+        const accessToken =
+          await getApplicantAccessToken();
+
+        const response =
+          await fetch(
+            '/api/applicant/employment-document?download=1',
+            {
+              cache: 'no-store',
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+              },
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(() => ({}));
+
+        if (
+          !response.ok ||
+          !result.url
+        ) {
+          throw new Error(
+            result.error ||
+              'Your employee agreement could not be downloaded.'
+          );
+        }
+
+        const link =
+          document.createElement(
+            'a'
+          );
+
+        link.href = result.url;
+
+        link.rel =
+          'noreferrer';
+
+        link.download =
+          result.filename ||
+          employmentDocument.fileName ||
+          'ApplyLoop-employee-agreement';
+
+        document.body.appendChild(
+          link
+        );
+
+        link.click();
+        link.remove();
+      } catch (error) {
+        setEmploymentDocumentError(
+          error?.message ||
+            'Your employee agreement could not be downloaded.'
+        );
+      } finally {
+        setIsDownloadingEmploymentDocument(
+          false
+        );
+      }
+    };
+
   const [saved, setSaved] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -1775,10 +7700,6 @@ function SettingsPage() {
 
     if (key === 'emailNotifications') {
       setEmailNotifications(value);
-    }
-
-    if (key === 'pushNotifications') {
-      setPushNotifications(value);
     }
 
     try {
@@ -1823,7 +7744,12 @@ function SettingsPage() {
 
   return (
     <div className={styles.settingsPage}>
-      <PageHeader title="Profile & Settings" subtitle="Manage your account and preferences" />
+      <PageHeader
+        title="Profile & Settings"
+        subtitle="Manage your account and preferences"
+        showHeading={false}
+        showNotification={false}
+      />
       <div className={styles.settingsAvatar}><Avatar name={`${profile.firstName} ${profile.lastName}`} large /></div>
       <section className={styles.settingsSection}>
         <h3>Personal Information</h3>
@@ -1870,7 +7796,7 @@ function SettingsPage() {
       </section>
       <section className={styles.settingsSection}>
         <h3>Notification Preferences</h3>
-        <div className={styles.settingRow}><div><strong>Email Notifications</strong><p>Receive important updates by email</p></div><Toggle
+        <div className={styles.settingRow}><div><strong>Email Notifications</strong><p>Important account and workflow updates will be sent to your email.</p></div><Toggle
           value={emailNotifications}
           onChange={(value) =>
             handleNotificationChange(
@@ -1883,71 +7809,161 @@ function SettingsPage() {
             savingNotificationKey
           )}
         /></div>
-        <div className={styles.settingRow}><div><strong>Push Notifications</strong><p>Receive notifications in the browser</p></div><Toggle
-          value={pushNotifications}
-          onChange={(value) =>
-            handleNotificationChange(
-              'pushNotifications',
-              value
-            )
-          }
-          label="Push notifications"
-          disabled={Boolean(
-            savingNotificationKey
-          )}
-        /></div>
       </section>
       <section className={styles.settingsSection}>
         <h3>Company · ApplyLoop</h3>
-        <div className={styles.accountAction}><span>Live Manager</span><button type="button"><FiEdit3 /></button></div>
-        <div className={styles.accountAction}><span>Non-Disclosure Agreement (NDA)</span><button type="button"><FiDownload /></button></div>
-        <div className={styles.accountAction}><span>Sign out of this account</span><button type="button" onClick={logout}><FiLogOut /></button></div>
-        <div className={classNames(styles.accountAction, styles.accountDanger)}><span>Delete account data</span><button type="button"><FiX /></button></div>
-      </section>
-    </div>
-  );
-}
+        <div className={styles.accountAction}>
+          <div>
+            <strong
+              style={{
+                display: 'block',
+                color: '#172033',
+              }}
+            >
+              Line Manager
+            </strong>
 
-function PreviewModal({ type, onClose }) {
-  if (!type) return null;
-  return (
-    <div className={styles.modalBackdrop} onMouseDown={onClose}>
-      <div className={styles.previewModal} onMouseDown={(event) => event.stopPropagation()}>
-        <div className={styles.previewHeader}><h2>Preview</h2><button type="button" onClick={onClose}><FiX /></button></div>
-        <div className={styles.previewBody}>
-          <article className={styles.paper}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8 }}><span>Cover Letter</span><span>Download</span></div>
-            <div className={styles.paperRule} />
-            <p><strong>Your Name</strong><br />Your Title<br />City, State<br />email@example.com</p>
-            <p style={{ marginTop: 22 }}>Hiring Manager<br />Apple Inc.<br />February 18, 2026</p>
-            <p style={{ marginTop: 22 }}>Dear Hiring Manager,</p>
-            <p>I am excited to apply for the Software Engineer position. My background in building scalable products, collaborating across teams, and creating reliable user experiences aligns strongly with the role.</p>
-            <p>Throughout my experience, I have translated complex requirements into practical solutions while maintaining a clear focus on quality, usability, and measurable business outcomes.</p>
-            <p>Thank you for your time and consideration. I would welcome the opportunity to discuss how my skills can contribute to your team.</p>
-            <p style={{ marginTop: 30 }}>Sincerely,<br /><strong style={{ color: '#15a765' }}>Your Name</strong></p>
-          </article>
-          <article className={styles.paper}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><h3>Your Name</h3><div style={{ fontSize: 7, textAlign: 'right' }}>123 Your Street<br />City, ST 00000<br />email@example.com</div></div>
-            <p>Senior software professional with experience delivering reliable, user-centered applications.</p>
-            <h4>Experience</h4>
-            <p><strong>Company Name — Job Title</strong><br />January 2022–Present</p>
-            <ul><li>Delivered scalable application features across product and engineering teams.</li><li>Improved delivery quality through structured reviews and measurable standards.</li></ul>
-            <p><strong>Company Name — Job Title</strong><br />January 2020–December 2021</p>
-            <ul><li>Built responsive interfaces and collaborated with stakeholders to refine requirements.</li></ul>
-            <h4>Education</h4>
-            <p><strong>School Name, Location — Degree</strong><br />Graduation year</p>
-            <h4>Skills</h4>
-            <p>JavaScript, React, Next.js, APIs, SQL, Git, Agile, Product Collaboration</p>
-          </article>
+            <span
+              style={{
+                display: 'block',
+                marginTop: 4,
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              {lineManager?.fullName ||
+                'Not assigned yet'}
+            </span>
+
+            {lineManager?.email && (
+              <span
+                style={{
+                  display: 'block',
+                  marginTop: 3,
+                  color: '#64748b',
+                  fontSize: 10,
+                }}
+              >
+                {lineManager.email}
+              </span>
+            )}
+          </div>
+
+          <span
+            style={{
+              color: lineManager
+                ? '#1f56c6'
+                : '#94a3b8',
+              fontSize: 10,
+              fontWeight: 700,
+              textAlign: 'right',
+            }}
+          >
+            {lineManager
+              ? 'Chief Applicant'
+              : 'Awaiting assignment'}
+          </span>
         </div>
-      </div>
+        <div className={styles.accountAction}>
+          <div>
+            <strong
+              style={{
+                display: 'block',
+                color: '#172033',
+              }}
+            >
+              Non-Disclosure Agreement
+            </strong>
+
+            <span
+              style={{
+                display: 'block',
+                marginTop: 4,
+                color: employmentDocument
+                  ? '#334155'
+                  : '#94a3b8',
+                fontSize: 10,
+                fontWeight: 600,
+              }}
+            >
+              {isLoadingEmploymentDocument
+                ? 'Checking agreement...'
+                : employmentDocument
+                  ? employmentDocument.fileName
+                  : 'Not uploaded yet'}
+            </span>
+
+            {employmentDocumentError && (
+              <span
+                style={{
+                  display: 'block',
+                  marginTop: 4,
+                  color: '#d14343',
+                  fontSize: 9,
+                }}
+              >
+                {employmentDocumentError}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={
+              downloadEmploymentDocument
+            }
+            disabled={
+              !employmentDocument ||
+              isDownloadingEmploymentDocument ||
+              isPreview
+            }
+            title={
+              employmentDocument
+                ? 'Download Agreement'
+                : 'No agreement uploaded yet'
+            }
+            style={{
+              opacity:
+                employmentDocument &&
+                !isPreview
+                  ? 1
+                  : 0.45,
+              cursor:
+                employmentDocument &&
+                !isPreview
+                  ? 'pointer'
+                  : 'not-allowed',
+            }}
+          >
+            <FiDownload />
+
+            <span
+              style={{
+                marginLeft: 6,
+                fontSize: 10,
+                fontWeight: 700,
+              }}
+            >
+              {isDownloadingEmploymentDocument
+                ? 'Preparing...'
+                : employmentDocument
+                  ? 'Download Agreement'
+                  : 'Not available'}
+            </span>
+          </button>
+        </div>
+        <div className={styles.accountAction}><span>Sign out of this account</span><button type="button" onClick={logout}><FiLogOut /></button></div>
+      </section>
     </div>
   );
 }
 
 export default function ApplicantPortal() {
   const router = useRouter();
-  const { user } = useAuth();
+  const {
+    user,
+    logout,
+  } = useAuth();
 
   const previewApplicantId =
     typeof router.query
@@ -1980,6 +7996,44 @@ export default function ApplicantPortal() {
 
   const parts = getParts(router);
   const section = parts[0] || 'dashboard';
+
+  const metadata =
+    ROLE_PAGE_META[
+      USER_ROLES.APPLICANT
+    ]?.[section] || [
+      'Applicant Workspace',
+      'Manage assigned Client work and Applications.',
+    ];
+
+  const applicantNavigation =
+    (
+      ROLE_NAVIGATION[
+        USER_ROLES.APPLICANT
+      ] || []
+    ).map((item) => {
+      const itemSection =
+        item.href === '/applicant'
+          ? 'dashboard'
+          : String(item.href)
+              .split('?')[0]
+              .split('/')
+              .filter(Boolean)
+              .pop();
+
+      return {
+        ...item,
+        section:
+          itemSection ||
+          'dashboard',
+        href:
+          isApplicantPreview
+            ? `${item.href}?previewApplicantId=${encodeURIComponent(
+                previewApplicantId
+              )}`
+            : item.href,
+      };
+    });
+
   const clientId = parts[1];
   const applicationId = parts[2] === 'applications' ? parts[3] : null;
   const [
@@ -2007,6 +8061,24 @@ export default function ApplicantPortal() {
     setAssignedClients,
   ] = useState([]);
   const [
+    applicantPerformance,
+    setApplicantPerformance,
+  ] = useState(
+    EMPTY_APPLICANT_PERFORMANCE
+  );
+  const [
+    applicantLeaderboard,
+    setApplicantLeaderboard,
+  ] = useState([]);
+  const [
+    clientFeedback,
+    setClientFeedback,
+  ] = useState([]);
+  const [
+    lineManager,
+    setLineManager,
+  ] = useState(null);
+  const [
     isLoadingAssignedClients,
     setIsLoadingAssignedClients,
   ] = useState(false);
@@ -2014,7 +8086,6 @@ export default function ApplicantPortal() {
     assignedClientsError,
     setAssignedClientsError,
   ] = useState('');
-  const [previewType, setPreviewType] = useState(null);
   const [toast, setToast] = useState('');
   const [
     isRecordingApplication,
@@ -2037,6 +8108,12 @@ export default function ApplicantPortal() {
       !isApplicantPreview
     ) {
       setAssignedClients([]);
+      setApplicantPerformance(
+        EMPTY_APPLICANT_PERFORMANCE
+      );
+      setApplicantLeaderboard([]);
+      setClientFeedback([]);
+      setLineManager(null);
       setAssignedClientsError('');
       return undefined;
     }
@@ -2094,7 +8171,63 @@ export default function ApplicantPortal() {
               : result.clients ||
                 [];
 
+          const feedbackRows =
+            isApplicantPreview
+              ? []
+              : result.feedback || [];
+
           if (!cancelled) {
+            setClientFeedback(
+              feedbackRows
+            );
+
+            setApplicantLeaderboard(
+              isApplicantPreview
+                ? []
+                : result.leaderboard ||
+                    []
+            );
+
+            setLineManager(
+              result.lineManager ||
+                null
+            );
+
+            setApplicantPerformance({
+              dailyTarget: Number(
+                result.performance
+                  ?.dailyTarget || 0
+              ),
+              completedTasks: Number(
+                result.performance
+                  ?.completedTasks || 0
+              ),
+              clientSatisfaction: Number(
+                result.performance
+                  ?.clientSatisfaction || 0
+              ),
+              ratingCount: Number(
+                result.performance
+                  ?.ratingCount || 0
+              ),
+              completionRate: Number(
+                result.performance
+                  ?.completionRate || 0
+              ),
+              monitoredWorkdays: Number(
+                result.performance
+                  ?.monitoredWorkdays || 0
+              ),
+              todayCompleted: Number(
+                result.performance
+                  ?.todayCompleted || 0
+              ),
+              todayCompletionRate: Number(
+                result.performance
+                  ?.todayCompletionRate || 0
+              ),
+            });
+
             setAssignedClients(
               clientRows.map(
                 normalizeAssignedClient
@@ -2104,6 +8237,11 @@ export default function ApplicantPortal() {
         } catch (error) {
           if (!cancelled) {
             setAssignedClients([]);
+            setApplicantPerformance(
+              EMPTY_APPLICANT_PERFORMANCE
+            );
+            setClientFeedback([]);
+            setLineManager(null);
             setAssignedClientsError(
               error?.message ||
                 'Assigned Clients could not be loaded.'
@@ -2457,21 +8595,154 @@ export default function ApplicantPortal() {
   const selectedClient = assignedClients.find((client) => client.id === clientId);
   const selectedApplication = visibleApplications.find((application) => application.id === applicationId);
 
+  const updateJobRequestStatus =
+    async (
+      requestId,
+      status
+    ) => {
+      const accessToken =
+        await getApplicantAccessToken();
+
+      const response =
+        await fetch(
+          `/api/applicant/job-requests/${encodeURIComponent(
+            requestId
+          )}`,
+          {
+            method: 'PATCH',
+            headers: {
+              Authorization:
+                `Bearer ${accessToken}`,
+              'Content-Type':
+                'application/json',
+            },
+            body: JSON.stringify({
+              status,
+            }),
+          }
+        );
+
+      const result =
+        await response
+          .json()
+          .catch(() => ({}));
+
+      if (!response.ok) {
+        let message =
+          result.error ||
+          'The Client job request could not be updated.';
+
+        if (response.status === 409) {
+          try {
+            const refreshResponse = await fetch('/api/applicant/clients', {
+              cache: 'no-store',
+              headers: {
+                Authorization: 'Bearer ' + accessToken,
+              },
+            });
+
+            const refreshed = await refreshResponse.json();
+
+            if (!refreshResponse.ok || !Array.isArray(refreshed.clients)) {
+              throw new Error('Refresh failed.');
+            }
+
+            setAssignedClients(
+              refreshed.clients.map(normalizeAssignedClient)
+            );
+          } catch {
+            message += ' Refresh the page to see the latest job-link status.';
+          }
+        }
+
+        throw new Error(message);
+      }
+
+      const updated =
+        result.request;
+
+      if (updated) {
+        setAssignedClients(
+          (current) =>
+            current.map(
+              (client) => ({
+                ...client,
+                jobRequests:
+                  Array.isArray(
+                    client.jobRequests
+                  )
+                    ? client.jobRequests.map(
+                        (request) =>
+                          request.id ===
+                          updated.id
+                            ? {
+                                ...request,
+                                ...updated,
+                              }
+                            : request
+                      )
+                    : [],
+              })
+            )
+        );
+      }
+
+      return updated;
+    };
+
   const recordApplication =
     async (
       client,
       companyName,
+      positionName,
+      jobLocation,
       jobUrl,
-      jobDescription
+      jobDescription,
+      jobRequestId = '',
+      tailoredResumeText = ''
     ) => {
       const company =
         String(
           companyName || ''
         ).trim();
 
+      const position =
+        String(
+          positionName || ''
+        ).trim();
+
+      const location =
+        String(
+          jobLocation || ''
+        ).trim();
+
+      const jobPostingUrl =
+        String(
+          jobUrl || ''
+        ).trim();
+
+      const description =
+        String(
+          jobDescription || ''
+        ).trim();
+
       if (!company) {
         setToast(
           'Enter the company name.'
+        );
+        return;
+      }
+
+      if (!position) {
+        setToast(
+          'Enter the position.'
+        );
+        return;
+      }
+
+      if (!location) {
+        setToast(
+          'Enter the job location.'
         );
         return;
       }
@@ -2506,23 +8777,40 @@ export default function ApplicantPortal() {
         return;
       }
 
+      const preferences = [
+        client.workType,
+        client.employmentType,
+        ...(
+          Array.isArray(
+            client.locations
+          )
+            ? client.locations
+            : []
+        ),
+      ]
+        .map(
+          (value) =>
+            String(
+              value || ''
+            ).trim()
+        )
+        .filter(
+          (value) =>
+            value &&
+            value.toLowerCase() !==
+              'not provided'
+        );
+
+      const uniquePreferences = [
+        ...new Set(preferences),
+      ];
+
       recordApplicationInFlight
         .current = true;
 
       setIsRecordingApplication(
         true
       );
-
-      const position =
-        jobDescription
-          .split('\n')[0]
-          .replace(
-            /^Job Title:\s*/i,
-            ''
-          )
-          .trim() ||
-        client.role ||
-        'Job Application';
 
       try {
         const accessToken =
@@ -2544,28 +8832,28 @@ export default function ApplicantPortal() {
                   client.id,
                 company,
                 position,
-                location:
-                  'Remote',
+                location,
                 status:
                   'Submitted',
-                linkSource:
-                  'Applicant',
+                jobRequestId:
+                  jobRequestId ||
+                  undefined,
                 role:
-                  client.role ||
                   position,
-                preferences: [
-                  'remote',
-                  'full-time',
-                ],
+                preferences:
+                  uniquePreferences,
                 jobUrl:
-                  jobUrl ||
-                  '',
+                  jobPostingUrl,
                 jobDetails:
-                  jobDescription.trim()
-                    ? [
-                        jobDescription.trim(),
-                      ]
+                  description
+                    ? [description]
                     : [],
+                tailoredResumeText:
+                  String(
+                    tailoredResumeText ||
+                      ''
+                  ).trim() ||
+                  undefined,
               }),
             }
           );
@@ -2653,6 +8941,30 @@ export default function ApplicantPortal() {
                     ...item,
                     applications,
                     progress,
+                    jobRequests:
+                      jobRequestId &&
+                      Array.isArray(
+                        item.jobRequests
+                      )
+                        ? item.jobRequests.map(
+                            (request) =>
+                              request.id ===
+                              jobRequestId
+                                ? {
+                                    ...request,
+                                    status:
+                                      'converted',
+                                    convertedApplicationId:
+                                      result
+                                        .application
+                                        .id,
+                                    reviewedAt:
+                                      new Date()
+                                        .toISOString(),
+                                  }
+                                : request
+                          )
+                        : item.jobRequests,
                   };
                 }
               )
@@ -2662,11 +8974,15 @@ export default function ApplicantPortal() {
         setToast(
           'Application recorded in the client database.'
         );
+
+        return true;
       } catch (error) {
         setToast(
           error?.message ||
             'The Application could not be recorded.'
         );
+
+        return false;
       } finally {
         recordApplicationInFlight
           .current = false;
@@ -2698,6 +9014,20 @@ export default function ApplicantPortal() {
     );
   } else if (section === 'clients') {
     page = <ClientsPage clients={assignedClients} onOpenClient={openClient} />;
+  } else if (section === 'job-links') {
+    page = (
+      <JobLinksPage
+        clients={assignedClients}
+        workshopHref={
+          getApplicantRoute(
+            '/applicant/workshop'
+          )
+        }
+        onOpenApplication={
+          openApplication
+        }
+      />
+    );
   } else if (section === 'workshop') {
     page = (
       <WorkshopPage
@@ -2705,7 +9035,9 @@ export default function ApplicantPortal() {
         onRecordApplication={
           recordApplication
         }
-        onPreview={setPreviewType}
+        onUpdateJobRequest={
+          updateJobRequestStatus
+        }
         isPreview={
           isApplicantPreview
         }
@@ -2717,6 +9049,9 @@ export default function ApplicantPortal() {
   } else if (section === 'feedback') {
     page = (
       <FeedbackPage
+        clientFeedback={
+          clientFeedback
+        }
         previewApplicantId={
           isApplicantPreview
             ? previewApplicantId
@@ -2728,13 +9063,40 @@ export default function ApplicantPortal() {
       />
     );
   } else if (section === 'performance') {
-    page = <PerformancePage />;
+    page = (
+      <PerformancePage
+        applications={applications}
+        clients={assignedClients}
+        applicationTotal={
+          Number(
+            applicationSummary
+              .totalApplications || 0
+          )
+        }
+        performance={
+          applicantPerformance
+        }
+        leaderboard={
+          applicantLeaderboard
+        }
+      />
+    );
   } else if (section === 'settings') {
-    page = <SettingsPage />;
+    page = (
+      <SettingsPage
+        lineManager={lineManager}
+        isPreview={
+          isApplicantPreview
+        }
+      />
+    );
   } else {
     page = <Dashboard
       clients={assignedClients}
       applications={visibleApplications}
+      performance={
+        applicantPerformance
+      }
       applicationTotal={
         Number(
           applicationSummary
@@ -2884,26 +9246,72 @@ export default function ApplicantPortal() {
 
   return (
     <>
-      <Head><title>Applicant Workspace | ApplyLoop</title><meta name="description" content="ApplyLoop applicant workspace" /></Head>
-      <ApplicantShell
-        section={section}
-        displayUser={
+      <Head>
+        <title>
+          {metadata[0]} | ApplyLoop
+        </title>
+
+        <meta
+          name="description"
+          content={metadata[1]}
+        />
+      </Head>
+
+      <WorkspaceShell
+        navigation={
+          applicantNavigation
+        }
+        activeSection={section}
+        homeHref={
+          isApplicantPreview
+            ? `/applicant?previewApplicantId=${encodeURIComponent(
+                previewApplicantId
+              )}`
+            : '/applicant'
+        }
+        title={metadata[0]}
+        subtitle={metadata[1]}
+        workspaceLabel="Applicant Workspace"
+        roleLabel={
+          isApplicantPreview
+            ? 'Applicant Preview'
+            : 'Applicant'
+        }
+        user={
           applicantDisplayUser
         }
-        isPreview={
+        onLogout={
           isApplicantPreview
+            ? undefined
+            : logout
         }
-        previewApplicantId={
-          previewApplicantId
-        }
-        onExitPreview={
-          exitApplicantPreview
+        headerActions={
+          isApplicantPreview ? (
+            <button
+              type="button"
+              onClick={
+                exitApplicantPreview
+              }
+              className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
+            >
+              <FiArrowLeft className="h-4 w-4" />
+              Back to Applicants Management
+            </button>
+          ) : null
         }
       >
         {page}
-      </ApplicantShell>
-      <PreviewModal type={previewType} onClose={() => setPreviewType(null)} />
-      {toast && <div className={styles.toast}>{toast}</div>}
+      </WorkspaceShell>
+
+      {toast && (
+        <div
+          className={
+            styles.toast
+          }
+        >
+          {toast}
+        </div>
+      )}
     </>
   );
 }

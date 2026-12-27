@@ -1,6 +1,10 @@
 import {
   createAdminClient,
 } from '../../../lib/supabase/server';
+import {
+  getApplicantLineManager,
+} from '../../../lib/applicants/getLineManager';
+import { buildApplicantLeaderboard } from '../../../lib/applicants/buildApplicantLeaderboard';
 
 class ApiError extends Error {
   constructor(statusCode, message) {
@@ -28,6 +32,40 @@ function getAccessToken(req) {
   }
 
   return token;
+}
+
+function parseList(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => String(item || '').trim())
+      .filter(Boolean);
+  }
+
+  if (!value) {
+    return [];
+  }
+
+  return String(value)
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function getTargetRoles(answers = {}) {
+  if (
+    Array.isArray(answers.settingsJobs) &&
+    answers.settingsJobs.length > 0
+  ) {
+    return answers.settingsJobs
+      .map((job) =>
+        typeof job === 'string'
+          ? job
+          : job?.title
+      )
+      .filter(Boolean);
+  }
+
+  return parseList(answers.targetRoles);
 }
 
 async function requireApplicant(req) {
@@ -91,7 +129,7 @@ async function requireApplicant(req) {
     error: applicantError,
   } = await supabase
     .from('applicants')
-    .select('id, user_id')
+    .select('id, user_id, active_tasks')
     .eq('user_id', user.id)
     .single();
 
@@ -112,29 +150,119 @@ async function requireApplicant(req) {
 }
 
 async function getClients(req, res) {
+  let previousCheckpoint = globalThis.performance.now();
+  const timings = {};
+
+  function checkpoint(name) {
+    const now = globalThis.performance.now();
+    timings[name] = Math.round(now - previousCheckpoint);
+    previousCheckpoint = now;
+  }
   const {
     applicant,
     supabase,
   } = await requireApplicant(req);
 
-  const {
-    data: assignmentRows,
-    error: assignmentsError,
-  } = await supabase
-    .from(
-      'client_applicant_assignments'
-    )
-    .select(`
-      client_id,
-      created_at
-    `)
-    .eq(
-      'applicant_id',
+  checkpoint('authentication');
+
+  const [
+    {
+      data: performanceRows,
+      error: performanceError,
+    },
+    {
+      data: assignmentRows,
+      error: assignmentsError,
+    },
+    lineManagerResult,
+  ] = await Promise.all([
+    supabase.rpc(
+      'get_applicant_performance'
+    ),
+    supabase
+      .from('client_applicant_assignments')
+      .select('client_id, created_at')
+      .eq('applicant_id', applicant.id)
+      .order('created_at', {
+        ascending: false,
+      }),
+    getApplicantLineManager(
+      supabase,
       applicant.id
-    )
-    .order('created_at', {
-      ascending: false,
-    });
+    ).then(
+      (value) => ({ value }),
+      (error) => ({ error })
+    ),
+  ]);
+
+  checkpoint('coreQueries');
+
+  if (performanceError) {
+    console.warn(
+      'Applicant performance is temporarily unavailable:',
+      performanceError
+    );
+  }
+
+  const performanceRow =
+    performanceError
+      ? {}
+      : (
+          performanceRows || []
+        ).find(
+          (row) =>
+            row.applicant_id ===
+            applicant.id
+        ) || {};
+
+  const performance = {
+    dailyTarget: Number(
+      applicant.active_tasks || 0
+    ),
+    completedTasks: Number(
+      performanceRow.completed_tasks ||
+        0
+    ),
+    clientSatisfaction: Number(
+      performanceRow.quality_rating ||
+        0
+    ),
+    ratingCount: Number(
+      performanceRow.rating_count ||
+        0
+    ),
+    completionRate: Number(
+      performanceRow.completion_rate ||
+        0
+    ),
+    monitoredWorkdays: Number(
+      performanceRow.monitored_workdays ||
+        0
+    ),
+    todayCompleted: Number(
+      performanceRow.today_completed ||
+        0
+    ),
+    todayCompletionRate: Number(
+      performanceRow.today_completion_rate ||
+        0
+    ),
+  };
+
+  if (lineManagerResult.error) {
+    console.error(
+      'Unable to load Applicant Line Manager:',
+      lineManagerResult.error
+    );
+
+    throw new ApiError(
+      500,
+      'Your Line Manager information could not be loaded.'
+    );
+  }
+
+  const lineManager =
+    lineManagerResult.value;
 
   if (assignmentsError) {
     console.error(
@@ -154,28 +282,188 @@ async function getClients(req, res) {
         assignment.client_id
     );
 
-  if (clientIds.length === 0) {
-    return res.status(200).json({
-      clients: [],
-    });
-  }
-
   const {
-    data: clientRows,
-    error: clientsError,
+    data: leaderboardApplicantRows,
+    error: leaderboardApplicantsError,
   } = await supabase
-    .from('clients')
+    .from('applicants')
     .select(`
       id,
       user_id,
-      plan,
-      application_limit,
-      applications_completed,
-      interviews,
-      gender,
-      status
+      availability
     `)
-    .in('id', clientIds);
+    .eq('availability', 'available');
+
+  if (leaderboardApplicantsError) {
+    console.error(
+      'Unable to load active Applicants for leaderboard:',
+      leaderboardApplicantsError
+    );
+
+    throw new ApiError(
+      500,
+      'The Applicant leaderboard could not be loaded.'
+    );
+  }
+
+  const leaderboardUserIds =
+    (leaderboardApplicantRows || [])
+      .map(
+        (leaderboardApplicant) =>
+          leaderboardApplicant.user_id
+      )
+      .filter(Boolean);
+
+  let leaderboardProfiles = [];
+  let leaderboardInterviewRows = [];
+
+  if (leaderboardUserIds.length > 0) {
+    const {
+      data: leaderboardProfileRows,
+      error: leaderboardProfilesError,
+    } = await supabase
+      .from('profiles')
+      .select(`
+        id,
+        full_name,
+        account_status
+      `)
+      .in('id', leaderboardUserIds);
+
+    if (leaderboardProfilesError) {
+      console.error(
+        'Unable to load Applicant leaderboard profiles:',
+        leaderboardProfilesError
+      );
+
+      throw new ApiError(
+        500,
+        'The Applicant leaderboard could not be loaded.'
+      );
+    }
+
+    leaderboardProfiles =
+      leaderboardProfileRows || [];
+
+    const {
+      data: leaderboardInterviews,
+      error: leaderboardInterviewsError,
+    } = await supabase.rpc(
+      'get_applicant_interview_counts'
+    );
+
+    if (leaderboardInterviewsError) {
+      console.error(
+        'Unable to load Applicant leaderboard interviews:',
+        leaderboardInterviewsError
+      );
+
+      throw new ApiError(
+        500,
+        'The Applicant leaderboard could not be loaded.'
+      );
+    }
+
+    leaderboardInterviewRows =
+      leaderboardInterviews || [];
+
+  }
+
+  const leaderboard = buildApplicantLeaderboard({
+    applicants: leaderboardApplicantRows || [],
+    profiles: leaderboardProfiles,
+    performanceRows: performanceRows || [],
+    interviewRows: leaderboardInterviewRows,
+  });
+
+  checkpoint('leaderboard');
+
+  if (clientIds.length === 0) {
+    console.info('[Applicant clients timing]', timings);
+    return res.status(200).json({
+      clients: [],
+      feedback: [],
+      performance,
+      leaderboard,
+      lineManager,
+    });
+  }
+
+  const [
+    { data: clientRows, error: clientsError },
+    { data: subscriptionRows, error: subscriptionsError },
+    { data: assignedApplicationRows, error: applicationsError },
+    { data: jobRequestRows, error: jobRequestsError },
+  ] = await Promise.all([
+    supabase
+        .from('clients')
+        .select(`
+          id,
+          user_id,
+          plan,
+          application_limit,
+          applications_completed,
+          interviews,
+          gender,
+          portfolio_url,
+          linkedin_url,
+          resume_path,
+          address,
+          state_province,
+          disability,
+          veteran,
+          status
+        `)
+        .in('id', clientIds),
+    supabase
+        .from('client_subscriptions')
+        .select(`
+          id,
+          client_id,
+          status,
+          current_period_start,
+          current_period_end,
+          grace_period_ends_at
+        `)
+        .in('client_id', clientIds),
+    supabase
+        .from('applications')
+        .select(`
+          id,
+          client_id,
+          company,
+          position,
+          created_by,
+          applied_at
+        `)
+        .in('client_id', clientIds),
+    supabase
+        .from('client_job_requests')
+        .select(`
+          id,
+          client_id,
+          job_url,
+          comment,
+          status,
+          request_source,
+          target_applicant_id,
+          converted_application_id,
+          reviewed_at,
+          withdrawn_at,
+          job_company,
+          job_position,
+          job_location,
+          job_type,
+          salary_range,
+          link_provider,
+          created_at,
+          updated_at
+        `)
+        .in('client_id', clientIds)
+        .order('created_at', {
+          ascending: false,
+        }),
+  ]);
 
   if (clientsError) {
     console.error(
@@ -189,48 +477,306 @@ async function getClients(req, res) {
     );
   }
 
+
+  if (subscriptionsError) {
+    console.error(
+      'Unable to load Client subscriptions:',
+      subscriptionsError
+    );
+
+    throw new ApiError(
+      500,
+      'Client subscription information could not be loaded.'
+    );
+  }
+
+  const subscriptionIds =
+    (subscriptionRows || []).map(
+      (subscription) =>
+        subscription.id
+    );
+
   const userIds =
     (clientRows || []).map(
       (client) => client.user_id
     );
 
-  let profiles = [];
+  let applicationRows = [];
 
-  if (userIds.length > 0) {
-    const {
-      data: profileRows,
-      error: profilesError,
-    } = await supabase
-      .from('profiles')
-      .select(`
-        id,
-        email,
-        full_name,
-        phone,
-        country
-      `)
-      .in('id', userIds);
 
-    if (profilesError) {
-      console.error(
-        'Unable to load assigned Client profiles:',
-        profilesError
-      );
+  if (applicationsError) {
+    console.error(
+      'Unable to load assigned Client Applications:',
+      applicationsError
+    );
 
-      throw new ApiError(
-        500,
-        'Your assigned client profiles could not be loaded.'
+    throw new ApiError(
+      500,
+      'Your assigned client Applications could not be loaded.'
+    );
+  }
+
+  applicationRows =
+    assignedApplicationRows || [];
+
+  const applicationIds =
+    applicationRows.map(
+      (application) =>
+        application.id
+    );
+
+  const [
+    targetRows,
+    profiles,
+    onboardingForms,
+    feedbackRows,
+  ] = await Promise.all([
+    (async () => {
+    let targetRows = [];
+
+    if (subscriptionIds.length > 0) {
+      const {
+        data: targets,
+        error: targetsError,
+      } = await supabase
+        .from(
+          'client_applicant_targets'
+        )
+        .select(`
+          subscription_id,
+          applicant_id,
+          period_start,
+          period_end,
+          application_target
+        `)
+        .in(
+          'subscription_id',
+          subscriptionIds
+        )
+        .eq(
+          'applicant_id',
+          applicant.id
+        );
+
+      if (targetsError) {
+        console.error(
+          'Unable to load Applicant targets:',
+          targetsError
+        );
+
+        throw new ApiError(
+          500,
+          'Your Client targets could not be loaded.'
+        );
+      }
+
+      targetRows = targets || [];
+    }
+      return targetRows;
+    })(),
+    (async () => {
+    let profiles = [];
+
+    if (userIds.length > 0) {
+      const {
+        data: profileRows,
+        error: profilesError,
+      } = await supabase
+        .from('profiles')
+        .select(`
+          id,
+          email,
+          full_name,
+          phone,
+          country
+        `)
+        .in('id', userIds);
+
+      if (profilesError) {
+        console.error(
+          'Unable to load assigned Client profiles:',
+          profilesError
+        );
+
+        throw new ApiError(
+          500,
+          'Your assigned client profiles could not be loaded.'
+        );
+      }
+
+      profiles =
+        profileRows || [];
+    }
+      return profiles;
+    })(),
+    (async () => {
+    let onboardingForms = [];
+
+    if (userIds.length > 0) {
+      const {
+        data: onboardingRows,
+        error: onboardingError,
+      } = await supabase
+        .from('client_onboarding_forms')
+        .select(`
+          user_id,
+          answers,
+          status,
+          submitted_at
+        `)
+        .in('user_id', userIds);
+
+      if (onboardingError) {
+        console.error(
+          'Unable to load assigned Client onboarding preferences:',
+          onboardingError
+        );
+
+        throw new ApiError(
+          500,
+          'Your assigned client preferences could not be loaded.'
+        );
+      }
+
+      onboardingForms =
+        onboardingRows || [];
+    }
+      return onboardingForms;
+    })(),
+    (async () => {
+    let feedbackRows = [];
+
+    if (applicationIds.length > 0) {
+      const {
+        data: applicationMessageRows,
+        error: feedbackError,
+      } = await supabase
+        .from('application_messages')
+        .select(`
+          id,
+          application_id,
+          sender_user_id,
+          message,
+          created_at
+        `)
+        .in(
+          'application_id',
+          applicationIds
+        )
+        .eq(
+          'visibility',
+          'client'
+        )
+        .order('created_at', {
+          ascending: false,
+        });
+
+      if (feedbackError) {
+        console.error(
+          'Unable to load Client feedback:',
+          feedbackError
+        );
+
+        throw new ApiError(
+          500,
+          'Client feedback could not be loaded.'
+        );
+      }
+
+      feedbackRows =
+        applicationMessageRows || [];
+    }
+      return feedbackRows;
+    })()
+  ]);
+
+  if (jobRequestsError) {
+    console.error(
+      'Unable to load Client job requests:',
+      jobRequestsError
+    );
+
+    throw new ApiError(
+      500,
+      'Client job requests could not be loaded.'
+    );
+  }
+
+  checkpoint('clientDataQueries');
+
+  const jobRequestsByClientId =
+    new Map();
+
+  (jobRequestRows || [])
+    .filter(
+      (request) =>
+        request.request_source ===
+          'client' ||
+        request.target_applicant_id ===
+          applicant.id
+    )
+    .forEach(
+      (request) => {
+      const requests =
+        jobRequestsByClientId.get(
+          request.client_id
+        ) || [];
+
+      requests.push({
+        id: request.id,
+        jobLink: request.job_url,
+        comment: request.comment,
+        status: request.status,
+        source:
+          request.request_source ===
+          'linker'
+            ? 'Linker'
+            : 'Client',
+        targetApplicantId:
+          request.target_applicant_id ||
+          null,
+        convertedApplicationId:
+          request.converted_application_id,
+        reviewedAt:
+          request.reviewed_at,
+        withdrawnAt:
+          request.withdrawn_at,
+        jobCompany:
+          request.job_company || null,
+        jobPosition:
+          request.job_position || null,
+        jobLocation:
+          request.job_location || null,
+        jobType:
+          request.job_type || null,
+        salaryRange:
+          request.salary_range || null,
+        linkProvider:
+          request.link_provider || null,
+        createdAt:
+          request.created_at,
+        updatedAt:
+          request.updated_at,
+      });
+
+      jobRequestsByClientId.set(
+        request.client_id,
+        requests
       );
     }
-
-    profiles =
-      profileRows || [];
-  }
+  );
 
   const profilesById = new Map(
     profiles.map((profile) => [
       profile.id,
       profile,
+    ])
+  );
+
+  const onboardingByUserId = new Map(
+    onboardingForms.map((form) => [
+      form.user_id,
+      form,
     ])
   );
 
@@ -242,6 +788,100 @@ async function getClients(req, res) {
       ]
     )
   );
+
+  const applicationsById =
+    new Map(
+      applicationRows.map(
+        (application) => [
+          application.id,
+          application,
+        ]
+      )
+    );
+
+  const feedbackCountByClientId =
+    new Map();
+
+  const feedback =
+    feedbackRows
+      .map((feedbackItem) => {
+        const application =
+          applicationsById.get(
+            feedbackItem.application_id
+          );
+
+        if (!application) {
+          return null;
+        }
+
+        const client =
+          clientsById.get(
+            application.client_id
+          );
+
+        if (
+          !client ||
+          feedbackItem.sender_user_id !==
+            client.user_id
+        ) {
+          return null;
+        }
+
+        feedbackCountByClientId.set(
+          client.id,
+          (
+            feedbackCountByClientId.get(
+              client.id
+            ) || 0
+          ) + 1
+        );
+
+        const profile =
+          profilesById.get(
+            client.user_id
+          );
+
+        return {
+          id: feedbackItem.id,
+          applicationId:
+            application.id,
+          client:
+            profile?.full_name ||
+            'Client',
+          role:
+            application.position ||
+            'Application',
+          company:
+            application.company ||
+            '',
+          status: 'Received',
+          message:
+            feedbackItem.message,
+          createdAt:
+            feedbackItem.created_at,
+        };
+      })
+      .filter(Boolean);
+
+  const subscriptionByClientId =
+    new Map(
+      (subscriptionRows || []).map(
+        (subscription) => [
+          subscription.client_id,
+          subscription,
+        ]
+      )
+    );
+
+  const targetByPeriod =
+    new Map(
+      targetRows.map(
+        (target) => [
+          `${target.subscription_id}:${target.period_start}`,
+          target,
+        ]
+      )
+    );
 
   const clients =
     clientIds
@@ -259,6 +899,34 @@ async function getClients(req, res) {
           profilesById.get(
             client.user_id
           );
+
+        const onboarding =
+          onboardingByUserId.get(
+            client.user_id
+          );
+
+        const answers =
+          onboarding?.answers || {};
+
+        const targetRoles =
+          getTargetRoles(answers);
+
+        const preferredLocations =
+          parseList(
+            answers.settingsLocations ??
+              answers.preferredLocations
+          );
+
+        const targetMarkets =
+          Array.isArray(
+            answers.targetMarkets
+          )
+            ? answers.targetMarkets
+                .map((market) =>
+                  String(market || '').trim()
+                )
+                .filter(Boolean)
+            : [];
 
         const applicationLimit =
           Number(
@@ -285,51 +953,227 @@ async function getClients(req, res) {
               )
             : 0;
 
+        const currentSubscription =
+          subscriptionByClientId.get(
+            client.id
+          ) || null;
+
+        const currentTarget =
+          currentSubscription
+            ? targetByPeriod.get(
+                `${currentSubscription.id}:${currentSubscription.current_period_start}`
+              )
+            : null;
+
+        const periodStartMs =
+          currentSubscription
+            ? Date.parse(
+                `${currentSubscription.current_period_start}T00:00:00+01:00`
+              )
+            : null;
+
+        const periodEndMs =
+          currentSubscription
+            ? Date.parse(
+                `${currentSubscription.current_period_end}T00:00:00+01:00`
+              )
+            : null;
+
+        const periodApplications =
+          currentSubscription
+            ? applicationRows.filter(
+                (application) => {
+                  if (
+                    application.client_id !==
+                      client.id ||
+                    !application.applied_at
+                  ) {
+                    return false;
+                  }
+
+                  const appliedAt =
+                    Date.parse(
+                      application.applied_at
+                    );
+
+                  return (
+                    appliedAt >=
+                      periodStartMs &&
+                    appliedAt <
+                      periodEndMs
+                  );
+                }
+              )
+            : [];
+
+        const applicantPeriodCompleted =
+          periodApplications.filter(
+            (application) =>
+              application.created_by ===
+              applicant.user_id
+          ).length;
+
+        const clientPeriodCompleted =
+          periodApplications.length;
+
+        const applicantTarget =
+          Number(
+            currentTarget
+              ?.application_target || 0
+          );
+
+        const applicantTargetRemaining =
+          Math.max(
+            0,
+            applicantTarget -
+              applicantPeriodCompleted
+          );
+
+        const applicantTargetProgress =
+          applicantTarget > 0
+            ? Math.min(
+                100,
+                Math.round(
+                  (
+                    applicantPeriodCompleted /
+                    applicantTarget
+                  ) * 100
+                )
+              )
+            : 0;
+
         return {
           id: client.id,
           name:
+            answers.fullName ||
             profile?.full_name ||
             'Unnamed Client',
           role: 'Client',
           email:
             profile?.email || '',
           phone:
-            profile?.phone || '',
+            answers.phone ||
+            profile?.phone ||
+            '',
           nationality:
             profile?.country ||
             'Not provided',
-          state: '',
+          state:
+            client.state_province ||
+            '',
           gender:
             client.gender ||
             'Not provided',
           disability:
+            client.disability ||
             'Not provided',
           veteran:
+            client.veteran ||
+            'Not provided',
+          currentLocation:
+            answers.currentLocation ||
+            client.address ||
+            'Not provided',
+          targetMarkets,
+          targetRoles,
+          targetIndustries:
+            answers.settingsIndustry ??
+            answers.targetIndustries ??
+            'Not provided',
+          specialization:
+            answers.settingsSpecialization ??
+            answers.specialization ??
             'Not provided',
           workType:
+            answers.settingsWorkType ??
+            answers.workArrangement ??
             'Not provided',
           schedule:
+            answers.settingsSchedule ??
             'Not provided',
-          contract:
-            client.plan ||
+          employmentType:
+            answers.employmentType ||
             'Not provided',
-          locations: [],
+          duration:
+            answers.settingsDuration ??
+            'Not provided',
+          locations:
+            preferredLocations,
           targetCountries:
-            profile?.country ||
+            targetMarkets.length > 0
+              ? targetMarkets.join(', ')
+              : preferredLocations.length > 0
+                ? preferredLocations.join(', ')
+                : 'Not provided',
+          salaryExpectation:
+            answers.salaryExpectation ||
             'Not provided',
+          workAuthorization:
+            answers.settingsAuthorizedToWork ??
+            answers.workAuthorization ??
+            'Not provided',
+          sponsorship:
+            answers.settingsRequireSponsorship ??
+            answers.sponsorship ??
+            'Not provided',
+          yearsExperience:
+            answers.yearsExperience ||
+            'Not provided',
+          linkedinUrl:
+            client.linkedin_url ||
+            answers.linkedinUrl ||
+            '',
+          portfolioUrl:
+            client.portfolio_url ||
+            answers.portfolioUrl ||
+            '',
+          additionalPreferences:
+            answers.additionalPreferences ||
+            'Not provided',
+          jobRequests:
+            jobRequestsByClientId.get(
+              client.id
+            ) || [],
+          hasResume:
+            Boolean(client.resume_path),
+          onboardingStatus:
+            onboarding?.status ||
+            'not_started',
           progress,
           rejectedRoles: 0,
           selectedRoles: 0,
           interviews:
             Number(
-              client.interviews ||
-                0
+              client.interviews || 0
             ),
-          feedbacks: 0,
+          feedbacks:
+            feedbackCountByClientId.get(
+              client.id
+            ) || 0,
           offers: 0,
           applications:
             applicationsCompleted,
           applicationLimit,
+          applicantTarget,
+          applicantPeriodCompleted,
+          applicantTargetRemaining,
+          applicantTargetProgress,
+          clientPeriodCompleted,
+          subscriptionStatus:
+            currentSubscription
+              ?.status || null,
+          subscriptionPeriodStart:
+            currentSubscription
+              ?.current_period_start ||
+            null,
+          subscriptionPeriodEnd:
+            currentSubscription
+              ?.current_period_end ||
+            null,
+          gracePeriodEndsAt:
+            currentSubscription
+              ?.grace_period_ends_at ||
+            null,
           status:
             client.status ||
             'active',
@@ -337,8 +1181,15 @@ async function getClients(req, res) {
       })
       .filter(Boolean);
 
+  checkpoint('responseMapping');
+  console.info('[Applicant clients timing]', timings);
+
   return res.status(200).json({
     clients,
+    feedback,
+    performance,
+    leaderboard,
+    lineManager,
   });
 }
 

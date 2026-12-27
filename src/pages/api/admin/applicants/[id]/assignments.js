@@ -2,6 +2,9 @@ import {
   ApiError,
   requireAdmin,
 } from '../../../../../lib/auth/requireAdmin';
+import {
+  getApplicantLineManager,
+} from '../../../../../lib/applicants/getLineManager';
 
 function getApplicantId(req) {
   const applicantId = Array.isArray(req.query.id)
@@ -79,6 +82,26 @@ async function listAssignments(req, res) {
       supabase,
       applicantId
     );
+
+  let lineManager = null;
+
+  try {
+    lineManager =
+      await getApplicantLineManager(
+        supabase,
+        applicantId
+      );
+  } catch (lineManagerError) {
+    console.error(
+      'Unable to load Applicant Line Manager for preview:',
+      lineManagerError
+    );
+
+    throw new ApiError(
+      500,
+      'The Applicant Line Manager could not be loaded.'
+    );
+  }
 
   const applicantCanReceiveAssignments =
     applicant.accountStatus === 'active' &&
@@ -309,17 +332,13 @@ async function listAssignments(req, res) {
           client.assigned_team || '',
         status: client.status,
         assignmentCount,
-        assignmentLimit: 2,
-        remainingSlots: Math.max(
-          0,
-          2 - assignmentCount
-        ),
+        assignmentLimit: null,
+        remainingSlots: null,
         isAssigned,
         canAssign:
           applicantCanReceiveAssignments &&
           client.status === 'active' &&
-          !isAssigned &&
-          assignmentCount < 2,
+          !isAssigned,
       };
     }
   );
@@ -327,6 +346,7 @@ async function listAssignments(req, res) {
   return res.status(200).json({
     applicantId,
     clients,
+    lineManager,
   });
 }
 
@@ -452,17 +472,6 @@ async function createAssignment(req, res) {
       throw new ApiError(
         409,
         'This client is already assigned to this applicant.'
-      );
-    }
-
-    if (
-      normalizedMessage.includes(
-        'maximum of 2 applicants'
-      )
-    ) {
-      throw new ApiError(
-        409,
-        'This client already has the maximum of 2 applicants assigned.'
       );
     }
 

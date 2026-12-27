@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
   FiAlertTriangle,
+  FiArrowDown,
   FiArrowLeft,
   FiBarChart2,
-  FiBell,
   FiBriefcase,
   FiCheckCircle,
   FiChevronDown,
@@ -16,17 +16,13 @@ import {
   FiEye,
   FiFileText,
   FiFilter,
-  FiHome,
   FiLayers,
-  FiMenu,
   FiPaperclip,
   FiPlay,
   FiPlus,
   FiRefreshCw,
   FiSave,
   FiSearch,
-  FiSettings,
-  FiSliders,
   FiTarget,
   FiTrash2,
   FiTrendingUp,
@@ -38,19 +34,81 @@ import {
 } from 'react-icons/fi';
 import { FaRegStar, FaStar } from 'react-icons/fa';
 import { useAuth } from '../../shared/context/AuthContext';
-import { getRoleHome, USER_ROLES } from '../../shared/config/roles';
+import {
+  getRoleHome,
+  ROLE_NAVIGATION,
+  ROLE_PAGE_META,
+  USER_ROLES,
+} from '../../shared/config/roles';
+import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import { createClient } from '../../lib/supabase/client';
 import styles from './PromptEngineerPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
 
-const NAV_ITEMS = [
-  { key: 'dashboard', href: '/prompt-engineer', label: 'Dashboard', icon: FiHome },
-  { key: 'library', href: '/prompt-engineer/prompt-library', label: 'Prompt Library', icon: FiFileText },
-  { key: 'testing', href: '/prompt-engineer/testing', label: 'Testing', icon: FiEdit3 },
-  { key: 'clients', href: '/prompt-engineer/clients', label: 'Clients', icon: FiUser },
-  { key: 'performance', href: '/prompt-engineer/performance', label: 'Performance Analytics', icon: FiBarChart2 },
-  { key: 'settings', href: '/prompt-engineer/settings', label: 'Profile and Settings', icon: FiSliders },
-];
+
+async function getPromptEngineerAccessToken() {
+  const supabase =
+    createClient();
+
+  const {
+    data: {
+      session,
+    },
+    error,
+  } =
+    await supabase.auth
+      .getSession();
+
+  if (
+    error ||
+    !session?.access_token
+  ) {
+    throw new Error(
+      'Your session has expired. Please sign in again.'
+    );
+  }
+
+  return session.access_token;
+}
+
+
+async function promptEngineerRequest(
+  path,
+  options = {}
+) {
+  const token =
+    await getPromptEngineerAccessToken();
+
+  const response =
+    await fetch(
+      path,
+      {
+        ...options,
+
+        headers: {
+          Authorization:
+            `Bearer ${token}`,
+
+          ...(options.headers || {}),
+        },
+      }
+    );
+
+  const result =
+    await response
+      .json()
+      .catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      result.error ||
+        'The Prompt Engineer request could not be completed.'
+    );
+  }
+
+  return result;
+}
 
 const dashboardStats = [
   { value: '48', label: 'Total Prompts', change: '+12%', tone: 'green', icon: FiFileText },
@@ -66,31 +124,6 @@ const activities = [
   { text: 'Approved · ATS Optimization Pro', time: '3 hours ago', tone: 'green' },
   { text: 'Updated · Resume Tech Stack', time: '5 hours ago', tone: 'blue' },
 ];
-
-const promptCardsByTab = {
-  public: [
-    { title: 'Resume Generator Pro', version: 'v3.2', type: 'Resume', status: 'Active', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,240', success: '98%', updated: 'May 26, 2024' },
-    { title: 'Cover Letter Builder', version: 'v1.8', type: 'Cover Letter', status: 'Active', description: 'Creates formal cover letters tailored to job descriptions.', usage: '980', success: '96%', updated: 'April 15, 2024' },
-    { title: 'ATS Optimization Standard', version: 'v2.5', type: 'ATS', status: 'Testing', description: 'Optimizes resume content for ATS keyword matching.', usage: '430', success: '94%', updated: 'March 10, 2024' },
-    { title: 'Resume Enhancer', version: 'v2.3', type: 'Resume', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,250', success: '92%', updated: 'March 30, 2024' },
-    { title: 'ATS Optimization Standard', version: 'v1.5', type: 'Portfolio', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '430', success: '89%', updated: 'January 10, 2024' },
-    { title: 'Cover Letter Builder', version: 'v2.7', type: 'Skills', status: 'Testing', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,600', success: '95%', updated: 'April 12, 2024' },
-  ],
-  client: [
-    { title: 'Olabanji David T.', version: 'v3.2', type: 'Resume', status: 'Active', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,240', success: '98%', updated: 'May 26, 2024' },
-    { title: 'Olatunji Micheal', version: 'v1.8', type: 'Cover Letter', status: 'Active', description: 'Creates formal cover letters tailored to job descriptions.', usage: '980', success: '96%', updated: 'April 15, 2024' },
-    { title: 'Israel Adekunle', version: 'v2.5', type: 'ATS', status: 'Testing', description: 'Optimizes resume content for ATS keyword matching.', usage: '430', success: '94%', updated: 'March 10, 2024' },
-    { title: 'Bosun Atanda', version: 'v2.3', type: 'Resume', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,250', success: '92%', updated: 'March 30, 2024' },
-    { title: 'Ola Olatunde', version: 'v1.5', type: 'Portfolio', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '430', success: '89%', updated: 'January 10, 2024' },
-  ],
-  role: [
-    { title: 'Software Engineer Resume', version: 'v3.2', type: 'Resume', status: 'Active', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,240', success: '98%', updated: 'May 26, 2024' },
-    { title: 'Product Manager Cover Letter', version: 'v1.8', type: 'Cover Letter', status: 'Active', description: 'Creates formal cover letters tailored to job descriptions.', usage: '980', success: '96%', updated: 'April 15, 2024' },
-    { title: 'Data Scientist ATS', version: 'v2.5', type: 'ATS', status: 'Testing', description: 'Optimizes resume content for ATS keyword matching.', usage: '430', success: '94%', updated: 'March 10, 2024' },
-    { title: 'Healthcare Resume Builder', version: 'v2.3', type: 'Resume', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '1,250', success: '92%', updated: 'March 30, 2024' },
-    { title: 'Finance Analyst Resume', version: 'v1.5', type: 'Portfolio', status: 'Inactive', description: 'Generates professional ATS-optimized resumes from candidate data.', usage: '430', success: '89%', updated: 'January 10, 2024' },
-  ],
-};
 
 const clients = [
   ['Maya Patel', 'Olabanji David', 'Raya Dava', '250 uses', '2026-05-23'],
@@ -145,99 +178,66 @@ function getSegments(router) {
   return Array.isArray(raw) ? raw : raw ? [raw] : [];
 }
 
-function currentNavKey(segments) {
-  if (!segments.length) return 'dashboard';
-  if (segments[0] === 'prompt-library') return 'library';
-  if (segments[0] === 'testing') return 'testing';
-  if (segments[0] === 'clients') return 'clients';
-  if (segments[0] === 'performance') return 'performance';
-  if (segments[0] === 'settings') return 'settings';
-  return 'dashboard';
-}
+function PageHeading({
+  title,
+  subtitle,
+  actions,
+  backHref,
+  showCopy = true,
+}) {
+  const hasCopy =
+    showCopy ||
+    Boolean(backHref);
 
-function titleForSegments(segments) {
-  if (!segments.length) return 'Dashboard';
-  if (segments[0] === 'prompt-library') return 'Prompt Library';
-  if (segments[0] === 'testing') return 'Testing Ground';
-  if (segments[0] === 'clients') return 'Clients';
-  if (segments[0] === 'performance') return 'Performance Analysis';
-  if (segments[0] === 'settings') return 'Profile & Settings';
-  return 'Prompt Engineer';
-}
-
-function Brand() {
-  return (
-    <span className={styles.brand}>
-      <img src="/logo.svg" alt="ApplyLoop" />
-      <span>ApplyLoop</span>
-    </span>
-  );
-}
-
-function PromptEngineerShell({ segments, children }) {
-  const router = useRouter();
-  const { user, logout } = useAuth();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const activeKey = currentNavKey(segments);
-
-  useEffect(() => {
-    if (user?.role && user.role !== USER_ROLES.PROMPT_ENGINEER) {
-      router.replace(getRoleHome(user.role));
-    }
-  }, [router, user?.role]);
+  if (
+    !hasCopy &&
+    !actions
+  ) {
+    return null;
+  }
 
   return (
-    <div className={styles.app}>
-      {menuOpen && <button className={styles.backdrop} onClick={() => setMenuOpen(false)} aria-label="Close navigation" />}
-      <aside className={cx(styles.sidebar, menuOpen && styles.sidebarOpen)}>
-        <div className={styles.logoWrap}><Brand /></div>
-        <nav className={styles.nav}>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link key={item.key} href={item.href} className={cx(styles.navItem, activeKey === item.key && styles.navActive)} onClick={() => setMenuOpen(false)}>
-                <Icon />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-        <button className={styles.profileFooter} onClick={logout}>
-          <img src="/images/profile.jpg" alt="Team Lead" />
-          <span><strong>Team Lead</strong><small>Administrator</small></span>
-        </button>
-      </aside>
-      <div className={styles.mainRail}>
-        <div className={styles.mobileHeader}>
-          <button onClick={() => setMenuOpen(true)} aria-label="Open navigation"><FiMenu /></button>
-          <Brand />
-          <button className={styles.mobileBell} aria-label="Notifications"><FiBell /></button>
+    <div
+      className={cx(
+        styles.pageHeading,
+        !hasCopy &&
+          styles.pageHeadingActionsOnly
+      )}
+    >
+      {hasCopy && (
+        <div className={styles.headingCopy}>
+          {backHref && (
+            <Link
+              href={backHref}
+              className={styles.backLink}
+            >
+              <FiArrowLeft />
+            </Link>
+          )}
+
+          <div>
+            <h1>{title}</h1>
+
+            {subtitle && (
+              <p>{subtitle}</p>
+            )}
+          </div>
         </div>
-        <main className={styles.content}>{children}</main>
-      </div>
+      )}
+
+      {actions && (
+        <div className={styles.headingActions}>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
 
-function PageHeading({ title, subtitle, actions, backHref }) {
-  return (
-    <div className={styles.pageHeading}>
-      <div className={styles.headingCopy}>
-        {backHref && <Link href={backHref} className={styles.backLink}><FiArrowLeft /></Link>}
-        <div>
-          <h1>{title}</h1>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
-      </div>
-      {actions && <div className={styles.headingActions}>{actions}</div>}
-    </div>
-  );
-}
-
-function PrimaryButton({ children, icon: Icon, onClick, href, className }) {
+function PrimaryButton({ children, icon: Icon, onClick, href, className, disabled = false }) {
   const body = <>{Icon && <Icon />}{children}</>;
   if (href) return <Link href={href} className={cx(styles.primaryButton, className)}>{body}</Link>;
-  return <button className={cx(styles.primaryButton, className)} onClick={onClick}>{body}</button>;
+  return <button type="button" className={cx(styles.primaryButton, className)} onClick={onClick} disabled={disabled}>{body}</button>;
 }
 
 function SecondaryButton({ children, icon: Icon, onClick, className }) {
@@ -333,7 +333,10 @@ function BarChart({ values = [800, 1000, 1200], labels = ['Resume\nGeneration', 
 function DashboardPage() {
   return (
     <>
-      <PageHeading title="Welcome back, David" subtitle="Here's what's happening with your prompts today." />
+      <PageHeading
+        title="Dashboard"
+        showCopy={false}
+      />
       <div className={styles.statsGrid}>{dashboardStats.map((item) => <StatCard key={item.label} {...item} />)}</div>
       <div className={styles.twoColumnCharts}>
         <Card>
@@ -358,52 +361,1396 @@ function DashboardPage() {
 function LibraryTabs({ active }) {
   return (
     <div className={styles.tabs}>
-      <Link href="/prompt-engineer/prompt-library/public" className={cx(styles.tab, active === 'public' && styles.tabActive)}><FiLayers />Public Prompt</Link>
-      <Link href="/prompt-engineer/prompt-library/client" className={cx(styles.tab, active === 'client' && styles.tabActive)}><FiUser />Client Based Prompt</Link>
-      <Link href="/prompt-engineer/prompt-library/role" className={cx(styles.tab, active === 'role' && styles.tabActive)}><FiBriefcase />Role Based Prompt</Link>
+      <Link
+        href="/prompt-engineer/prompt-library/global"
+        className={cx(
+          styles.tab,
+          active === 'global' &&
+            styles.tabActive
+        )}
+      >
+        <FiLayers />
+        Global Prompt
+      </Link>
+
+      <Link
+        href="/prompt-engineer/prompt-library/client"
+        className={cx(
+          styles.tab,
+          active === 'client' &&
+            styles.tabActive
+        )}
+      >
+        <FiUser />
+        Client Prompts
+      </Link>
     </div>
   );
 }
 
+
+function formatPromptDate(value) {
+  if (!value) {
+    return 'Not available';
+  }
+
+  const date =
+    new Date(value);
+
+  if (
+    Number.isNaN(
+      date.getTime()
+    )
+  ) {
+    return 'Not available';
+  }
+
+  return date.toLocaleDateString(
+    'en-US',
+    {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }
+  );
+}
+
+
+function formatPromptWorkflow(
+  workflow
+) {
+  if (
+    workflow ===
+    'tailored_resume'
+  ) {
+    return 'Tailored Resume';
+  }
+
+  return String(
+    workflow || 'Prompt'
+  )
+    .replace(/_/g, ' ')
+    .replace(
+      /\b\w/g,
+      (letter) =>
+        letter.toUpperCase()
+    );
+}
+
+
+function formatPromptStatus(
+  prompt
+) {
+  const version =
+    prompt.latestVersion;
+
+  if (!version) {
+    return 'Inactive';
+  }
+
+  if (
+    prompt.activeDeployment
+      ?.versionId ===
+    version.id
+  ) {
+    return 'Active';
+  }
+
+  if (
+    version.status ===
+    'testing'
+  ) {
+    return 'Testing';
+  }
+
+  if (
+    version.status ===
+    'approved'
+  ) {
+    return 'Approved';
+  }
+
+  if (
+    version.status ===
+    'draft'
+  ) {
+    return 'Draft';
+  }
+
+  return 'Inactive';
+}
+
+
 function PromptCard({ prompt }) {
+  const latestVersion =
+    prompt.latestVersion;
+
+  const status =
+    formatPromptStatus(
+      prompt
+    );
+
+  const deploymentLabel =
+    prompt.activeDeployment
+      ? (
+          prompt.activeDeployment
+            .versionId ===
+          latestVersion?.id
+            ? 'Active'
+            : 'Older version active'
+        )
+      : 'Not deployed';
+
   return (
-    <Card className={styles.promptCard}>
-      <div className={styles.promptCardTitle}><h3>{prompt.title}</h3><span>{prompt.version}</span></div>
-      <div className={styles.tagRow}><span className={styles.typeTag}>{prompt.type}</span><StatusBadge value={prompt.status} /></div>
-      <p className={styles.promptDescription}>{prompt.description}</p>
-      <div className={styles.promptMetrics}><div><span>Usage</span><strong>{prompt.usage}</strong></div><div><span>Success Rate</span><strong>{prompt.success}</strong></div></div>
-      <p className={styles.updatedText}>Update {prompt.updated}</p>
-      <div className={styles.promptActions}>
-        <Link href={`/prompt-engineer/prompt-library/edit?name=${encodeURIComponent(prompt.title)}`} className={styles.editButton}><FiEdit3 /> Edit</Link>
-        <button className={styles.iconButton}><FiEye /></button>
-        <button className={cx(styles.iconButton, styles.copyButton)}><FiCopy /></button>
-        <button className={cx(styles.iconButton, styles.deleteButton)}><FiTrash2 /></button>
+    <Card
+      className={
+        styles.promptCard
+      }
+    >
+      <div
+        className={
+          styles.promptCardTitle
+        }
+      >
+        <h3>
+          {prompt.name}
+        </h3>
+
+        <span>
+          {latestVersion
+            ? `v${latestVersion.versionNumber}`
+            : 'No version'}
+        </span>
       </div>
+
+      <div
+        className={styles.tagRow}
+      >
+        <span
+          className={
+            styles.typeTag
+          }
+        >
+          {formatPromptWorkflow(
+            prompt.workflow
+          )}
+        </span>
+
+        <StatusBadge
+          value={status}
+        />
+      </div>
+
+      {prompt.scope ===
+        'client' && (
+        <div
+          className={
+            styles.clientPromptContext
+          }
+        >
+          <strong>
+            {prompt.clientName ||
+              'Client'}
+          </strong>
+
+          <span>
+            {prompt.composition ===
+            'replace'
+              ? 'Replaces Global Prompt'
+              : 'Extends Global Prompt'}
+          </span>
+        </div>
+      )}
+
+      <p
+        className={
+          styles.promptDescription
+        }
+      >
+        {prompt.description ||
+          'No description provided.'}
+      </p>
+
+      <div
+        className={
+          styles.promptMetrics
+        }
+      >
+        <div>
+          <span>
+            Scope
+          </span>
+
+          <strong>
+            {prompt.scope ===
+            'client'
+              ? 'Client'
+              : 'Global'}
+          </strong>
+        </div>
+
+        <div>
+          <span>
+            Deployment
+          </span>
+
+          <strong>
+            {deploymentLabel}
+          </strong>
+        </div>
+      </div>
+
+      <p
+        className={
+          styles.updatedText
+        }
+      >
+        {latestVersion
+          ? `Version created ${formatPromptDate(
+              latestVersion.createdAt
+            )}`
+          : `Created ${formatPromptDate(
+              prompt.createdAt
+            )}`}
+      </p>
     </Card>
   );
 }
 
-function PromptLibraryPage({ segments }) {
-  const activeTab = ['public', 'client', 'role'].includes(segments[1]) ? segments[1] : 'public';
-  const prompts = promptCardsByTab[activeTab];
+
+function PromptLibraryPage({
+  segments,
+}) {
+  const activeTab =
+    ['global', 'client'].includes(
+      segments[1]
+    )
+      ? segments[1]
+      : 'global';
+
+  const [
+    prompts,
+    setPrompts,
+  ] = useState([]);
+
+  const [
+    clients,
+    setClients,
+  ] = useState([]);
+
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(true);
+
+  const [
+    isLoadingClients,
+    setIsLoadingClients,
+  ] = useState(false);
+
+  const [
+    error,
+    setError,
+  ] = useState('');
+
+  const [
+    clientError,
+    setClientError,
+  ] = useState('');
+
+  const [
+    searchQuery,
+    setSearchQuery,
+  ] = useState('');
+
+  const [
+    showGlobalPromptForm,
+    setShowGlobalPromptForm,
+  ] = useState(false);
+
+  const [
+    globalPromptForm,
+    setGlobalPromptForm,
+  ] = useState({
+    name: '',
+    description: '',
+    promptText: '',
+  });
+
+  const [
+    isCreatingGlobalPrompt,
+    setIsCreatingGlobalPrompt,
+  ] = useState(false);
+
+  const [
+    showClientPromptForm,
+    setShowClientPromptForm,
+  ] = useState(false);
+
+  const [
+    isCreatingClientPrompt,
+    setIsCreatingClientPrompt,
+  ] = useState(false);
+
+  const [
+    createError,
+    setCreateError,
+  ] = useState('');
+
+  const [
+    createMessage,
+    setCreateMessage,
+  ] = useState('');
+
+  const [
+    clientPromptForm,
+    setClientPromptForm,
+  ] = useState({
+    clientId: '',
+    composition: 'extend',
+    name: '',
+    description: '',
+    promptText: '',
+  });
+
+
+  useEffect(() => {
+    let cancelled =
+      false;
+
+    const loadPrompts =
+      async () => {
+        setIsLoading(true);
+        setError('');
+
+        try {
+          const result =
+            await promptEngineerRequest(
+              '/api/prompt-engineer/prompts'
+            );
+
+          if (cancelled) {
+            return;
+          }
+
+          setPrompts(
+            result.prompts ||
+              []
+          );
+        } catch (loadError) {
+          if (cancelled) {
+            return;
+          }
+
+          setError(
+            loadError?.message ||
+              'Prompt Library could not be loaded.'
+          );
+        } finally {
+          if (!cancelled) {
+            setIsLoading(
+              false
+            );
+          }
+        }
+      };
+
+    loadPrompts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+
+  useEffect(() => {
+    if (
+      activeTab !== 'client'
+    ) {
+      return undefined;
+    }
+
+    let cancelled =
+      false;
+
+    const loadClients =
+      async () => {
+        setIsLoadingClients(
+          true
+        );
+
+        setClientError('');
+
+        try {
+          const result =
+            await promptEngineerRequest(
+              '/api/prompt-engineer/clients'
+            );
+
+          if (cancelled) {
+            return;
+          }
+
+          setClients(
+            result.clients ||
+              []
+          );
+        } catch (loadError) {
+          if (cancelled) {
+            return;
+          }
+
+          setClientError(
+            loadError?.message ||
+              'Clients could not be loaded.'
+          );
+        } finally {
+          if (!cancelled) {
+            setIsLoadingClients(
+              false
+            );
+          }
+        }
+      };
+
+    loadClients();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+
+  const clientNameById =
+    new Map(
+      clients.map(
+        (client) => [
+          client.id,
+          client.fullName,
+        ]
+      )
+    );
+
+
+  const existingClientPromptIds =
+    new Set(
+      prompts
+        .filter(
+          (prompt) =>
+            prompt.scope ===
+              'client' &&
+            prompt.clientId
+        )
+        .map(
+          (prompt) =>
+            prompt.clientId
+        )
+    );
+
+
+  const availableClients =
+    clients.filter(
+      (client) =>
+        !existingClientPromptIds.has(
+          client.id
+        )
+    );
+
+  // Look at all loaded prompts, not filtered search results.
+  // The API allows one Global Prompt for the tailored-resume workflow.
+  const globalPromptExists =
+    prompts.some(
+      (prompt) =>
+        prompt.scope === 'global' &&
+        prompt.workflow === 'tailored_resume'
+    );
+
+  const openGlobalPromptForm = () => {
+    if (isLoading || error || globalPromptExists) {
+      return;
+    }
+
+    setCreateError('');
+    setCreateMessage('');
+    setGlobalPromptForm({
+      name: '',
+      description: '',
+      promptText: '',
+    });
+    setShowGlobalPromptForm(true);
+  };
+
+  const closeGlobalPromptForm = () => {
+    if (isCreatingGlobalPrompt) {
+      return;
+    }
+    setCreateError('');
+    setShowGlobalPromptForm(false);
+  };
+
+  const updateGlobalPromptForm = (field, value) => {
+    setGlobalPromptForm((current) => ({
+      ...current,
+      [field]: value,
+    }));
+  };
+
+  const createGlobalPrompt = async () => {
+    if (isCreatingGlobalPrompt || isLoading || error || globalPromptExists) {
+      return;
+    }
+
+    const name = globalPromptForm.name.trim();
+    const description = globalPromptForm.description.trim();
+    const promptText = globalPromptForm.promptText;
+
+    if (!name) {
+      setCreateError('Prompt name is required.');
+      return;
+    }
+    if (!promptText.trim()) {
+      setCreateError('Prompt instructions are required.');
+      return;
+    }
+
+    setIsCreatingGlobalPrompt(true);
+    setCreateError('');
+    setCreateMessage('');
+
+    try {
+      const result = await promptEngineerRequest(
+        '/api/prompt-engineer/prompts',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            scope: 'global',
+            name,
+            description,
+            promptText,
+          }),
+        }
+      );
+
+      if (!result?.prompt?.id || result.prompt.scope !== 'global') {
+        throw new Error(
+          'The Global Prompt was created but its response could not be verified. Reload the library before trying again.'
+        );
+      }
+
+      setPrompts((current) => [result.prompt, ...current]);
+      setSearchQuery('');
+      setShowGlobalPromptForm(false);
+      setGlobalPromptForm({
+        name: '',
+        description: '',
+        promptText: '',
+      });
+      setCreateMessage('Global Internal Prompt created as Version 1 Draft.');
+    } catch (createFailure) {
+      setCreateError(
+        createFailure?.message || 'The Global Prompt could not be created.'
+      );
+    } finally {
+      setIsCreatingGlobalPrompt(false);
+    }
+  };
+
+  const openClientPromptForm =
+    () => {
+      setCreateError('');
+      setCreateMessage('');
+
+      setClientPromptForm({
+        clientId:
+          availableClients[0]
+            ?.id || '',
+        composition:
+          'extend',
+        name:
+          '',
+        description:
+          '',
+        promptText:
+          '',
+      });
+
+      setShowClientPromptForm(
+        true
+      );
+    };
+
+
+  const closeClientPromptForm =
+    () => {
+      if (
+        isCreatingClientPrompt
+      ) {
+        return;
+      }
+
+      setCreateError('');
+
+      setShowClientPromptForm(
+        false
+      );
+    };
+
+
+  const updateClientPromptForm =
+    (
+      field,
+      value
+    ) => {
+      setClientPromptForm(
+        (current) => ({
+          ...current,
+          [field]:
+            value,
+        })
+      );
+    };
+
+
+  const createClientPrompt =
+    async () => {
+      if (
+        isCreatingClientPrompt
+      ) {
+        return;
+      }
+
+      const clientId =
+        clientPromptForm
+          .clientId
+          .trim();
+
+      const name =
+        clientPromptForm
+          .name
+          .trim();
+
+      const promptText =
+        clientPromptForm
+          .promptText;
+
+      if (!clientId) {
+        setCreateError(
+          'Select a Client.'
+        );
+
+        return;
+      }
+
+      if (!name) {
+        setCreateError(
+          'Prompt name is required.'
+        );
+
+        return;
+      }
+
+      if (!promptText.trim()) {
+        setCreateError(
+          'Prompt instructions are required.'
+        );
+
+        return;
+      }
+
+      setIsCreatingClientPrompt(
+        true
+      );
+
+      setCreateError('');
+      setCreateMessage('');
+
+      try {
+        const result =
+          await promptEngineerRequest(
+            '/api/prompt-engineer/prompts',
+            {
+              method:
+                'POST',
+
+              headers: {
+                'Content-Type':
+                  'application/json',
+              },
+
+              body:
+                JSON.stringify({
+                  scope:
+                    'client',
+
+                  clientId,
+
+                  composition:
+                    clientPromptForm
+                      .composition,
+
+                  name,
+
+                  description:
+                    clientPromptForm
+                      .description
+                      .trim(),
+
+                  promptText,
+                }),
+            }
+          );
+
+        if (
+          !result?.prompt?.id
+        ) {
+          throw new Error(
+            'The Client prompt was created but its response could not be verified.'
+          );
+        }
+
+        setPrompts(
+          (current) => [
+            result.prompt,
+            ...current,
+          ]
+        );
+
+        setShowClientPromptForm(
+          false
+        );
+
+        setClientPromptForm({
+          clientId: '',
+          composition: 'extend',
+          name: '',
+          description: '',
+          promptText: '',
+        });
+
+        setCreateMessage(
+          'Client-specific prompt created as Version 1 Draft.'
+        );
+      } catch (createFailure) {
+        setCreateError(
+          createFailure?.message ||
+            'The Client prompt could not be created.'
+        );
+      } finally {
+        setIsCreatingClientPrompt(
+          false
+        );
+      }
+    };
+
+
+  const normalizedSearch =
+    searchQuery
+      .trim()
+      .toLowerCase();
+
+
+  const visiblePrompts =
+    prompts.filter(
+      (prompt) => {
+        if (
+          prompt.scope !==
+          activeTab
+        ) {
+          return false;
+        }
+
+        if (
+          !normalizedSearch
+        ) {
+          return true;
+        }
+
+        return [
+          prompt.name,
+          prompt.description,
+          prompt.workflow,
+          prompt.composition,
+          clientNameById.get(
+            prompt.clientId
+          ),
+        ]
+          .filter(Boolean)
+          .some(
+            (value) =>
+              String(value)
+                .toLowerCase()
+                .includes(
+                  normalizedSearch
+                )
+          );
+      }
+    );
+
+
+  const emptyTitle =
+    normalizedSearch
+      ? 'No matching prompts'
+      : activeTab === 'client'
+        ? 'No client prompts yet'
+        : 'No Global Prompt found';
+
+  const emptyMessage =
+    normalizedSearch
+      ? 'Try another search term to find the prompt you need.'
+      : activeTab === 'client'
+        ? 'Create a Client-specific prompt to extend or replace the Global Prompt for one Client.'
+        : 'Create the Global Internal Prompt before using managed prompt generation.';
+
+
   return (
     <>
-      <PageHeading title="Prompts Library" subtitle="Manage and organize all your prompt templates." actions={<PrimaryButton href="/prompt-engineer/prompt-library/new" icon={FiPlus}>New Prompt</PrimaryButton>} />
-      <LibraryTabs active={activeTab} />
-      <div className={styles.libraryToolbar}>
-        <label className={styles.searchBox}><FiSearch /><input placeholder="Search prompts..." /></label>
-        <button className={styles.filterIcon}><FiFilter /></button>
-        <label className={styles.selectBox}><select defaultValue=""><option value="">{activeTab === 'role' ? 'All Clients' : 'All'}</option></select><FiChevronDown /></label>
-        {activeTab === 'role' && <label className={styles.selectBox}><select defaultValue=""><option value="">All Roles</option></select><FiChevronDown /></label>}
+      <PageHeading
+        title="Prompt Library"
+        subtitle="Manage the internal prompts used by ApplyLoop AI workflows."
+        showCopy={false}
+        actions={
+          activeTab === 'client' ? (
+            <PrimaryButton onClick={openClientPromptForm}>
+              New Client Prompt
+            </PrimaryButton>
+          ) : !isLoading && !error && !globalPromptExists ? (
+            <PrimaryButton icon={FiPlus} onClick={openGlobalPromptForm}>
+              Create Global Prompt
+            </PrimaryButton>
+          ) : null
+        }
+      />
+
+      <LibraryTabs
+        active={activeTab}
+      />
+
+
+      {activeTab === 'global' && showGlobalPromptForm && !globalPromptExists && (
+        <Card className={styles.clientPromptCreateCard}>
+          <div className={styles.clientPromptCreateHeader}>
+            <div>
+              <h2>New Global Prompt</h2>
+              <p>Create the Global Internal Prompt for tailored-resume generation.</p>
+            </div>
+            <span>Version 1 Draft</span>
+          </div>
+
+          <div className={styles.clientPromptCreateGrid}>
+            <label className={styles.clientPromptField}>
+              <span>Prompt Name</span>
+              <input
+                value={globalPromptForm.name}
+                maxLength={120}
+                placeholder="Example: Global Tailored Resume Instructions"
+                onChange={(event) =>
+                  updateGlobalPromptForm('name', event.target.value)
+                }
+              />
+            </label>
+            <label className={styles.clientPromptField}>
+              <span>Description</span>
+              <input
+                value={globalPromptForm.description}
+                maxLength={1000}
+                placeholder="Optional internal description"
+                onChange={(event) =>
+                  updateGlobalPromptForm('description', event.target.value)
+                }
+              />
+            </label>
+          </div>
+
+          <label className={styles.clientPromptInstructions}>
+            <div>
+              <span>Global Prompt Instructions</span>
+              <small>
+                {globalPromptForm.promptText.length.toLocaleString()} / 200,000
+              </small>
+            </div>
+            <textarea
+              value={globalPromptForm.promptText}
+              maxLength={200000}
+              spellCheck={false}
+              placeholder="Enter the internal instructions for tailored-resume generation..."
+              onChange={(event) =>
+                updateGlobalPromptForm('promptText', event.target.value)
+              }
+            />
+          </label>
+
+          {createError && (
+            <div className={styles.realErrorNotice} role="alert">
+              {createError}
+            </div>
+          )}
+
+          <div className={styles.clientPromptCreateActions}>
+            <SecondaryButton onClick={closeGlobalPromptForm}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton
+              onClick={createGlobalPrompt}
+              disabled={isCreatingGlobalPrompt}
+            >
+              {isCreatingGlobalPrompt ? 'Creating…' : 'Create Draft'}
+            </PrimaryButton>
+          </div>
+        </Card>
+      )}
+
+
+      {activeTab ===
+        'client' &&
+        showClientPromptForm && (
+          <Card
+            className={
+              styles.clientPromptCreateCard
+            }
+          >
+            <div
+              className={
+                styles.clientPromptCreateHeader
+              }
+            >
+              <div>
+                <h2>
+                  New Client Prompt
+                </h2>
+
+                <p>
+                  Create one tailored-resume prompt for a specific Client.
+                </p>
+              </div>
+
+              <span>
+                Version 1 Draft
+              </span>
+            </div>
+
+
+            {isLoadingClients ? (
+              <div
+                className={
+                  styles.clientPromptInfo
+                }
+              >
+                Loading Clients…
+              </div>
+            ) : clientError ? (
+              <div
+                className={
+                  styles.realErrorNotice
+                }
+              >
+                {clientError}
+              </div>
+            ) : availableClients.length ===
+              0 ? (
+              <div
+                className={
+                  styles.clientPromptInfo
+                }
+              >
+                Every Client already has a tailored-resume prompt.
+              </div>
+            ) : (
+              <>
+                <div
+                  className={
+                    styles.clientPromptCreateGrid
+                  }
+                >
+                  <label
+                    className={
+                      styles.clientPromptField
+                    }
+                  >
+                    <span>
+                      Client
+                    </span>
+
+                    <select
+                      value={
+                        clientPromptForm.clientId
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateClientPromptForm(
+                          'clientId',
+                          event.target.value
+                        )
+                      }
+                    >
+                      {availableClients.map(
+                        (client) => (
+                          <option
+                            key={
+                              client.id
+                            }
+                            value={
+                              client.id
+                            }
+                          >
+                            {client.fullName}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </label>
+
+
+                  <label
+                    className={
+                      styles.clientPromptField
+                    }
+                  >
+                    <span>
+                      Relationship to Global Prompt
+                    </span>
+
+                    <select
+                      value={
+                        clientPromptForm.composition
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateClientPromptForm(
+                          'composition',
+                          event.target.value
+                        )
+                      }
+                    >
+                      <option
+                        value="extend"
+                      >
+                        Extend Global Prompt
+                      </option>
+
+                      <option
+                        value="replace"
+                      >
+                        Replace Global Prompt
+                      </option>
+                    </select>
+
+                    <small>
+                      Extend keeps the Global Prompt and adds Client-specific instructions. Replace uses only this Client prompt.
+                    </small>
+                  </label>
+
+
+                  <label
+                    className={
+                      styles.clientPromptField
+                    }
+                  >
+                    <span>
+                      Prompt Name
+                    </span>
+
+                    <input
+                      value={
+                        clientPromptForm.name
+                      }
+                      maxLength={120}
+                      placeholder="Example: Acme Client Resume Instructions"
+                      onChange={(
+                        event
+                      ) =>
+                        updateClientPromptForm(
+                          'name',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+
+
+                  <label
+                    className={
+                      styles.clientPromptField
+                    }
+                  >
+                    <span>
+                      Description
+                    </span>
+
+                    <input
+                      value={
+                        clientPromptForm.description
+                      }
+                      maxLength={1000}
+                      placeholder="Optional internal description"
+                      onChange={(
+                        event
+                      ) =>
+                        updateClientPromptForm(
+                          'description',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+
+                <label
+                  className={
+                    styles.clientPromptInstructions
+                  }
+                >
+                  <div>
+                    <span>
+                      Client-Specific Instructions
+                    </span>
+
+                    <small>
+                      {clientPromptForm.promptText.length.toLocaleString()} / 200,000
+                    </small>
+                  </div>
+
+                  <textarea
+                    value={
+                      clientPromptForm.promptText
+                    }
+                    maxLength={200000}
+                    spellCheck={false}
+                    placeholder="Enter the internal instructions for this Client..."
+                    onChange={(
+                      event
+                    ) =>
+                      updateClientPromptForm(
+                        'promptText',
+                        event.target.value
+                      )
+                    }
+                  />
+                </label>
+
+
+                {createError && (
+                  <div
+                    className={
+                      styles.realErrorNotice
+                    }
+                  >
+                    {createError}
+                  </div>
+                )}
+
+
+                <div
+                  className={
+                    styles.clientPromptCreateActions
+                  }
+                >
+                  <SecondaryButton
+                    onClick={
+                      closeClientPromptForm
+                    }
+                  >
+                    Cancel
+                  </SecondaryButton>
+
+                  <PrimaryButton
+                    onClick={
+                      createClientPrompt
+                    }
+                  >
+                    {isCreatingClientPrompt
+                      ? 'Creating…'
+                      : 'Create Draft'}
+                  </PrimaryButton>
+                </div>
+              </>
+            )}
+          </Card>
+        )}
+
+
+      {createMessage && (
+        <div
+          className={
+            styles.realSuccessNotice
+          }
+        >
+          <FiCheckCircle />
+          {createMessage}
+        </div>
+      )}
+
+
+      <div
+        className={
+          styles.promptLibrarySearchRow
+        }
+      >
+        <div
+          className={
+            styles.promptLibrarySearch
+          }
+        >
+          <FiSearch />
+
+          <input
+            className={
+              styles.promptLibrarySearchInput
+            }
+            value={searchQuery}
+            onChange={(event) =>
+              setSearchQuery(
+                event.target.value
+              )
+            }
+            placeholder={
+              activeTab === 'client'
+                ? 'Search Client prompts...'
+                : 'Search prompts...'
+            }
+            aria-label="Search prompts"
+          />
+        </div>
       </div>
-      <div className={styles.promptGrid}>{prompts.map((prompt) => <PromptCard key={`${prompt.title}-${prompt.version}`} prompt={prompt} />)}</div>
+
+
+      {isLoading ? (
+        <Card>
+          <h2>
+            Loading Prompt Library…
+          </h2>
+        </Card>
+      ) : error ? (
+        <Card>
+          <h2>
+            Prompt Library unavailable
+          </h2>
+
+          <p>
+            {error}
+          </p>
+        </Card>
+      ) : visiblePrompts.length >
+        0 ? (
+        <div
+          className={
+            styles.promptGrid
+          }
+        >
+          {visiblePrompts.map(
+            (prompt) => (
+              <PromptCard
+                key={prompt.id}
+                prompt={{
+                  ...prompt,
+
+                  clientName:
+                    prompt.scope ===
+                    'client'
+                      ? (
+                          clientNameById.get(
+                            prompt.clientId
+                          ) ||
+                          'Client'
+                        )
+                      : '',
+                }}
+              />
+            )
+          )}
+        </div>
+      ) : (
+        <Card>
+          <h2>
+            {emptyTitle}
+          </h2>
+
+          <p>
+            {emptyMessage}
+          </p>
+
+          {activeTab === 'global' &&
+            !globalPromptExists &&
+            !showGlobalPromptForm && (
+              <div className={styles.clientPromptEmptyAction}>
+                <PrimaryButton icon={FiPlus} onClick={openGlobalPromptForm}>
+                  Create Global Prompt
+                </PrimaryButton>
+              </div>
+            )}
+
+          {activeTab ===
+            'client' &&
+            !showClientPromptForm &&
+            availableClients.length >
+              0 && (
+              <div
+                className={
+                  styles.clientPromptEmptyAction
+                }
+              >
+                <PrimaryButton
+                  onClick={
+                    openClientPromptForm
+                  }
+                >
+                  Create Client Prompt
+                </PrimaryButton>
+              </div>
+            )}
+        </Card>
+      )}
     </>
   );
 }
 
+
 function StatusBadge({ value }) {
-  const key = value.toLowerCase().replace(/[^a-z]+/g, '-');
-  return <span className={cx(styles.statusBadge, styles[`status_${key}`])}>{value === 'Active' && <FiCheckCircle />}{value === 'Testing' && <FiClock />}{value === 'Inactive' && <FiCheckCircle />}{value === 'Paused' && <FiClock />}{value}</span>;
+  const normalized =
+    String(value || '');
+
+  const key =
+    normalized === 'Approved'
+      ? 'active'
+      : normalized === 'Draft'
+        ? 'inactive'
+        : normalized
+            .toLowerCase()
+            .replace(
+              /[^a-z]+/g,
+              '-'
+            );
+
+  return (
+    <span
+      className={cx(
+        styles.statusBadge,
+        styles[
+          `status_${key}`
+        ]
+      )}
+    >
+      {(normalized === 'Active' ||
+        normalized ===
+          'Approved') && (
+        <FiCheckCircle />
+      )}
+
+      {(normalized ===
+        'Testing' ||
+        normalized ===
+          'Draft') && (
+        <FiClock />
+      )}
+
+      {normalized}
+    </span>
+  );
 }
 
 function EditorHeader({ title = 'Testing Prompt', subtitle, newPrompt = false }) {
@@ -519,38 +1866,2002 @@ function UploadDocumentCard() {
   );
 }
 
-function TestingPage({ segments }) {
-  const active = ['prompt', 'document', 'comparison'].includes(segments[1]) ? segments[1] : 'prompt';
+function TestingPage() {
   return (
     <>
-      <PageHeading title="Testing Ground" subtitle={active === 'prompt' ? 'Run and manage test suites for your prompts.' : 'Run and manage test suites for your prompts, documents, and comparisons.'} actions={<><SecondaryButton icon={FiEdit3}>Edit Prompt</SecondaryButton><PrimaryButton icon={FiZap}>Deploy Prompt</PrimaryButton></>} />
-      <TestingTabs active={active} />
-      {active === 'prompt' && <PromptTestingView />}
-      {active === 'document' && <DocumentTestingView />}
-      {active === 'comparison' && <DocumentComparisonView />}
+      <PageHeading
+        title="Testing"
+        subtitle="Review, approve, and deploy tested ApplyLoop prompts."
+        showCopy={false}
+      />
+
+      <PromptTestingView />
     </>
   );
 }
 
-function PromptTestingView() {
-  return (
-    <div className={styles.testingGrid}>
-      <Card className={styles.promptTestCard}>
-        <div className={styles.testTitleRow}><h2>Resume Generated Prompt Template</h2><span>Public <FiChevronDown /></span></div>
-        <pre className={styles.promptPreview}>{`You are an expert resume writer with 10+ years of experience in career development.
-Your task is to create a professional, ATS-optimized resume that highlights the candidate's strengths.
 
-# Input Variables
-- {{candidate_name}}: Full name of the candidate
-- {{job_title}}: Target job title
-- {{experience}}: Work experience details...`}</pre>
-        <div className={styles.variablesSection}><h2>Test Variables Configuration</h2><div className={styles.variableInputs}><FormInput label="candidate_name" value="Alex Morgan" /><FormInput label="job_title" value="Senior Product Designer" /><div className={styles.fullField}><FormInput label="experience" value="5 years at LoopTech leading interface design, specialized in constraint-bas..." /></div><div className={styles.fullField}><FormInput label="skills" value="Figma, Design Systems, UX Research, React, Rapid Prototyping" /></div></div></div>
-        <div className={styles.runButtonRow}><PrimaryButton icon={FiZap}>Run Integration Test</PrimaryButton></div>
+function PromptTestingView() {
+  const [
+    prompts,
+    setPrompts,
+  ] = useState([]);
+
+  const [
+    testRuns,
+    setTestRuns,
+  ] = useState([]);
+
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(true);
+
+  const [
+    error,
+    setError,
+  ] = useState('');
+
+  const [
+    actionError,
+    setActionError,
+  ] = useState('');
+
+  const [
+    actionMessage,
+    setActionMessage,
+  ] = useState('');
+
+  const [
+    actionLoading,
+    setActionLoading,
+  ] = useState('');
+
+  const [
+    testedPromptDetail,
+    setTestedPromptDetail,
+  ] = useState(null);
+
+  const [
+    promptDetailError,
+    setPromptDetailError,
+  ] = useState('');
+
+  const [
+    draftPromptText,
+    setDraftPromptText,
+  ] = useState('');
+
+  const [
+    draftPromptReady,
+    setDraftPromptReady,
+  ] = useState(false);
+
+  const [
+    draftLoadError,
+    setDraftLoadError,
+  ] = useState('');
+
+  const [
+    draftTestInput,
+    setDraftTestInput,
+  ] = useState({
+    sourceResumeText: '',
+    jobDescription: '',
+    company: '',
+    position: '',
+    location: '',
+    jobUrl: '',
+    clientContext: {},
+  });
+
+  const [
+    models,
+    setModels,
+  ] = useState([]);
+
+  const [
+    selectedModelId,
+    setSelectedModelId,
+  ] = useState('');
+
+
+  const applyModelOptions = (
+    modelResult
+  ) => {
+    const nextModels =
+      Array.isArray(
+        modelResult?.models
+      )
+        ? modelResult.models
+        : [];
+
+    setModels(
+      nextModels
+    );
+
+    setSelectedModelId(
+      (current) => {
+        if (
+          current &&
+          nextModels.some(
+            (model) =>
+              model.id === current
+          )
+        ) {
+          return current;
+        }
+
+        const defaultModelId =
+          String(
+            modelResult
+              ?.defaultModelId ||
+              ''
+          ).trim();
+
+        if (
+          defaultModelId &&
+          nextModels.some(
+            (model) =>
+              model.id ===
+              defaultModelId
+          )
+        ) {
+          return defaultModelId;
+        }
+
+        return (
+          nextModels[0]?.id ||
+          ''
+        );
+      }
+    );
+  };
+
+
+  const loadTestingData =
+    async () => {
+      setIsLoading(true);
+      setError('');
+
+      try {
+        const [
+          promptResult,
+          runResult,
+          modelResult,
+        ] =
+          await Promise.all([
+            promptEngineerRequest(
+              '/api/prompt-engineer/prompts'
+            ),
+
+            promptEngineerRequest(
+              '/api/prompt-engineer/test-runs'
+            ),
+
+            promptEngineerRequest(
+              '/api/prompt-engineer/models'
+            ),
+          ]);
+
+        setPrompts(
+          promptResult.prompts ||
+            []
+        );
+
+        setTestRuns(
+          runResult.testRuns ||
+            []
+        );
+
+        applyModelOptions(
+          modelResult
+        );
+      } catch (loadError) {
+        setError(
+          loadError?.message ||
+            'Prompt testing data could not be loaded.'
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+  useEffect(() => {
+    let cancelled =
+      false;
+
+    const load =
+      async () => {
+        setIsLoading(true);
+        setError('');
+
+        try {
+          const [
+            promptResult,
+            runResult,
+            modelResult,
+          ] =
+            await Promise.all([
+              promptEngineerRequest(
+                '/api/prompt-engineer/prompts'
+              ),
+
+              promptEngineerRequest(
+                '/api/prompt-engineer/test-runs'
+              ),
+
+              promptEngineerRequest(
+                '/api/prompt-engineer/models'
+              ),
+            ]);
+
+          if (cancelled) {
+            return;
+          }
+
+          setPrompts(
+            promptResult.prompts ||
+              []
+          );
+
+          setTestRuns(
+            runResult.testRuns ||
+              []
+          );
+
+          applyModelOptions(
+            modelResult
+          );
+        } catch (loadError) {
+          if (cancelled) {
+            return;
+          }
+
+          setError(
+            loadError?.message ||
+              'Prompt testing data could not be loaded.'
+          );
+        } finally {
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        }
+      };
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const globalPrompt =
+    prompts.find(
+      (prompt) =>
+        prompt.scope ===
+          'global' &&
+        prompt.workflow ===
+          'tailored_resume'
+    ) || null;
+
+  const latestVersion =
+    globalPrompt?.latestVersion ||
+    null;
+
+  const latestRun =
+    latestVersion
+      ? (
+          testRuns.find(
+            (run) =>
+              run.versionId ===
+              latestVersion.id
+          ) || null
+        )
+      : null;
+
+  const previousRun =
+    latestVersion &&
+    globalPrompt
+      ? (
+          testRuns.find(
+            (run) =>
+              run.templateId ===
+                globalPrompt.id &&
+              run.versionId !==
+                latestVersion.id
+          ) || null
+        )
+      : null;
+
+  const isDeployed =
+    Boolean(
+      latestVersion &&
+      selectedModelId &&
+      globalPrompt
+        ?.activeDeployment
+        ?.versionId ===
+        latestVersion.id &&
+      globalPrompt
+        ?.activeDeployment
+        ?.model ===
+        selectedModelId
+    );
+
+  useEffect(() => {
+    let cancelled =
+      false;
+
+    const loadDraftPrompt =
+      async () => {
+        if (
+          !latestVersion?.id ||
+          latestVersion.status !==
+            'draft'
+        ) {
+          setDraftPromptReady(
+            false
+          );
+          setDraftLoadError(
+            ''
+          );
+          return;
+        }
+
+        setDraftPromptReady(
+          false
+        );
+        setDraftLoadError(
+          ''
+        );
+
+        try {
+          const result =
+            await promptEngineerRequest(
+              `/api/prompt-engineer/prompts/${latestVersion.id}`
+            );
+
+          if (cancelled) {
+            return;
+          }
+
+          const inheritedInput =
+            previousRun?.testInput ||
+            {};
+
+          setDraftPromptText(
+            result?.version
+              ?.promptText ||
+              ''
+          );
+
+          setDraftTestInput({
+            sourceResumeText:
+              inheritedInput
+                .sourceResumeText ||
+              '',
+
+            jobDescription:
+              inheritedInput
+                .jobDescription ||
+              '',
+
+            company:
+              inheritedInput.company ||
+              '',
+
+            position:
+              inheritedInput.position ||
+              '',
+
+            location:
+              inheritedInput.location ||
+              '',
+
+            jobUrl:
+              inheritedInput.jobUrl ||
+              '',
+
+            clientContext:
+              inheritedInput
+                .clientContext &&
+              typeof inheritedInput
+                .clientContext ===
+                'object' &&
+              !Array.isArray(
+                inheritedInput
+                  .clientContext
+              )
+                ? inheritedInput
+                    .clientContext
+                : {},
+          });
+
+          setDraftPromptReady(
+            true
+          );
+        } catch (
+          draftFailure
+        ) {
+          if (cancelled) {
+            return;
+          }
+
+          setDraftLoadError(
+            draftFailure?.message ||
+              'The draft prompt could not be loaded.'
+          );
+        }
+      };
+
+    loadDraftPrompt();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    latestVersion?.id,
+    latestVersion?.status,
+    previousRun?.id,
+  ]);
+
+  useEffect(() => {
+    let cancelled =
+      false;
+
+    const loadTestedPrompt =
+      async () => {
+        if (
+          !latestRun?.versionId
+        ) {
+          setTestedPromptDetail(
+            null
+          );
+          setPromptDetailError(
+            ''
+          );
+          return;
+        }
+
+        setTestedPromptDetail(
+          null
+        );
+        setPromptDetailError(
+          ''
+        );
+
+        try {
+          const result =
+            await promptEngineerRequest(
+              `/api/prompt-engineer/prompts/${latestRun.versionId}`
+            );
+
+          if (cancelled) {
+            return;
+          }
+
+          setTestedPromptDetail(
+            result
+          );
+        } catch (
+          promptLoadError
+        ) {
+          if (cancelled) {
+            return;
+          }
+
+          setPromptDetailError(
+            promptLoadError
+              ?.message ||
+              'The prompt used for this test could not be loaded.'
+          );
+        }
+      };
+
+    loadTestedPrompt();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    latestRun?.versionId,
+  ]);
+
+  const updateDraftTestInput =
+    (
+      field,
+      value
+    ) => {
+      setDraftTestInput(
+        (current) => ({
+          ...current,
+          [field]: value,
+        })
+      );
+    };
+
+  const handleCreateNewVersion =
+    async () => {
+      if (
+        !latestVersion?.id ||
+        actionLoading
+      ) {
+        return;
+      }
+
+      setActionLoading(
+        'new-version'
+      );
+      setActionError('');
+      setActionMessage('');
+
+      try {
+        const result =
+          await promptEngineerRequest(
+            `/api/prompt-engineer/prompts/${latestVersion.id}/new-version`,
+            {
+              method: 'POST',
+            }
+          );
+
+        setActionMessage(
+          `Version ${result?.version?.versionNumber || ''} created as a draft.`
+        );
+
+        await loadTestingData();
+      } catch (
+        versionFailure
+      ) {
+        setActionError(
+          versionFailure?.message ||
+            'A new prompt version could not be created.'
+        );
+      } finally {
+        setActionLoading('');
+      }
+    };
+
+  const handleSaveDraft =
+    async () => {
+      if (
+        actionLoading ||
+        latestVersion?.status !==
+          'draft'
+      ) {
+        return;
+      }
+
+      const promptText =
+        draftPromptText.trim();
+
+      if (!promptText) {
+        setActionError(
+          'Prompt text is required.'
+        );
+        return;
+      }
+
+      setActionLoading(
+        'save-draft'
+      );
+      setActionError('');
+      setActionMessage('');
+
+      try {
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${latestVersion.id}`,
+          {
+            method: 'PATCH',
+
+            headers: {
+              'Content-Type':
+                'application/json',
+            },
+
+            body:
+              JSON.stringify({
+                promptText,
+              }),
+          }
+        );
+
+        setActionMessage(
+          `Version ${latestVersion.versionNumber} draft saved.`
+        );
+      } catch (
+        saveFailure
+      ) {
+        setActionError(
+          saveFailure?.message ||
+            'The prompt draft could not be saved.'
+        );
+      } finally {
+        setActionLoading('');
+      }
+    };
+
+  const handleRunDraftTest =
+    async () => {
+      if (
+        actionLoading ||
+        latestVersion?.status !==
+          'draft'
+      ) {
+        return;
+      }
+
+      const promptText =
+        draftPromptText.trim();
+
+      const sourceResumeText =
+        draftTestInput
+          .sourceResumeText
+          .trim();
+
+      const jobDescription =
+        draftTestInput
+          .jobDescription
+          .trim();
+
+      if (!promptText) {
+        setActionError(
+          'Prompt text is required before testing.'
+        );
+        return;
+      }
+
+      if (!sourceResumeText) {
+        setActionError(
+          'A source resume is required before testing.'
+        );
+        return;
+      }
+
+      if (!jobDescription) {
+        setActionError(
+          'A job description is required before testing.'
+        );
+        return;
+      }
+
+      setActionLoading(
+        'run-test'
+      );
+      setActionError('');
+      setActionMessage('');
+
+      try {
+        /*
+         * Save first so the immutable test
+         * uses exactly what is visible
+         * in the editor.
+         */
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${latestVersion.id}`,
+          {
+            method: 'PATCH',
+
+            headers: {
+              'Content-Type':
+                'application/json',
+            },
+
+            body:
+              JSON.stringify({
+                promptText,
+              }),
+          }
+        );
+
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${latestVersion.id}/test`,
+          {
+            method: 'POST',
+
+            headers: {
+              'Content-Type':
+                'application/json',
+            },
+
+            body:
+              JSON.stringify({
+                ...draftTestInput,
+
+                modelId:
+                  selectedModelId,
+
+                sourceResumeText,
+
+                jobDescription,
+
+                company:
+                  draftTestInput
+                    .company
+                    .trim(),
+
+                position:
+                  draftTestInput
+                    .position
+                    .trim(),
+
+                location:
+                  draftTestInput
+                    .location
+                    .trim(),
+
+                jobUrl:
+                  draftTestInput
+                    .jobUrl
+                    .trim(),
+              }),
+          }
+        );
+
+        setActionMessage(
+          `Version ${latestVersion.versionNumber} test completed.`
+        );
+
+        await loadTestingData();
+      } catch (
+        testFailure
+      ) {
+        setActionError(
+          testFailure?.message ||
+            'The prompt test could not be completed.'
+        );
+      } finally {
+        setActionLoading('');
+      }
+    };
+
+  const handleRunExistingTest =
+    async () => {
+      if (
+        actionLoading ||
+        !latestVersion?.id ||
+        latestVersion.status !==
+          'testing' ||
+        !latestRun?.id
+      ) {
+        return;
+      }
+
+      if (
+        latestRun.reviewStatus ===
+        'pending'
+      ) {
+        setActionError(
+          'Review the current test before running this prompt version again.'
+        );
+
+        return;
+      }
+
+      const testInput =
+        latestRun.testInput ||
+        {};
+
+      const sourceResumeText =
+        String(
+          testInput
+            .sourceResumeText ||
+            ''
+        ).trim();
+
+      const jobDescription =
+        String(
+          testInput
+            .jobDescription ||
+            ''
+        ).trim();
+
+      if (!sourceResumeText) {
+        setActionError(
+          'The previous test does not contain a source resume.'
+        );
+
+        return;
+      }
+
+      if (!jobDescription) {
+        setActionError(
+          'The previous test does not contain a job description.'
+        );
+
+        return;
+      }
+
+      setActionLoading(
+        'rerun-test'
+      );
+
+      setActionError('');
+      setActionMessage('');
+
+      try {
+        /*
+         * Do not PATCH the prompt.
+         *
+         * A testing prompt is immutable.
+         * Only create another test-run record
+         * against this exact version.
+         */
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${latestVersion.id}/test`,
+          {
+            method:
+              'POST',
+
+            headers: {
+              'Content-Type':
+                'application/json',
+            },
+
+            body:
+              JSON.stringify({
+                ...testInput,
+
+                /*
+                 * Prompt text stays immutable.
+                 * The Prompt Engineer can compare
+                 * the same version across models.
+                 */
+                modelId:
+                  selectedModelId,
+
+                sourceResumeText,
+
+                jobDescription,
+
+                company:
+                  String(
+                    testInput.company ||
+                      ''
+                  ).trim(),
+
+                position:
+                  String(
+                    testInput.position ||
+                      ''
+                  ).trim(),
+
+                location:
+                  String(
+                    testInput.location ||
+                      ''
+                  ).trim(),
+
+                jobUrl:
+                  String(
+                    testInput.jobUrl ||
+                      ''
+                  ).trim(),
+              }),
+          }
+        );
+
+        setActionMessage(
+          `Version ${latestVersion.versionNumber} produced another test run.`
+        );
+
+        await loadTestingData();
+      } catch (
+        testFailure
+      ) {
+        setActionError(
+          testFailure?.message ||
+            'The prompt could not be tested again.'
+        );
+      } finally {
+        setActionLoading('');
+      }
+    };
+
+
+  const runAction =
+    async (
+      key,
+      path,
+      options = {}
+    ) => {
+      setActionLoading(key);
+      setActionError('');
+      setActionMessage('');
+
+      try {
+        await promptEngineerRequest(
+          path,
+          options
+        );
+
+        if (
+          key === 'accept'
+        ) {
+          setActionMessage(
+            'Prompt test accepted.'
+          );
+        } else if (
+          key === 'reject'
+        ) {
+          setActionMessage(
+            'Prompt test rejected.'
+          );
+        } else if (
+          key === 'approve'
+        ) {
+          setActionMessage(
+            'Prompt version approved.'
+          );
+        } else if (
+          key === 'deploy'
+        ) {
+          setActionMessage(
+            'Global Prompt deployed.'
+          );
+        }
+
+        await loadTestingData();
+      } catch (actionFailure) {
+        setActionError(
+          actionFailure?.message ||
+            'The action could not be completed.'
+        );
+      } finally {
+        setActionLoading('');
+      }
+    };
+
+  if (isLoading) {
+    return (
+      <Card>
+        <h2>
+          Loading prompt test…
+        </h2>
       </Card>
-      <AssessmentPanel prompt />
+    );
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <h2>
+          Testing unavailable
+        </h2>
+
+        <p>
+          {error}
+        </p>
+      </Card>
+    );
+  }
+
+  if (
+    !globalPrompt ||
+    !latestVersion
+  ) {
+    return (
+      <Card>
+        <h2>
+          No Global Prompt
+        </h2>
+
+        <p>
+          Create a Global Prompt before running tests.
+        </p>
+      </Card>
+    );
+  }
+
+  if (
+    !latestRun &&
+    latestVersion.status ===
+      'draft'
+  ) {
+    return (
+      <div
+        className={
+          styles.realDraftLayout
+        }
+      >
+        <Card>
+          <div
+            className={
+              styles.realTestHeader
+            }
+          >
+            <div>
+              <h2>
+                {globalPrompt.name}
+              </h2>
+
+              <p>
+                Version {latestVersion.versionNumber}
+              </p>
+            </div>
+
+            <StatusBadge
+              value="Draft"
+            />
+          </div>
+
+          <div
+            className={
+              styles.realDraftNotice
+            }
+          >
+            This is an editable draft. Once a successful AI test begins,
+            its prompt text becomes immutable.
+          </div>
+
+          {previousRun && (
+            <div
+              className={
+                styles.realComparisonNotice
+              }
+            >
+              Test inputs were preloaded from version {previousRun.versionNumber}{' '}
+              so the new prompt can be evaluated against the same resume and job description.
+            </div>
+          )}
+
+          {draftLoadError && (
+            <div
+              className={
+                styles.realErrorNotice
+              }
+            >
+              {draftLoadError}
+            </div>
+          )}
+
+          {!draftPromptReady ? (
+            <div
+              className={
+                styles.realPromptLoading
+              }
+            >
+              Loading draft prompt…
+            </div>
+          ) : (
+            <>
+              <section
+                className={
+                  styles.realDraftSection
+                }
+              >
+                <div
+                  className={
+                    styles.realSectionHeading
+                  }
+                >
+                  <div>
+                    <h3>
+                      Master Prompt
+                    </h3>
+
+                    <p>
+                      Internal instructions used by ApplyLoop for this prompt version.
+                    </p>
+                  </div>
+
+                  <span
+                    className={
+                      styles.realCharacterCount
+                    }
+                  >
+                    {draftPromptText.length.toLocaleString()} / 200,000
+                  </span>
+                </div>
+
+                <textarea
+                  className={
+                    styles.realPromptEditorTextarea
+                  }
+                  value={
+                    draftPromptText
+                  }
+                  maxLength={200000}
+                  spellCheck={false}
+                  onChange={(
+                    event
+                  ) =>
+                    setDraftPromptText(
+                      event.target.value
+                    )
+                  }
+                />
+              </section>
+
+              <section
+                className={
+                  styles.realDraftSection
+                }
+              >
+                <div
+                  className={
+                    styles.realSectionHeading
+                  }
+                >
+                  <div>
+                    <h3>
+                      Test Case
+                    </h3>
+
+                    <p>
+                      Resume and job data supplied to the model alongside the prompt.
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className={
+                    styles.realDraftFields
+                  }
+                >
+                  <label>
+                    <span>
+                      Company
+                    </span>
+
+                    <input
+                      value={
+                        draftTestInput.company
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateDraftTestInput(
+                          'company',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    <span>
+                      Position
+                    </span>
+
+                    <input
+                      value={
+                        draftTestInput.position
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateDraftTestInput(
+                          'position',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    <span>
+                      Location
+                    </span>
+
+                    <input
+                      value={
+                        draftTestInput.location
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateDraftTestInput(
+                          'location',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    <span>
+                      Job URL
+                    </span>
+
+                    <input
+                      value={
+                        draftTestInput.jobUrl
+                      }
+                      onChange={(
+                        event
+                      ) =>
+                        updateDraftTestInput(
+                          'jobUrl',
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <label
+                  className={
+                    styles.realModelField
+                  }
+                >
+                  <span>
+                    AI Model
+                  </span>
+
+                  <select
+                    value={
+                      selectedModelId
+                    }
+                    onChange={(
+                      event
+                    ) =>
+                      setSelectedModelId(
+                        event.target.value
+                      )
+                    }
+                    disabled={
+                      Boolean(
+                        actionLoading
+                      )
+                    }
+                  >
+                    {models.map(
+                      (model) => (
+                        <option
+                          key={
+                            model.id
+                          }
+                          value={
+                            model.id
+                          }
+                        >
+                          {model.label}
+                        </option>
+                      )
+                    )}
+                  </select>
+
+                  <small>
+                    Choose which supported AI model runs this prompt test.
+                  </small>
+                </label>
+
+                <label
+                  className={
+                    styles.realDraftLargeField
+                  }
+                >
+                  <span>
+                    Source Resume
+                  </span>
+
+                  <textarea
+                    value={
+                      draftTestInput
+                        .sourceResumeText
+                    }
+                    onChange={(
+                      event
+                    ) =>
+                      updateDraftTestInput(
+                        'sourceResumeText',
+                        event.target.value
+                      )
+                    }
+                  />
+                </label>
+
+                <label
+                  className={
+                    styles.realDraftLargeField
+                  }
+                >
+                  <span>
+                    Job Description
+                  </span>
+
+                  <textarea
+                    value={
+                      draftTestInput
+                        .jobDescription
+                    }
+                    onChange={(
+                      event
+                    ) =>
+                      updateDraftTestInput(
+                        'jobDescription',
+                        event.target.value
+                      )
+                    }
+                  />
+                </label>
+              </section>
+
+              {actionMessage && (
+                <div
+                  className={
+                    styles.realSuccessNotice
+                  }
+                >
+                  {actionMessage}
+                </div>
+              )}
+
+              {actionError && (
+                <div
+                  className={
+                    styles.realErrorNotice
+                  }
+                >
+                  {actionError}
+                </div>
+              )}
+
+              <div
+                className={
+                  styles.realDraftActions
+                }
+              >
+                <SecondaryButton
+                  icon={FiSave}
+                  onClick={
+                    handleSaveDraft
+                  }
+                >
+                  {actionLoading ===
+                  'save-draft'
+                    ? 'Saving…'
+                    : 'Save Draft'}
+                </SecondaryButton>
+
+                <PrimaryButton
+                  icon={FiPlay}
+                  onClick={
+                    handleRunDraftTest
+                  }
+                >
+                  {actionLoading ===
+                  'run-test'
+                    ? 'Running AI Test…'
+                    : 'Run Prompt Test'}
+                </PrimaryButton>
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  if (!latestRun) {
+    return (
+      <Card>
+        <h2>
+          No test result yet
+        </h2>
+
+        <p>
+          Version {latestVersion.versionNumber} has not produced a saved test run yet.
+        </p>
+      </Card>
+    );
+  }
+
+  const input =
+    latestRun.testInput ||
+    {};
+
+  return (
+    <div
+      className={
+        styles.realTestingLayout
+      }
+    >
+      <Card>
+        <div
+          className={
+            styles.realTestHeader
+          }
+        >
+          <div>
+            <h2>
+              {globalPrompt.name}
+            </h2>
+
+            <p>
+              Version {latestVersion.versionNumber}
+            </p>
+          </div>
+
+          <StatusBadge
+            value={
+              isDeployed
+                ? 'Active'
+                : latestVersion.status ===
+                    'approved'
+                  ? 'Approved'
+                  : latestVersion.status ===
+                      'testing'
+                    ? 'Testing'
+                    : 'Draft'
+            }
+          />
+        </div>
+
+        <div
+          className={
+            styles.realTestMeta
+          }
+        >
+          <div>
+            <span>
+              Target Role
+            </span>
+
+            <strong>
+              {input.position ||
+                'Not provided'}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Company
+            </span>
+
+            <strong>
+              {input.company ||
+                'Not provided'}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Model Used for This Test
+            </span>
+
+            <strong>
+              {latestRun.model}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Provider Used for This Test
+            </span>
+
+            <strong>
+              {latestRun.provider}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Review
+            </span>
+
+            <strong>
+              {latestRun.reviewStatus}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Tested
+            </span>
+
+            <strong>
+              {formatPromptDate(
+                latestRun.testedAt
+              )}
+            </strong>
+          </div>
+        </div>
+
+        <div
+          className={
+            styles.realPromptUsed
+          }
+        >
+          <div
+            className={
+              styles.realSectionHeading
+            }
+          >
+            <div>
+              <h3>
+                Prompt Used for This Test
+              </h3>
+
+              <p>
+                Exact instructions from version {latestRun.versionNumber || latestVersion.versionNumber}.
+              </p>
+            </div>
+
+            <StatusBadge
+              value={
+                latestRun.versionStatus ===
+                  'approved'
+                  ? 'Approved'
+                  : latestRun.versionStatus ===
+                      'testing'
+                    ? 'Testing'
+                    : 'Draft'
+              }
+            />
+          </div>
+
+          {promptDetailError ? (
+            <div
+              className={
+                styles.realErrorNotice
+              }
+            >
+              {promptDetailError}
+            </div>
+          ) : testedPromptDetail
+              ?.version
+              ?.promptText ? (
+            <pre>
+              {
+                testedPromptDetail
+                  .version
+                  .promptText
+              }
+            </pre>
+          ) : (
+            <div
+              className={
+                styles.realPromptLoading
+              }
+            >
+              Loading exact prompt version…
+            </div>
+          )}
+        </div>
+
+        <div
+          className={
+            styles.realPromptRelationship
+          }
+        >
+          <span>
+            Prompt
+          </span>
+
+          <FiArrowDown />
+
+          <span>
+            Model
+          </span>
+
+          <FiArrowDown />
+
+          <span>
+            Generated Resume
+          </span>
+        </div>
+
+        <div
+          className={
+            styles.realTestOutput
+          }
+        >
+          <h3>
+            Generated Resume
+          </h3>
+
+          <pre>
+            {latestRun.generatedResumeText}
+          </pre>
+
+
+          {latestRun.factValidation?.unavailable ||
+          !latestRun.factValidation ? (
+            <div
+              className={`${styles.factReviewPanel} ${styles.factReviewUnavailable}`}
+              role="status"
+            >
+              <strong>Factual checks unavailable</strong>
+              <p>
+                Run a new test before accepting this output.
+              </p>
+            </div>
+          ) : latestRun.factValidation
+              .hasPotentialFabrications ? (
+            <section
+              className={styles.factReviewPanel}
+              role="alert"
+              aria-label="Factual integrity review"
+            >
+              <div className={styles.factReviewHeader}>
+                <div>
+                  <strong>Factual Integrity Review</strong>
+                  <p>
+                    The generated resume contains
+                    potentially unsupported details.
+                  </p>
+                </div>
+                <span className={styles.factReviewCount}>
+                  {latestRun.factValidation.issues.length}
+                  {' '}
+                  {latestRun.factValidation.issues.length === 1
+                    ? 'issue'
+                    : 'issues'}
+                </span>
+              </div>
+
+              <ul className={styles.factReviewList}>
+                {latestRun.factValidation.issues.map(
+                  (issue, index) => (
+                    <li
+                      key={index}
+                      className={styles.factReviewIssue}
+                    >
+                      <span className={styles.factReviewLabel}>
+                        {issue.type || issue.category ||
+                          'Unsupported detail'}
+                      </span>
+                      <span className={styles.factReviewValue}>
+                        {issue.value || 'Requires review'}
+                      </span>
+                    </li>
+                  )
+                )}
+              </ul>
+
+              <p className={styles.factReviewHint}>
+                Reject this test and correct the unsupported
+                information before testing again.
+              </p>
+            </section>
+          ) : (
+            <div
+              className={`${styles.factReviewPanel} ${styles.factReviewClear}`}
+              role="status"
+            >
+              <strong>No automated discrepancies detected</strong>
+              <p>
+                This is not a guarantee of factual accuracy.
+                Human review is still required.
+              </p>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card
+        className={
+          styles.realReviewCard
+        }
+      >
+        <h2>
+          Prompt Review
+        </h2>
+
+        <p>
+          Review the generated resume before approving this prompt version for deployment.
+        </p>
+
+        {latestVersion.status !==
+          'draft' && (
+          <div
+            className={
+              styles.realVersionAction
+            }
+          >
+            <SecondaryButton
+              icon={FiPlus}
+              onClick={
+                handleCreateNewVersion
+              }
+            >
+              {actionLoading ===
+              'new-version'
+                ? 'Creating…'
+                : 'Create New Version'}
+            </SecondaryButton>
+
+            <small>
+              Creates an editable draft while preserving this tested version.
+            </small>
+          </div>
+        )}
+
+        <label
+          className={
+            styles.realModelField
+          }
+        >
+          <span>
+            AI Model
+          </span>
+
+          <select
+            value={
+              selectedModelId
+            }
+            onChange={(
+              event
+            ) =>
+              setSelectedModelId(
+                event.target.value
+              )
+            }
+            disabled={
+              Boolean(
+                actionLoading
+              )
+            }
+          >
+            {models.map(
+              (model) => (
+                <option
+                  key={
+                    model.id
+                  }
+                  value={
+                    model.id
+                  }
+                >
+                  {model.label}
+                </option>
+              )
+            )}
+          </select>
+
+          <small>
+            Testing and deployment use the model selected here.
+          </small>
+        </label>
+
+        <div
+          className={
+            styles.realLifecycle
+          }
+        >
+          <div>
+            <span>
+              Test
+            </span>
+            <strong>
+              Complete
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Review
+            </span>
+            <strong>
+              {latestRun.reviewStatus}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Version
+            </span>
+            <strong>
+              {latestVersion.status}
+            </strong>
+          </div>
+
+          <div>
+            <span>
+              Deployment
+            </span>
+            <strong>
+              {isDeployed
+                ? 'Active'
+                : 'Not deployed'}
+            </strong>
+          </div>
+        </div>
+
+        {latestVersion.status ===
+          'testing' &&
+          latestRun.reviewStatus !==
+            'pending' && (
+          <div
+            className={
+              styles.realVersionAction
+            }
+          >
+            <SecondaryButton
+              icon={FiPlay}
+              onClick={
+                handleRunExistingTest
+              }
+            >
+              {actionLoading ===
+              'rerun-test'
+                ? 'Running AI Test…'
+                : 'Run Another Test'}
+            </SecondaryButton>
+
+            <small>
+              Runs this exact immutable prompt version again and stores a new test record.
+            </small>
+          </div>
+        )}
+
+        {latestRun.reviewStatus ===
+          'pending' &&
+          latestVersion.status ===
+            'testing' && (
+            <div
+              className={
+                styles.realTestActions
+              }
+            >
+              <SecondaryButton
+                onClick={() =>
+                  runAction(
+                    'reject',
+                    `/api/prompt-engineer/test-runs/${latestRun.id}/review`,
+                    {
+                      method:
+                        'POST',
+
+                      headers: {
+                        'Content-Type':
+                          'application/json',
+                      },
+
+                      body:
+                        JSON.stringify({
+                          decision:
+                            'rejected',
+                        }),
+                    }
+                  )
+                }
+              >
+                {actionLoading ===
+                'reject'
+                  ? 'Rejecting…'
+                  : 'Reject'}
+              </SecondaryButton>
+
+              <PrimaryButton
+                icon={
+                  FiCheckCircle
+                }
+                onClick={() =>
+                  runAction(
+                    'accept',
+                    `/api/prompt-engineer/test-runs/${latestRun.id}/review`,
+                    {
+                      method:
+                        'POST',
+
+                      headers: {
+                        'Content-Type':
+                          'application/json',
+                      },
+
+                      body:
+                        JSON.stringify({
+                          decision:
+                            'accepted',
+                        }),
+                    }
+                  )
+                }
+              >
+                {actionLoading ===
+                'accept'
+                  ? 'Accepting…'
+                  : 'Accept Test'}
+              </PrimaryButton>
+            </div>
+          )}
+
+        {latestRun.reviewStatus ===
+          'accepted' &&
+          latestVersion.status ===
+            'testing' && (
+            <PrimaryButton
+              icon={FiCheckCircle}
+              onClick={() =>
+                runAction(
+                  'approve',
+                  `/api/prompt-engineer/prompts/${latestVersion.id}/approve`,
+                  {
+                    method:
+                      'POST',
+                  }
+                )
+              }
+            >
+              {actionLoading ===
+              'approve'
+                ? 'Approving…'
+                : 'Approve Version'}
+            </PrimaryButton>
+          )}
+
+        {latestVersion.status ===
+          'approved' &&
+          !isDeployed && (
+            <PrimaryButton
+              icon={FiZap}
+              onClick={() =>
+                runAction(
+                  'deploy',
+                  `/api/prompt-engineer/prompts/${latestVersion.id}/deploy`,
+                  {
+                    method:
+                      'POST',
+
+                    headers: {
+                      'Content-Type':
+                        'application/json',
+                    },
+
+                    body:
+                      JSON.stringify({
+                        modelId:
+                          selectedModelId,
+                      }),
+                  }
+                )
+              }
+            >
+              {actionLoading ===
+              'deploy'
+                ? 'Deploying…'
+                : 'Deploy Global Prompt'}
+            </PrimaryButton>
+          )}
+
+        {isDeployed && (
+          <div
+            className={
+              styles.realSuccessNotice
+            }
+          >
+            <FiCheckCircle />
+            This version is the active Global Prompt.
+          </div>
+        )}
+
+        {latestRun.reviewStatus ===
+          'rejected' && (
+          <div
+            className={
+              styles.realErrorNotice
+            }
+          >
+            This test was rejected. You can run this same immutable prompt version again, or create a new version if you want to change the prompt.
+          </div>
+        )}
+
+        {actionMessage && (
+          <div
+            className={
+              styles.realSuccessNotice
+            }
+          >
+            {actionMessage}
+          </div>
+        )}
+
+        {actionError && (
+          <div
+            className={
+              styles.realErrorNotice
+            }
+          >
+            {actionError}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
+
 
 function DocumentTestingView() {
   return (
@@ -585,7 +3896,10 @@ function ClientsPage({ segments }) {
 function ClientListPage() {
   return (
     <>
-      <PageHeading title="Clients" subtitle="Manage client accounts and their custom prompt libraries." />
+      <PageHeading
+        title="Clients"
+        showCopy={false}
+      />
       <div className={styles.statsGrid}>{[
         { value: '6', label: 'Total Clients', change: '+12%', tone: 'green', icon: FiBriefcase },
         { value: '5', label: 'Active Clients', change: '+8%', tone: 'blue', icon: FiUser },
@@ -617,7 +3931,10 @@ function ClientDetailPage() {
 function PerformancePage() {
   return (
     <>
-      <PageHeading title="Performance Analysis" subtitle="Advanced analytics and performance insights" />
+      <PageHeading
+        title="Performance Analytics"
+        showCopy={false}
+      />
       <div className={styles.statsGrid}>{[
         { value: '48', label: 'TOTAL PROMPTS', change: '+12%', tone: 'green', icon: FiFileText },
         { value: '32', label: 'TOTAL SUCCESSFUL PROMPTS', change: '+8%', tone: 'blue', icon: FiCheckCircle },
@@ -638,16 +3955,19 @@ function Toggle({ on = true }) {
 function SettingsPage() {
   return (
     <>
-      <PageHeading title="Profile & Settings" subtitle="manage your account setting and preference" actions={<button className={styles.notificationButton}><FiBell /></button>} />
+      <PageHeading
+        title="Profile & Settings"
+        showCopy={false}
+      />
       <div className={styles.settingsContainer}>
         <img src="/images/profile.jpg" alt="Olabanji David" className={styles.profileImage} />
         <h2>Personal Information</h2>
-        <div className={styles.settingsForm}><div className={styles.fullField}><FormInput label="Full Name" value="Olabanji David T." /></div><div className={styles.fullField}><FormInput label="Designation" value="Super Admin" /></div><FormInput label="Email Address" value="banjidhevid216@gmail.com" /><FormInput label="Phone Number" value="+234 811 474 6609" /><FormInput label="Nationality" value="Nigeria" /><FormInput label="State/Province" value="Lagos" /></div>
+        <div className={styles.settingsForm}><div className={styles.fullField}><FormInput label="Full Name" value="Olabanji David T." /></div><div className={styles.fullField}><FormInput label="Designation" value="Prompt Engineer" /></div><FormInput label="Email Address" value="banjidhevid216@gmail.com" /><FormInput label="Phone Number" value="+234 811 474 6609" /><FormInput label="Nationality" value="Nigeria" /><FormInput label="State/Province" value="Lagos" /></div>
         <PrimaryButton className={styles.saveSmall}>Save Changes</PrimaryButton>
         <h2 className={styles.settingsSectionTitle}>Security</h2>
         <div className={styles.securityFields}><FormInput label="Current Password" value="********" /><FormInput label="New Password" value="********" /><FormInput label="Confirm New Password" value="********" /></div>
         <PrimaryButton className={styles.saveSmall}>Save Changes</PrimaryButton>
-        <h2 className={styles.settingsSectionTitle}>Notification Preferencessss</h2>
+        <h2 className={styles.settingsSectionTitle}>Notification Preferences</h2>
         <div className={styles.notificationList}>{[
           ['Email Notifications', 'Receive updates via Email', true], ['Deadline Alerts', 'Get notified about upcoming deadlines', true], ['Escalation Notifications', 'Alert on new escalations', true], ['Team Activity', 'Updates on team performance', false],
         ].map(([title, subtitle, on]) => <div key={title}><span><strong>{title}</strong><small>{subtitle}</small></span><Toggle on={on} /></div>)}</div>
@@ -658,22 +3978,151 @@ function SettingsPage() {
 
 export default function PromptEngineerPortal() {
   const router = useRouter();
-  const segments = getSegments(router);
-  const title = titleForSegments(segments);
 
-  let page = <DashboardPage />;
-  if (segments[0] === 'prompt-library' && segments[1] === 'edit') page = <PromptEditorPage />;
-  else if (segments[0] === 'prompt-library' && segments[1] === 'new') page = <PromptEditorPage newPrompt />;
-  else if (segments[0] === 'prompt-library') page = <PromptLibraryPage segments={segments} />;
-  else if (segments[0] === 'testing') page = <TestingPage segments={segments} />;
-  else if (segments[0] === 'clients') page = <ClientsPage segments={segments} />;
-  else if (segments[0] === 'performance') page = <PerformancePage />;
-  else if (segments[0] === 'settings') page = <SettingsPage />;
+  const {
+    user,
+    logout,
+  } = useAuth();
+
+  const segments =
+    getSegments(router);
+
+  const section =
+    segments[0] ||
+    'dashboard';
+
+  useEffect(() => {
+    if (
+      user?.role &&
+      user.role !==
+        USER_ROLES.PROMPT_ENGINEER
+    ) {
+      router.replace(
+        getRoleHome(user.role)
+      );
+    }
+  }, [
+    router,
+    user?.role,
+  ]);
+
+  // Prompt-engineer content must never render
+  // for another workspace role while redirecting.
+  if (
+    user?.role !==
+    USER_ROLES.PROMPT_ENGINEER
+  ) {
+    return null;
+  }
+
+  const metadata =
+    ROLE_PAGE_META[
+      USER_ROLES.PROMPT_ENGINEER
+    ]?.[section] || [
+      'Prompt Engineer Workspace',
+      'Build, test, and manage ApplyLoop prompts.',
+    ];
+
+  const navigation =
+    (
+      ROLE_NAVIGATION[
+        USER_ROLES.PROMPT_ENGINEER
+      ] || []
+    ).map((item) => ({
+      ...item,
+      section:
+        item.href ===
+        '/prompt-engineer'
+          ? 'dashboard'
+          : String(item.href)
+              .split('?')[0]
+              .split('/')
+              .filter(Boolean)
+              .pop() ||
+            'dashboard',
+    }));
+
+  let page =
+    <DashboardPage />;
+
+  if (
+    segments[0] ===
+      'prompt-library' &&
+    segments[1] === 'edit'
+  ) {
+    page = <PromptEditorPage />;
+  } else if (
+    segments[0] ===
+      'prompt-library' &&
+    segments[1] === 'new'
+  ) {
+    page = (
+      <PromptEditorPage
+        newPrompt
+      />
+    );
+  } else if (
+    segments[0] ===
+    'prompt-library'
+  ) {
+    page = (
+      <PromptLibraryPage
+        segments={segments}
+      />
+    );
+  } else if (
+    segments[0] === 'testing'
+  ) {
+    page = (
+      <TestingPage
+        segments={segments}
+      />
+    );
+  } else if (
+    segments[0] === 'clients'
+  ) {
+    page = (
+      <ClientsPage
+        segments={segments}
+      />
+    );
+  } else if (
+    segments[0] ===
+    'performance'
+  ) {
+    page = <PerformancePage />;
+  } else if (
+    segments[0] === 'settings'
+  ) {
+    page = <SettingsPage />;
+  }
 
   return (
     <>
-      <Head><title>{title} | ApplyLoop</title><meta name="description" content="ApplyLoop Prompt Engineer workspace" /></Head>
-      <PromptEngineerShell segments={segments}>{page}</PromptEngineerShell>
+      <Head>
+        <title>
+          {metadata[0]} | ApplyLoop
+        </title>
+
+        <meta
+          name="description"
+          content={metadata[1]}
+        />
+      </Head>
+
+      <WorkspaceShell
+        navigation={navigation}
+        activeSection={section}
+        homeHref="/prompt-engineer"
+        title={metadata[0]}
+        subtitle={metadata[1]}
+        workspaceLabel="Prompt Workspace"
+        roleLabel="Prompt Engineer"
+        user={user}
+        onLogout={logout}
+      >
+        {page}
+      </WorkspaceShell>
     </>
   );
 }

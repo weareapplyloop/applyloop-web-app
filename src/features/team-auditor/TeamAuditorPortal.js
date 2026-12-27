@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Head from 'next/head';
-import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
   FiAlertCircle,
@@ -8,7 +7,6 @@ import {
   FiAlertTriangle,
   FiArrowLeft,
   FiBarChart2,
-  FiBell,
   FiCheck,
   FiCheckCircle,
   FiCheckSquare,
@@ -17,17 +15,13 @@ import {
   FiDownload,
   FiFileText,
   FiFilter,
-  FiHome,
   FiInfo,
   FiLink,
-  FiLogOut,
-  FiMenu,
   FiMessageSquare,
   FiPlay,
   FiSearch,
   FiSend,
   FiShield,
-  FiSliders,
   FiTarget,
   FiTrendingUp,
   FiUser,
@@ -36,26 +30,18 @@ import {
   FiXCircle,
   FiZap,
 } from 'react-icons/fi';
+import { createClient } from '../../lib/supabase/client';
 import { useAuth } from '../../shared/context/AuthContext';
+import {
+  getRoleHome,
+  ROLE_NAVIGATION,
+  ROLE_PAGE_META,
+  USER_ROLES,
+} from '../../shared/config/roles';
+import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
-
-const NAV_ITEMS = [
-  { key: 'dashboard', label: 'Dashboard', href: '/team-auditor', icon: FiHome },
-  { key: 'queue', label: 'Audit Queue', href: '/team-auditor/audit-queue', icon: FiCheckSquare, count: 24 },
-  { key: 'ai', label: 'AI Auditing System', href: '/team-auditor/ai-auditing-system', icon: FiClipboardLike },
-  { key: 'reviews', label: 'Application Reviews', href: '/team-auditor/application-reviews', icon: FiFileText },
-  { key: 'quality', label: 'Team Quality Scores', href: '/team-auditor/team-quality-scores', icon: FiUsers },
-  { key: 'complaints', label: 'Client Complaints', href: '/team-auditor/client-complaints', icon: FiMessageSquare, count: 2 },
-  { key: 'reports', label: 'Audit Report', href: '/team-auditor/audit-report', icon: FiBarChart2 },
-  { key: 'analytics', label: 'Analytics and Trends', href: '/team-auditor/analytics-and-trends', icon: FiTrendingUp },
-  { key: 'settings', label: 'Profile and Settings', href: '/team-auditor/profile-settings', icon: FiSliders },
-];
-
-function FiClipboardLike(props) {
-  return <FiCheckSquare {...props} />;
-}
 
 const routeToSection = (segments) => {
   const section = Array.isArray(segments) ? segments[0] : segments;
@@ -108,13 +94,98 @@ const recentQualityIssues = [
   { id: 'NCR-144', status: 'pending', tone: 'red', title: 'Missing keyword optimization in resume', applicant: 'Applicant: David Park', time: '1 day ago' },
 ];
 
-const auditQueueList = [
-  { id: 'AUD-2847', level: 'HIGH', title: 'Senior Software Engineer', client: 'Olabanji David T.', owner: 'Sarah Mitchell', age: '2 hours ago', source: 'Random Audit' },
-  { id: 'AUD-2846', level: 'HIGH', title: 'Product Manager', client: 'Jonny Syndy', owner: 'Marcus Johnson', age: '3 hours ago', source: 'Client Complaint' },
-  { id: 'AUD-2845', level: 'MEDIUM', title: 'Financial Analyst', client: 'Jonny Syndy', owner: 'Emma Chen', age: '5 hours ago', source: 'Quality Query' },
-  { id: 'AUD-2844', level: 'MEDIUM', title: 'Data Scientist', client: 'Jonny Syndy', owner: 'David Park', age: '6 hours ago', source: 'Random Audit' },
-  { id: 'AUD-2843', level: 'LOW', title: 'DevOps Engineer', client: 'Jonny Syndy', owner: 'Lisa Anderson', age: '8 hours ago', source: 'Scheduled Review' },
-];
+const AUDIT_SOURCE_LABELS = {
+  random_audit: 'Random Audit',
+  client_complaint: 'Client Complaint',
+  quality_query: 'Quality Query',
+  scheduled_review: 'Scheduled Review',
+  manual: 'Manual Review',
+};
+
+function formatAuditAge(value) {
+  const createdAt =
+    new Date(value).getTime();
+
+  if (
+    Number.isNaN(createdAt)
+  ) {
+    return '';
+  }
+
+  const minutes =
+    Math.max(
+      0,
+      Math.floor(
+        (Date.now() - createdAt) /
+          60000
+      )
+    );
+
+  if (minutes < 1) {
+    return 'Just now';
+  }
+
+  if (minutes < 60) {
+    return `${minutes} minute${
+      minutes === 1 ? '' : 's'
+    } ago`;
+  }
+
+  const hours =
+    Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours} hour${
+      hours === 1 ? '' : 's'
+    } ago`;
+  }
+
+  const days =
+    Math.floor(hours / 24);
+
+  return `${days} day${
+    days === 1 ? '' : 's'
+  } ago`;
+}
+
+function formatAuditQueueItem(
+  audit
+) {
+  return {
+    id: audit.id,
+    displayId:
+      audit.displayId ||
+      `AUD-${String(audit.id)
+        .slice(0, 8)
+        .toUpperCase()}`,
+    level:
+      String(
+        audit.priority ||
+        'medium'
+      ).toUpperCase(),
+    title:
+      audit.application
+        ?.position ||
+      'Application',
+    client:
+      audit.application
+        ?.client?.name ||
+      'Client',
+    owner:
+      audit.application
+        ?.createdBy?.name ||
+      'Applicant',
+    age:
+      formatAuditAge(
+        audit.createdAt
+      ),
+    source:
+      AUDIT_SOURCE_LABELS[
+        audit.source
+      ] ||
+      'Manual Review',
+  };
+}
 
 const applicationReviewRows = [
   { id: 'APP-2847', client: 'Maya Patel', applicant: 'Olabanji David', chief: 'Raya Dava', quality: 'Excellent', qualityTone: 'green', date: '2026-05-23', status: 'Passed', statusTone: 'green' },
@@ -162,69 +233,37 @@ const complaints = [
 
 const chartWeeks = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6'];
 
-function Sidebar({ current, open, onClose, basePath = '/team-auditor' }) {
-  const { user, logout } = useAuth();
-  const [profileOpen, setProfileOpen] = useState(false);
-
-  const handleLogout = async () => {
-    setProfileOpen(false);
-    onClose?.();
-    await logout();
-  };
+function PageTitle({
+  title,
+  subtitle,
+  action,
+  showCopy = false,
+}) {
+  if (
+    !showCopy &&
+    !action
+  ) {
+    return null;
+  }
 
   return (
-    <aside className={cx(styles.sidebar, open && styles.sidebarOpen)}>
-      <div className={styles.logoWrap}>
-        <img src="/logo.svg" alt="ApplyLoop" />
-        <span>ApplyLoop</span>
-      </div>
-      <nav className={styles.nav}>
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link key={item.key} href={item.href.replace('/team-auditor', basePath)} className={cx(styles.navItem, current === item.key && styles.navActive)} onClick={onClose}>
-              <Icon />
-              <span>{item.label}</span>
-              {item.count ? <b>{item.count}</b> : null}
-            </Link>
-          );
-        })}
-      </nav>
-      <div className={styles.sidebarProfile}>
-        <button
-          type="button"
-          className={styles.sidebarUser}
-          onClick={() => setProfileOpen((value) => !value)}
-          aria-expanded={profileOpen}
-          aria-label="Open account menu"
-        >
-          <img src="/images/team-auditor-profile.png" alt={user?.name || 'Team Lead'} />
-          <div>
-            <strong>{user?.name || 'Team Lead'}</strong>
-            <span>Administrator</span>
-          </div>
-          <FiChevronDown className={cx(styles.profileChevron, profileOpen && styles.profileChevronOpen)} />
-        </button>
-        {profileOpen ? (
-          <div className={styles.sidebarProfileMenu}>
-            <button type="button" onClick={handleLogout}>
-              <FiLogOut />
-              <span>Sign out</span>
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </aside>
-  );
-}
+    <div
+      className={cx(
+        styles.pageTitle,
+        !showCopy &&
+          styles.pageTitleActionsOnly
+      )}
+    >
+      {showCopy && (
+        <div>
+          <h1>{title}</h1>
 
-function PageTitle({ title, subtitle, action }) {
-  return (
-    <div className={styles.pageTitle}>
-      <div>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
+          {subtitle && (
+            <p>{subtitle}</p>
+          )}
+        </div>
+      )}
+
       {action}
     </div>
   );
@@ -337,7 +376,7 @@ function QueueStatusBadge({ level }) {
   return <Badge tone={tone}>{level}</Badge>;
 }
 
-function DashboardPage({ openAudit, openBreakdown }) {
+function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading, auditQueueError }) {
   return (
     <div className={styles.stack}>
       <PageTitle
@@ -403,10 +442,25 @@ function DashboardPage({ openAudit, openBreakdown }) {
           <Card>
             <div className={styles.sectionHead}><div><h2>Audit Queue</h2><p>Applications pending review</p></div></div>
             <div className={styles.queueMiniList}>
-              {auditQueueList.map((item) => (
+              {auditQueueLoading ? (
+                <div className={styles.queueMiniItem}>
+                  <p>Loading audit queue...</p>
+                </div>
+              ) : null}
+              {auditQueueError ? (
+                <div className={styles.queueMiniItem}>
+                  <p>{auditQueueError}</p>
+                </div>
+              ) : null}
+              {!auditQueueLoading && !auditQueueError && auditQueue.length === 0 ? (
+                <div className={styles.queueMiniItem}>
+                  <p>No applications pending review.</p>
+                </div>
+              ) : null}
+              {auditQueue.map((item) => (
                 <div key={item.id} className={styles.queueMiniItem}>
                   <div>
-                    <div className={styles.queueMiniTop}><strong>{item.id}</strong><QueueStatusBadge level={item.level} /></div>
+                    <div className={styles.queueMiniTop}><strong>{item.displayId}</strong><QueueStatusBadge level={item.level} /></div>
                     <h3>{item.title}</h3>
                     <p>{item.client}</p>
                     <div className={styles.queueMiniMeta}><span><FiUser /> {item.owner}</span><span><FiClock /> {item.age}</span><span><FiInfo /> {item.source}</span></div>
@@ -476,17 +530,32 @@ function DashboardPage({ openAudit, openBreakdown }) {
   );
 }
 
-function AuditQueuePage({ openAudit }) {
+function AuditQueuePage({ openAudit, auditQueue, auditQueueLoading, auditQueueError }) {
   return (
     <div className={styles.stack}>
       <PageTitle title="Audit Queue" subtitle="Applications pending audit review" />
       <Card className={styles.queueHeaderCard}>
         <div className={styles.tableSectionTitle}><h2>Audit Queue</h2><p>Applications pending review</p></div>
         <div className={styles.queuePageList}>
-          {auditQueueList.map((item) => (
+          {auditQueueLoading ? (
+            <div className={styles.queuePageRow}>
+              <p>Loading audit queue...</p>
+            </div>
+          ) : null}
+          {auditQueueError ? (
+            <div className={styles.queuePageRow}>
+              <p>{auditQueueError}</p>
+            </div>
+          ) : null}
+          {!auditQueueLoading && !auditQueueError && auditQueue.length === 0 ? (
+            <div className={styles.queuePageRow}>
+              <p>No applications pending review.</p>
+            </div>
+          ) : null}
+          {auditQueue.map((item) => (
             <div className={styles.queuePageRow} key={item.id}>
               <div>
-                <div className={styles.queueMiniTop}><strong>{item.id}</strong><QueueStatusBadge level={item.level} /></div>
+                <div className={styles.queueMiniTop}><strong>{item.displayId}</strong><QueueStatusBadge level={item.level} /></div>
                 <h3>{item.title}</h3>
                 <p>Client: {item.client}</p>
                 <div className={styles.queueMiniMeta}><span><FiUser /> {item.owner}</span><span><FiClock /> {item.age}</span><span><FiInfo /> {item.source}</span></div>
@@ -501,75 +570,421 @@ function AuditQueuePage({ openAudit }) {
   );
 }
 
-function AuditQueueDetailPage({ openModal }) {
+function AuditQueueDetailPage({
+  audit,
+  loading,
+  error,
+  openModal,
+  onBack,
+}) {
+  if (loading) {
+    return (
+      <div className={styles.stack}>
+        <PageTitle
+          title="Audit Queue"
+          subtitle="Applications pending audit review"
+        />
+        <button
+          className={styles.backLink}
+          onClick={onBack}
+        >
+          <FiArrowLeft /> Back
+        </button>
+        <Card className={styles.detailPanel}>
+          <p>Loading audit...</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.stack}>
+        <PageTitle
+          title="Audit Queue"
+          subtitle="Applications pending audit review"
+        />
+        <button
+          className={styles.backLink}
+          onClick={onBack}
+        >
+          <FiArrowLeft /> Back
+        </button>
+        <Card className={styles.detailPanel}>
+          <p>{error}</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!audit) {
+    return null;
+  }
+
+  const application =
+    audit.application || {};
+
+  const preferences =
+    Array.isArray(
+      application.preferences
+    )
+      ? application.preferences
+      : [];
+
+  const jobDetails =
+    Array.isArray(
+      application.jobDetails
+    )
+      ? application.jobDetails
+      : [];
+
+  const otherDetails =
+    Array.isArray(
+      application.otherDetails
+    )
+      ? application.otherDetails
+      : [];
+
   return (
     <div className={styles.stack}>
-      <PageTitle title="Audit Queue" subtitle="Applications pending audit review" />
-      <button className={styles.backLink}><FiArrowLeft /> Back</button>
+      <PageTitle
+        title="Audit Queue"
+        subtitle="Applications pending audit review"
+      />
+
+      <button
+        className={styles.backLink}
+        onClick={onBack}
+      >
+        <FiArrowLeft /> Back
+      </button>
+
       <div className={styles.detailGrid}>
         <Card className={styles.detailPanel}>
           <h2>Job Details</h2>
+
           <div className={styles.detailStack}>
-            <div><label>Audit ID</label><strong>AUD-2847</strong></div>
-            <div><label>Client</label><strong>Olabanji David T.</strong></div>
-            <div><label>Applicant</label><strong>Sarah Mitchell</strong></div>
-            <div><label>Chief Applicant</label><strong>Marcus Johnson</strong></div>
-          </div>
-          <hr className={styles.detailDivider} />
-          <div className={styles.detailStack}>
-            <div><label>Job Title</label><strong>Senior Software Engineer</strong></div>
-            <div><label>Company</label><strong>Amazon Web Services</strong></div>
             <div>
-              <label>Job Description</label>
-              <div className={styles.notesBox}>Looking for an experienced Senior Software Engineer to join our cloud infrastructure team. Must have 5+ years of experience with distributed systems, Python, and AWS services. Strong background in system design and scalability required.</div>
+              <label>Audit ID</label>
+              <strong>
+                {audit.displayId}
+              </strong>
             </div>
+
             <div>
-              <label>Client Preferences</label>
-              <ul className={styles.preferenceList}>
-                <li><FiCheckCircle /> Emphasize cloud architecture experience</li>
-                <li><FiCheckCircle /> Include specific AWS certifications</li>
-                <li><FiCheckCircle /> Highlight system design projects</li>
-              </ul>
+              <label>Client</label>
+              <strong>
+                {application.client
+                  ?.name ||
+                  'Client'}
+              </strong>
+            </div>
+
+            <div>
+              <label>Applicant</label>
+              <strong>
+                {application.applicant
+                  ?.name ||
+                  'Not assigned'}
+              </strong>
+            </div>
+
+            <div>
+              <label>
+                Chief Applicant
+              </label>
+              <strong>
+                {application
+                  .chiefApplicant
+                  ?.name ||
+                  'Not assigned'}
+              </strong>
+            </div>
+          </div>
+
+          <hr
+            className={
+              styles.detailDivider
+            }
+          />
+
+          <div className={styles.detailStack}>
+            <div>
+              <label>Job Title</label>
+              <strong>
+                {application.position ||
+                  'Not recorded'}
+              </strong>
+            </div>
+
+            <div>
+              <label>Company</label>
+              <strong>
+                {application.company ||
+                  'Not recorded'}
+              </strong>
+            </div>
+
+            <div>
+              <label>
+                Job Description
+              </label>
+              <div
+                className={
+                  styles.notesBox
+                }
+              >
+                {jobDetails.length
+                  ? jobDetails.join(
+                      ' • '
+                    )
+                  : 'No job details recorded.'}
+              </div>
+            </div>
+
+            <div>
+              <label>
+                Client Preferences
+              </label>
+
+              {preferences.length ? (
+                <ul
+                  className={
+                    styles.preferenceList
+                  }
+                >
+                  {preferences.map(
+                    (preference) => (
+                      <li
+                        key={
+                          preference
+                        }
+                      >
+                        <FiCheckCircle />
+                        {preference}
+                      </li>
+                    )
+                  )}
+                </ul>
+              ) : (
+                <div
+                  className={
+                    styles.notesBox
+                  }
+                >
+                  No client preferences
+                  recorded.
+                </div>
+              )}
             </div>
           </div>
         </Card>
 
-        <div className={styles.detailRightColumn}>
-          <Card className={styles.detailPanel}>
+        <div
+          className={
+            styles.detailRightColumn
+          }
+        >
+          <Card
+            className={
+              styles.detailPanel
+            }
+          >
             <h2>Submitted Assets</h2>
-            <div className={cx(styles.assetCard, styles.assetCardBlue)}>
+
+            <div
+              className={cx(
+                styles.assetCard,
+                styles.assetCardBlue
+              )}
+            >
               <div>
-                <strong><FiFileText /> Resume Used</strong>
-                <p>sarah_mitchell_resume_v3.pdf</p>
-                <small>Last modified: May 28, 2026</small>
+                <strong>
+                  <FiFileText /> Resume
+                  Used
+                </strong>
+
+                <p>
+                  {application.resume
+                    ?.name ||
+                    'No resume recorded'}
+                </p>
+
+                <small>
+                  {application.resume
+                    ?.path
+                    ? 'Stored document available'
+                    : 'No stored file path'}
+                </small>
               </div>
-              <button className={styles.linkButton}>View</button>
+
+              <button
+                className={
+                  styles.linkButton
+                }
+                disabled={
+                  !application.resume
+                    ?.path
+                }
+              >
+                View
+              </button>
             </div>
-            <div className={cx(styles.assetCard, styles.assetCardGreen)}>
+
+            <div
+              className={cx(
+                styles.assetCard,
+                styles.assetCardGreen
+              )}
+            >
               <div>
-                <strong><FiFileText /> Cover Letter Used</strong>
-                <p>cover_letter_aws_senior_swe.pdf</p>
-                <small>Tailored for this position</small>
+                <strong>
+                  <FiFileText /> Cover
+                  Letter Used
+                </strong>
+
+                <p>
+                  {application
+                    .coverLetter?.name ||
+                    'No cover letter recorded'}
+                </p>
+
+                <small>
+                  {application
+                    .coverLetter?.path
+                    ? 'Stored document available'
+                    : 'No stored file path'}
+                </small>
               </div>
-              <button className={styles.linkButton}>View</button>
+
+              <button
+                className={
+                  styles.linkButton
+                }
+                disabled={
+                  !application
+                    .coverLetter?.path
+                }
+              >
+                View
+              </button>
             </div>
-            <div className={styles.atsCard}>
-              <div className={styles.atsScoreTop}><span>ATS Match Score</span><strong>94%</strong></div>
-              <div className={styles.progress}><i className={styles.progress_green} style={{ width: '94%' }} /></div>
+
+            <div
+              className={
+                styles.atsCard
+              }
+            >
+              <div
+                className={
+                  styles.atsScoreTop
+                }
+              >
+                <span>
+                  ATS Match Score
+                </span>
+                <strong>
+                  Not available
+                </strong>
+              </div>
+
+              <div
+                className={
+                  styles.progress
+                }
+              >
+                <i
+                  className={
+                    styles.progress_green
+                  }
+                  style={{
+                    width: '0%',
+                  }}
+                />
+              </div>
             </div>
+
             <div>
-              <label>Submission Notes</label>
-              <div className={styles.notesBox}>Resume customized to emphasize AWS cloud architecture experience. Added recent certification achievements. Cover letter highlights distributed systems projects matching job requirements.</div>
+              <label>
+                Submission Notes
+              </label>
+
+              <div
+                className={
+                  styles.notesBox
+                }
+              >
+                {otherDetails.length
+                  ? otherDetails.join(
+                      ' • '
+                    )
+                  : application.feedback ||
+                    'No submission notes recorded.'}
+              </div>
             </div>
           </Card>
 
-          <Card className={styles.detailPanel}>
-            <h2 className={styles.centerText}>Audit Actions</h2>
-            <div className={styles.actionGrid}>
-              <Button tone="success" icon={FiCheckCircle} onClick={() => openModal('pass')}>Pass Audit</Button>
-              <Button tone="warning" icon={FiAlertCircle} onClick={() => openModal('query')}>Raise Query</Button>
-              <Button tone="primary" icon={FiSend} onClick={() => openModal('correction')}>Request Correction</Button>
-              <Button tone="danger" icon={FiAlertCircle} onClick={() => openModal('escalate')}>Escalate Case</Button>
+          <Card
+            className={
+              styles.detailPanel
+            }
+          >
+            <h2
+              className={
+                styles.centerText
+              }
+            >
+              Audit Actions
+            </h2>
+
+            <div
+              className={
+                styles.actionGrid
+              }
+            >
+              <Button
+                tone="success"
+                icon={FiCheckCircle}
+                onClick={() =>
+                  openModal('pass')
+                }
+              >
+                Pass Audit
+              </Button>
+
+              <Button
+                tone="warning"
+                icon={FiAlertCircle}
+                onClick={() =>
+                  openModal('query')
+                }
+              >
+                Raise Query
+              </Button>
+
+              <Button
+                tone="primary"
+                icon={FiSend}
+                onClick={() =>
+                  openModal(
+                    'correction'
+                  )
+                }
+              >
+                Request Correction
+              </Button>
+
+              <Button
+                tone="danger"
+                icon={FiAlertCircle}
+                onClick={() =>
+                  openModal(
+                    'escalate'
+                  )
+                }
+              >
+                Escalate Case
+              </Button>
             </div>
           </Card>
         </div>
@@ -742,17 +1157,20 @@ function SliderRow({ label, value, tone = 'blue' }) {
   return <div className={styles.sliderRow}><label>{label}</label><div><span><i className={styles[`slider_${tone}`]} style={{ width: `${value}%` }} /><b style={{ left: `${value}%` }} /></span><strong className={tone === 'green' ? styles.greenText : styles.blueText}>{value}%</strong></div></div>;
 }
 
-function PersonalSettings() {
-  return <div className={styles.profileForm}><div className={styles.formGrid}><FormField label="Full Name" full><input value="Olabanji David T." readOnly /></FormField><FormField label="Designation" full><input value="Chief Applicant" readOnly /></FormField><FormField label="Email Address"><input value="banjidhevid216@gmail.com" readOnly /></FormField><FormField label="Phone Number"><input value="+234 811 474 6609" readOnly /></FormField><FormField label="Nationality"><input value="Nigeria" readOnly /></FormField><FormField label="State/Province"><input value="Lagos" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Security</h2><div className={styles.formGrid}><FormField label="Current Password" full><input type="password" value="password" readOnly /></FormField><FormField label="New Password" full><input type="password" value="password" readOnly /></FormField><FormField label="Confirm New Password" full><input type="password" value="password" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Notification Preferencessss</h2><div className={styles.notificationList}>{[['Email Notifications', 'Receive updates via Email', true], ['Deadline Alerts', 'Get notified about upcoming deadlines', true], ['Escalation Notifications', 'Alert on new escalations', true], ['Team Activity', 'Updates on team performance', false]].map(([title, detail, enabled]) => <div key={title}><span><strong>{title}</strong><small>{detail}</small></span><Toggle enabled={enabled} /></div>)}</div></div>;
+function PersonalSettings({ designation = 'Team Auditor' }) {
+  return <div className={styles.profileForm}><div className={styles.formGrid}><FormField label="Full Name" full><input value="Olabanji David T." readOnly /></FormField><FormField label="Designation" full><input value={designation} readOnly /></FormField><FormField label="Email Address"><input value="banjidhevid216@gmail.com" readOnly /></FormField><FormField label="Phone Number"><input value="+234 811 474 6609" readOnly /></FormField><FormField label="Nationality"><input value="Nigeria" readOnly /></FormField><FormField label="State/Province"><input value="Lagos" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Security</h2><div className={styles.formGrid}><FormField label="Current Password" full><input type="password" value="password" readOnly /></FormField><FormField label="New Password" full><input type="password" value="password" readOnly /></FormField><FormField label="Confirm New Password" full><input type="password" value="password" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Notification Preferences</h2><div className={styles.notificationList}>{[['Email Notifications', 'Receive updates via Email', true], ['Deadline Alerts', 'Get notified about upcoming deadlines', true], ['Escalation Notifications', 'Alert on new escalations', true], ['Team Activity', 'Updates on team performance', false]].map(([title, detail, enabled]) => <div key={title}><span><strong>{title}</strong><small>{detail}</small></span><Toggle enabled={enabled} /></div>)}</div></div>;
 }
 
 function AuditRulesSettings() {
   return <div className={styles.rulesStack}><Card className={styles.settingsPanel}><div className={styles.panelHeading}><FiInfo /><h2>Audit Rules</h2></div><div className={styles.twoColumnCompact}><SliderRow label="Random Audit Percentage" value={85} /><SliderRow label="Premium Client Audit Rate" value={30} /><FormField label="Minimum Audit Score"><input value="85" readOnly /><small>Minimum score required to pass audit</small></FormField></div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><FiShield /><h2>Quality Thresholds</h2></div><div className={styles.twoColumnCompact}><SliderRow label="Overall Pass Threshold" value={90} tone="green" /><SliderRow label="ATS Compliance Threshold" value={95} tone="green" /><SliderRow label="Resume Quality Threshold" value={88} /><SliderRow label="Cover Letter Quality Threshold" value={85} /></div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><h2>Compliance Policies</h2></div><div className={styles.policyList}>{[['Mandatory ATS Check', 'Require ATS compliance check before submission'], ['Client Preference Validation', 'Verify adherence to client-specific requirements'], ['Dual Review for Premium Clients', 'Require two auditors for premium tier applications']].map(([title, detail]) => <div key={title}><span><strong>{title}</strong><small>{detail}</small></span><Toggle /></div>)}</div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><h2>Escalation Rules</h2></div><div className={styles.twoColumnCompact}><FormField label="Auto-Escalate Score Threshold"><input value="70" readOnly /><small>Automatically escalate if quality score falls below this threshold</small></FormField><FormField label="Escalate After Query Count"><input value="3" readOnly /><small>Escalate applicant after this many quality queries</small></FormField></div><div className={styles.criticalRule}><span><strong>Auto-Escalate Critical Client Issues</strong><small>Immediately escalate any premium/critical client complaints</small></span><Toggle red /></div></Card></div>;
 }
 
-function SettingsPage() {
+function SettingsPage({ designation = 'Team Auditor' }) {
   const [tab, setTab] = useState('personal');
-  return <div className={styles.stack}><PageTitle title="Profile & Settings" subtitle="manage your account setting and preference" action={<button className={styles.bell}><FiBell /></button>} /><img src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Location & Work Authorization</button></div>{tab === 'personal' ? <PersonalSettings /> : <AuditRulesSettings />}</div>;
+  return <div className={styles.stack}><PageTitle
+      title="Profile & Settings"
+      subtitle="Manage your account settings and preferences."
+    /><img src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Audit Rules</button></div>{tab === 'personal' ? <PersonalSettings designation={designation} /> : <AuditRulesSettings />}</div>;
 }
 
 function Modal({ title, subtitle, children, footer, onClose, wide = false }) {
@@ -765,11 +1183,220 @@ function ReportModal({ type, onClose }) {
   return <Modal title={title} onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Generate & Download</Button></>}><div className={styles.reportModalBanner}><strong>{innerTitle}</strong><span>Configure report parameters and export format</span></div><FormField label="Date Range"><select><option>Today</option><option>Last 7 Days</option><option>This Month</option></select></FormField><div><span className={styles.fieldTitle}>Export Format</span><div className={styles.formatGrid}><button className={styles.formatSelected}><FiFileText /><span>PDF</span></button><button><FiFileText /><span>Excel</span></button><button><FiBarChart2 /><span>CSV</span></button></div></div><label className={styles.checkbox}><input type="checkbox" defaultChecked /> Include charts and visualizations</label><label className={styles.checkbox}><input type="checkbox" defaultChecked /> Include executive summary</label></Modal>;
 }
 
-function ActionModal({ type, onClose }) {
-  if (type === 'pass') return <Modal title="Pass Audit" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="success">Pass Audit</Button></>}><div className={cx(styles.actionBanner, styles.actionGreen)}><FiCheckCircle /><span><strong>Audit Assessment</strong><small>You are about to mark application AUD-8382 as passed.</small></span></div><FormField label="Quality Score (0-100)"><div className={styles.scoreSlider}><input type="range" defaultValue="100" /><strong>100</strong></div></FormField><FormField label="Audit Comments"><textarea rows="5" placeholder="Add any notes about the quality assessment..." /></FormField></Modal>;
-  if (type === 'query') return <Modal title="Raise Quality Query" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="warning">Raise Query</Button></>}><div className={cx(styles.actionBanner, styles.actionOrange)}><FiAlertCircle /><span><strong>Quality Issue Detected</strong><small>Document the quality concern for application AUD-8382.</small></span></div><div className={styles.formGrid}><FormField label="Query Category"><select><option>Select Category</option></select></FormField><FormField label="Severity Level"><select><option>Medium</option></select></FormField><FormField label="Issue Description" full><textarea rows="6" placeholder="Describe the quality issue in detail..." /></FormField><FormField label="Response Due Date" full><input /></FormField></div></Modal>;
-  if (type === 'correction') return <Modal title="Request Correction" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Send Request</Button></>}><div className={cx(styles.actionBanner, styles.actionBlue)}><FiSend /><span><strong>Correction Required</strong><small>Request corrections for application AUD-8382.</small></span></div><div className={styles.formGrid}><FormField label="Assign To"><input /></FormField><FormField label="Priority"><input /></FormField><FormField label="Required Corrections" full><textarea rows="7" placeholder="List specific corrections needed..." /></FormField></div></Modal>;
-  if (type === 'escalate') return <Modal title="Escalate Case" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="danger">Escalate Now</Button></>}><div className={cx(styles.actionBanner, styles.actionRed)}><FiAlertCircle /><span><strong>Critical Issue - Escalation Required</strong><small>Escalate application AUD-8382 to senior management.</small></span></div><div className={styles.formGrid}><FormField label="Escalate To"><input /></FormField><FormField label="Urgency Level"><input /></FormField><FormField label="Escalation Reason" full><textarea rows="7" placeholder="Explain why this case requires escalation..." /></FormField></div></Modal>;
+function ActionModal({
+  type,
+  audit,
+  onClose,
+  onPassed,
+}) {
+  const [qualityScore, setQualityScore] =
+    useState(100);
+  const [comments, setComments] =
+    useState('');
+  const [submitting, setSubmitting] =
+    useState(false);
+  const [submitError, setSubmitError] =
+    useState('');
+
+  const handlePassAudit =
+    async () => {
+      if (!audit?.id) {
+        setSubmitError(
+          'The audit could not be identified.'
+        );
+        return;
+      }
+
+      try {
+        setSubmitting(true);
+        setSubmitError('');
+
+        const supabase =
+          createClient();
+
+        const {
+          data: {
+            session,
+          },
+          error: sessionError,
+        } =
+          await supabase.auth
+            .getSession();
+
+        if (
+          sessionError ||
+          !session?.access_token
+        ) {
+          throw new Error(
+            'Your session could not be verified.'
+          );
+        }
+
+        const response =
+          await fetch(
+            `/api/audits/${encodeURIComponent(
+              audit.id
+            )}/approve`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization:
+                  `Bearer ${session.access_token}`,
+                'Content-Type':
+                  'application/json',
+              },
+              body:
+                JSON.stringify({
+                  qualityScore,
+                  comments,
+                }),
+            }
+          );
+
+        const body =
+          await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            body.error ||
+              'The audit could not be passed.'
+          );
+        }
+
+        await onPassed?.(
+          body.audit
+        );
+
+        onClose();
+      } catch (error) {
+        setSubmitError(
+          error.message ||
+            'The audit could not be passed.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+  if (type === 'pass') {
+    return (
+      <Modal
+        title="Pass Audit"
+        onClose={onClose}
+        footer={
+          <>
+            <Button
+              tone="outline"
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+
+            <Button
+              tone="success"
+              onClick={
+                handlePassAudit
+              }
+              disabled={
+                submitting
+              }
+            >
+              {submitting
+                ? 'Passing...'
+                : 'Pass Audit'}
+            </Button>
+          </>
+        }
+      >
+        <div
+          className={cx(
+            styles.actionBanner,
+            styles.actionGreen
+          )}
+        >
+          <FiCheckCircle />
+
+          <span>
+            <strong>
+              Audit Assessment
+            </strong>
+
+            <small>
+              You are about to mark
+              application{' '}
+              {audit?.displayId ||
+                'audit'}{' '}
+              as passed.
+            </small>
+          </span>
+        </div>
+
+        <FormField
+          label="Quality Score (0-100)"
+        >
+          <div
+            className={
+              styles.scoreSlider
+            }
+          >
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={
+                qualityScore
+              }
+              onChange={(
+                event
+              ) =>
+                setQualityScore(
+                  Number(
+                    event.target
+                      .value
+                  )
+                )
+              }
+            />
+
+            <strong>
+              {qualityScore}
+            </strong>
+          </div>
+        </FormField>
+
+        <FormField
+          label="Audit Comments"
+        >
+          <textarea
+            rows="5"
+            value={comments}
+            maxLength="5000"
+            placeholder="Add any notes about the quality assessment..."
+            onChange={(
+              event
+            ) =>
+              setComments(
+                event.target.value
+              )
+            }
+          />
+        </FormField>
+
+        {submitError ? (
+          <p>
+            {submitError}
+          </p>
+        ) : null}
+      </Modal>
+    );
+  }
+
+  if (type === 'query') return <Modal title="Raise Quality Query" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="warning">Raise Query</Button></>}><div className={cx(styles.actionBanner, styles.actionOrange)}><FiAlertCircle /><span><strong>Quality Issue Detected</strong><small>Document the quality concern for this application.</small></span></div><div className={styles.formGrid}><FormField label="Query Category"><select><option>Select Category</option></select></FormField><FormField label="Severity Level"><select><option>Medium</option></select></FormField><FormField label="Issue Description" full><textarea rows="6" placeholder="Describe the quality issue in detail..." /></FormField><FormField label="Response Due Date" full><input /></FormField></div></Modal>;
+
+  if (type === 'correction') return <Modal title="Request Correction" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Send Request</Button></>}><div className={cx(styles.actionBanner, styles.actionBlue)}><FiSend /><span><strong>Correction Required</strong><small>Request corrections for this application.</small></span></div><div className={styles.formGrid}><FormField label="Assign To"><input /></FormField><FormField label="Priority"><input /></FormField><FormField label="Required Corrections" full><textarea rows="7" placeholder="List specific corrections needed..." /></FormField></div></Modal>;
+
+  if (type === 'escalate') return <Modal title="Escalate Case" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="danger">Escalate Now</Button></>}><div className={cx(styles.actionBanner, styles.actionRed)}><FiAlertCircle /><span><strong>Critical Issue - Escalation Required</strong><small>Escalate this application to senior management.</small></span></div><div className={styles.formGrid}><FormField label="Escalate To"><input /></FormField><FormField label="Urgency Level"><input /></FormField><FormField label="Escalation Reason" full><textarea rows="7" placeholder="Explain why this case requires escalation..." /></FormField></div></Modal>;
+
   return null;
 }
 
@@ -786,43 +1413,380 @@ function PayoutBreakdownModal({ row, onClose }) {
   return <Modal title={person.name} subtitle={person.role} onClose={onClose} wide footer={<><Button tone="outline" onClick={onClose}>Close</Button><Button>Approve Payout — $454.00</Button></>}><div className={styles.personModalHeader}><span className={styles.initialAvatar}>{person.name.split(' ').map((part) => part[0]).join('')}</span><div className={styles.personModalStats}><div><span>Quality Score</span><strong className={styles.greenText}>{person.score}</strong></div><div><span>Applications</span><strong>{person.applications}</strong></div><div><span>Pass Rate</span><strong>{person.pass}</strong></div><div><span>Trend</span><strong className={styles.greenText}>↗ +2.3%</strong></div></div></div><div className={styles.earningsTitle}><h3><FiCheckCircle /> Activities & Earnings</h3><strong>+$490.00</strong></div><div className={styles.earningList}>{[['Completed 15 application audits', 'Jun 12, 2026', 'Audit', '+$150.00'], ['Cover letter quality review (10 apps)', 'Jun 11, 2026', 'Review', '+$100.00'], ['Quality performance bonus — 96% pass rate', 'Jun 10, 2026', 'Bonus', '+$70.00'], ['Completed 12 application audits', 'Jun 9, 2026', 'Audit', '+$120.00'], ['Peer quality review session', 'Jun 8, 2026', 'Review', '+$50.00']].map(([title, date, tag, amount]) => <div key={title}><span><strong>{title}</strong><small><FiClock /> {date} <Badge tone="green">{tag}</Badge></small></span><b className={styles.greenText}>{amount}</b></div>)}</div><div className={styles.earningsTitle}><h3><FiAlertCircle /> Deductions</h3><strong className={styles.redText}>-36.00</strong></div><div className={styles.earningList}>{[['QRY-888 — Quality query not resolved within SLA', 'Jun 12, 2026', 'Quality', '$-20.00'], ['CMP-061 — Client complaint (generic content)', 'Jun 10, 2026', 'Complaint', '$-16.00']].map(([title, date, tag, amount]) => <div key={title}><span><strong>{title}</strong><small><FiClock /> {date} <Badge tone="orange">{tag}</Badge></small></span><b className={styles.redText}>{amount}</b></div>)}</div><div className={styles.payoutSummary}><h3>Payout Summary</h3><div><span>Gross Earnings</span><strong>+$490.00</strong></div><div><span>Total Deductions</span><strong className={styles.redText}>-36.00</strong></div><div className={styles.approvedPayout}><span>$ &nbsp; Approved Payout</span><strong>$454.00</strong></div><footer><span>Period: Jun 7 – Jun 13, 2026</span><b>Awaiting approval</b></footer></div></Modal>;
 }
 
-export default function TeamAuditorPortal({ basePath = '/team-auditor', portalTitle = 'Team Auditor' }) {
+export default function TeamAuditorPortal({
+  basePath = '/team-auditor',
+  portalTitle = 'Team Auditor',
+  requiredRole = 'team_auditor',
+}) {
   const router = useRouter();
+  const {
+    user,
+    logout,
+  } = useAuth();
+  const hasWorkspaceAccess =
+    user?.role === requiredRole;
   const segments = Array.isArray(router.query.section) ? router.query.section : router.query.section ? [router.query.section] : [];
   const section = routeToSection(segments);
+
+  const roleKey =
+    requiredRole ===
+    USER_ROLES.CHIEF_AUDITOR
+      ? USER_ROLES.CHIEF_AUDITOR
+      : USER_ROLES.TEAM_AUDITOR;
   const detailId = section === 'queue' && segments[1] ? segments[1] : null;
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [modal, setModal] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [auditQueue, setAuditQueue] = useState([]);
+  const [auditQueueLoading, setAuditQueueLoading] = useState(true);
+  const [auditQueueError, setAuditQueueError] = useState('');
+  const [auditDetail, setAuditDetail] = useState(null);
+  const [auditDetailLoading, setAuditDetailLoading] = useState(false);
+  const [auditDetailError, setAuditDetailError] = useState('');
 
-  const openAuditDetail = (id = 'AUD-2847') => router.push(`${basePath}/audit-queue/${id}`);
+  useEffect(() => {
+    if (
+      user?.role &&
+      !hasWorkspaceAccess
+    ) {
+      router.replace(
+        getRoleHome(user.role)
+      );
+    }
+  }, [
+    hasWorkspaceAccess,
+    router,
+    user?.role,
+  ]);
+
+  useEffect(() => {
+    if (!hasWorkspaceAccess) {
+      setAuditQueue([]);
+      setAuditQueueError('');
+      setAuditQueueLoading(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const loadAuditQueue = async () => {
+      try {
+        setAuditQueueLoading(true);
+        setAuditQueueError('');
+
+        const supabase =
+          createClient();
+
+        const {
+          data: {
+            session,
+          },
+          error: sessionError,
+        } =
+          await supabase.auth
+            .getSession();
+
+        if (
+          sessionError ||
+          !session?.access_token
+        ) {
+          throw new Error(
+            'Your session could not be verified.'
+          );
+        }
+
+        const response =
+          await fetch(
+            '/api/audits',
+            {
+              headers: {
+                Authorization:
+                  `Bearer ${session.access_token}`,
+              },
+            }
+          );
+
+        const body =
+          await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            body.error ||
+            'The audit queue could not be loaded.'
+          );
+        }
+
+        if (!cancelled) {
+          setAuditQueue(
+            (body.audits || []).map(
+              formatAuditQueueItem
+            )
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setAuditQueue([]);
+          setAuditQueueError(
+            error.message ||
+            'The audit queue could not be loaded.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setAuditQueueLoading(
+            false
+          );
+        }
+      }
+    };
+
+    loadAuditQueue();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasWorkspaceAccess]);
+
+  useEffect(() => {
+    if (
+      !hasWorkspaceAccess ||
+      !detailId
+    ) {
+      setAuditDetail(null);
+      setAuditDetailError('');
+      setAuditDetailLoading(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const loadAuditDetail =
+      async () => {
+        try {
+          setAuditDetailLoading(
+            true
+          );
+
+          setAuditDetailError('');
+
+          const supabase =
+            createClient();
+
+          const {
+            data: {
+              session,
+            },
+            error: sessionError,
+          } =
+            await supabase.auth
+              .getSession();
+
+          if (
+            sessionError ||
+            !session?.access_token
+          ) {
+            throw new Error(
+              'Your session could not be verified.'
+            );
+          }
+
+          const response =
+            await fetch(
+              `/api/audits/${encodeURIComponent(
+                detailId
+              )}`,
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${session.access_token}`,
+                },
+              }
+            );
+
+          const body =
+            await response.json();
+
+          if (!response.ok) {
+            throw new Error(
+              body.error ||
+                'The audit could not be loaded.'
+            );
+          }
+
+          if (!cancelled) {
+            setAuditDetail(
+              body.audit
+            );
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setAuditDetail(null);
+
+            setAuditDetailError(
+              error.message ||
+                'The audit could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setAuditDetailLoading(
+              false
+            );
+          }
+        }
+      };
+
+    loadAuditDetail();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    detailId,
+    hasWorkspaceAccess,
+  ]);
+
+  const openAuditDetail = (id) => {
+    if (!id) {
+      return router.push(
+        `${basePath}/audit-queue`
+      );
+    }
+
+    return router.push(
+      `${basePath}/audit-queue/${id}`
+    );
+  };
+
+  const handleAuditPassed =
+    async (passedAudit) => {
+      setAuditQueue(
+        (current) =>
+          current.filter(
+            (item) =>
+              item.id !==
+              passedAudit.id
+          )
+      );
+
+      setAuditDetail(
+        (current) =>
+          current?.id ===
+          passedAudit.id
+            ? {
+                ...current,
+                ...passedAudit,
+              }
+            : current
+      );
+
+      await router.push(
+        `${basePath}/audit-queue`
+      );
+    };
+
+  if (!hasWorkspaceAccess) {
+    return null;
+  }
+
+  const metadata =
+    ROLE_PAGE_META[
+      roleKey
+    ]?.[section] || [
+      portalTitle,
+      'Review audit operations and quality activity.',
+    ];
+
+  const navigation =
+    (
+      ROLE_NAVIGATION[
+        roleKey
+      ] || []
+    ).map((item) => {
+      const cleanHref =
+        String(item.href || '')
+          .split('?')[0]
+          .replace(/\/+$/, '');
+
+      const cleanHome =
+        String(basePath)
+          .replace(/\/+$/, '');
+
+      const routeSegment =
+        cleanHref === cleanHome
+          ? ''
+          : cleanHref
+              .split('/')
+              .filter(Boolean)
+              .pop();
+
+      const itemSection =
+        routeToSection(
+          routeSegment
+        );
+
+      return {
+        ...item,
+        section:
+          itemSection,
+        count:
+          itemSection === 'queue' &&
+          auditQueue.length > 0
+            ? auditQueue.length
+            : undefined,
+      };
+    });
 
   const page = {
-    dashboard: <DashboardPage openAudit={openAuditDetail} openBreakdown={(row) => { setSelected(row); setModal('payout'); }} />,
-    queue: detailId ? <AuditQueueDetailPage openModal={(type) => setModal(type)} /> : <AuditQueuePage openAudit={openAuditDetail} />,
+    dashboard: <DashboardPage openAudit={openAuditDetail} openBreakdown={(row) => { setSelected(row); setModal('payout'); }} auditQueue={auditQueue} auditQueueLoading={auditQueueLoading} auditQueueError={auditQueueError} />,
+    queue: detailId ? <AuditQueueDetailPage audit={auditDetail} loading={auditDetailLoading} error={auditDetailError} openModal={(type) => { setSelected(auditDetail); setModal(type); }} onBack={() => router.push(`${basePath}/audit-queue`)} /> : <AuditQueuePage openAudit={openAuditDetail} auditQueue={auditQueue} auditQueueLoading={auditQueueLoading} auditQueueError={auditQueueError} />,
     ai: <AiAuditingPage />,
     reviews: <ApplicationReviewsPage openReview={() => openAuditDetail('AUD-2847')} />,
     quality: <TeamQualityPage openBreakdown={(row) => { setSelected(row); setModal('payout'); }} />,
     complaints: <ComplaintsPage openModal={(type, item) => { setSelected(item); setModal(type); }} />,
     reports: <ReportsPage openReport={(type) => { setSelected(type); setModal('report'); }} />,
     analytics: <AnalyticsPage />,
-    settings: <SettingsPage />,
+    settings: (
+      <SettingsPage
+        designation={portalTitle}
+      />
+    ),
   }[section];
 
   return (
     <>
-      <Head><title>{portalTitle} | ApplyLoop</title></Head>
-      <div className={styles.app}>
-        {mobileOpen ? <button className={styles.backdrop} onClick={() => setMobileOpen(false)} aria-label="Close navigation" /> : null}
-        <Sidebar current={section} open={mobileOpen} onClose={() => setMobileOpen(false)} basePath={basePath} />
-        <main className={styles.main}>
-          <div className={styles.mobileHeader}><button onClick={() => setMobileOpen(true)}><FiMenu /></button><strong>ApplyLoop</strong><button><FiBell /></button></div>
-          <div className={styles.surface}>{page}</div>
-        </main>
-      </div>
+      <Head>
+        <title>
+          {metadata[0]} | ApplyLoop
+        </title>
+
+        <meta
+          name="description"
+          content={metadata[1]}
+        />
+      </Head>
+
+      <WorkspaceShell
+        navigation={navigation}
+        activeSection={section}
+        homeHref={basePath}
+        title={metadata[0]}
+        subtitle={metadata[1]}
+        workspaceLabel={
+          roleKey ===
+          USER_ROLES.CHIEF_AUDITOR
+            ? 'Chief Audit Workspace'
+            : 'Audit Workspace'
+        }
+        roleLabel={portalTitle}
+        user={user}
+        onLogout={logout}
+      >
+        {page}
+      </WorkspaceShell>
+
       {modal === 'payout' ? <PayoutBreakdownModal row={selected} onClose={() => setModal(null)} /> : null}
       {modal === 'report' ? <ReportModal type={selected} onClose={() => setModal(null)} /> : null}
-      {['pass', 'query', 'correction', 'escalate'].includes(modal) ? <ActionModal type={modal} onClose={() => setModal(null)} /> : null}
+      {['pass', 'query', 'correction', 'escalate'].includes(modal) ? <ActionModal type={modal} audit={selected} onPassed={handleAuditPassed} onClose={() => setModal(null)} /> : null}
       {['update', 'findings', 'resolved'].includes(modal) ? <ComplaintModal type={modal} item={selected} onClose={() => setModal(null)} /> : null}
     </>
   );

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
   FiAlertTriangle,
   FiAward,
   FiBarChart2,
-  FiBell,
   FiBriefcase,
   FiChevronDown,
   FiClock,
@@ -18,11 +16,7 @@ import {
   FiDollarSign,
   FiEdit2,
   FiFileText,
-  FiGrid,
-  FiHome,
   FiKey,
-  FiLogOut,
-  FiMenu,
   FiMessageSquare,
   FiPauseCircle,
   FiPlayCircle,
@@ -38,16 +32,24 @@ import {
   FiExternalLink,
 } from 'react-icons/fi';
 import PasswordResetConfirmationModal from '../../shared/components/PasswordResetConfirmationModal';
+import ApplicantEmploymentModal from '../admin/ApplicantEmploymentModal';
 import { HiOutlineLightBulb, HiOutlineUserGroup } from 'react-icons/hi';
 import { FaCrown, FaRegGem } from 'react-icons/fa';
 import { useAuth } from '../../shared/context/AuthContext';
 import { createClient } from '../../lib/supabase/client';
-import { getRoleHome, USER_ROLES } from '../../shared/config/roles';
+import {
+  getRoleHome,
+  ROLE_NAVIGATION,
+  ROLE_PAGE_META,
+  USER_ROLES,
+} from '../../shared/config/roles';
+import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import OwnerAnnouncementsPage from './OwnerAnnouncementsPage';
 import CustomSelect from '../../shared/components/CustomSelect';
 import ClientManagementWorkspace from '../../shared/components/ClientManagementWorkspace';
 import styles from './OwnerPortal.module.css';
 import { AxisBarChart, AxisLineChart, AxisMultiLineChart, ConversionFunnelChart } from './OwnerCharts';
-import { AnalyticsReportsPage, ClientDetailsPage, EscalationsIssuesPage, PromptSystemPage, SettingsPage } from './OwnerExtraPages';
+import { ClientDetailsPage, EscalationsIssuesPage, PromptSystemPage, SettingsPage } from './OwnerExtraPages';
 
 const cn = (...values) => values.filter(Boolean).join(' ');
 
@@ -74,69 +76,334 @@ async function getOwnerAccessToken() {
   return session.access_token;
 }
 
-const OWNER_NAV_ITEMS = [
-  { section: 'dashboard', href: '/owner', label: 'Dashboard', icon: FiHome },
-  { section: 'client-management', href: '/owner/client-management', label: 'Client Management', icon: HiOutlineUserGroup },
-  { section: 'applicants-management', href: '/owner/applicants-management', label: 'Applicants Management', icon: FiBriefcase },
-  { section: 'chief-applicants', href: '/owner/chief-applicants', label: 'Chief Applicants', icon: FiGrid },
-  { section: 'application-operations', href: '/owner/application-operations', label: 'Application Operations', icon: FiFileText },
-  { section: 'subscription-revenue', href: '/owner/subscription-revenue', label: 'Subscription & Revenue', icon: FiCreditCard },
-  { section: 'prompt-system', href: '/owner/prompt-system', label: 'Prompt System', icon: FiFileText },
-  { section: 'analytics-reports', href: '/owner/analytics-reports', label: 'Analytics & Reports', icon: FiBarChart2 },
-  { section: 'payroll-system', href: '/owner/payroll-system', label: 'Payroll System', icon: FiDollarSign },
-  { section: 'escalations-issues', href: '/owner/escalations-issues', label: 'Escalations & Issues', icon: FiAlertTriangle },
-  { section: 'settings', href: '/owner/settings', label: 'Settings', icon: FiSettings },
-];
+const OPERATIONS_SECTIONS = new Set([
+  'application-operations',
+  'client-management',
+  'applicants-management',
+]);
 
-const OPERATIONS_NAV_ITEMS = [
-  { section: 'client-management', href: '/operations/client-management', label: 'Client Management', icon: HiOutlineUserGroup },
-  { section: 'applicants-management', href: '/operations/applicants-management', label: 'Applicants Management', icon: FiBriefcase },
-];
+function formatOwnerCurrency(value) {
+  return new Intl.NumberFormat(
+    'en-US',
+    {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    }
+  ).format(Number(value) || 0);
+}
 
-const OPERATIONS_SECTIONS = new Set(OPERATIONS_NAV_ITEMS.map((item) => item.section));
+function formatOwnerRelativeTime(value) {
+  const timestamp =
+    new Date(value).getTime();
 
-const PAGE_META = {
-  dashboard: ['Dashboard', 'Mission Control - Complete visibility and control over your platform'],
-  'client-management': ['Client Management', 'Manage all client accounts, subscriptions, and assignments'],
-  'applicants-management': ['Applicants Management', 'Manage workers, assign workload, and track productivity'],
-  'chief-applicants': ['Chief Applicants', 'Manage workers, assign workload, and track productivity'],
-  'application-operations': ['Application Operations', 'Main operational control panel for all applications'],
-  'subscription-revenue': ['Subscription & Revenue', 'Financial management dashboard and revenue analytics'],
-  'prompt-system': ['Prompt System', 'Manage prompt configurations and workflow templates'],
-  'analytics-reports': ['Analytics & Reports', 'Explore platform metrics and exported reports'],
-  'payroll-system': ['Payroll System', 'Track worker payments based on applications completed'],
-  'escalations-issues': ['Escalations & Issues', 'Review operational escalations and urgent account issues'],
-  settings: ['Settings', 'Manage workspace settings and platform rules'],
-};
+  if (!Number.isFinite(timestamp)) {
+    return 'Recent';
+  }
 
-const dashboardCards = [
-  { label: 'TOTAL ACTIVE CLIENTS', value: '342', note: '+12.5% from last month', tone: 'green', icon: HiOutlineUserGroup, iconTone: 'blue' },
-  { label: 'APPLICATIONS\nSUBMITTED', value: '1,245', note: '+8.3% this week', tone: 'green', icon: FiFileText, iconTone: 'gray' },
-  { label: 'MONTHLY REVENUE', value: '$75,420', note: '+18.2% from last month', tone: 'green', icon: FiDollarSign, iconTone: 'green' },
-  { label: 'ACTIVE APPLICANTS', value: '892', note: '+6.7% from last week', tone: 'green', icon: FiBriefcase, iconTone: 'blue' },
-  { label: 'CHIEF APPLICANTS', value: '24', note: 'Stable', tone: 'neutral', icon: FaRegGem, iconTone: 'orange' },
-  { label: 'INTERVIEW\nSUCCESS RATE', value: '87', note: '+2.1% improvement', tone: 'green', icon: FiTrendingUp, iconTone: 'green' },
-  { label: 'PENDING ESCALATIONS', value: '15', note: '-3 from yesterday', tone: 'green', icon: FiAlertTriangle, iconTone: 'red' },
-  { label: 'SUBSCRIPTION\nRENEWAL', value: '6', note: 'Due this week', tone: 'neutral', icon: FiRefreshCw, iconTone: 'blue' },
-];
+  const seconds = Math.max(
+    0,
+    Math.floor(
+      (Date.now() - timestamp) /
+        1000
+    )
+  );
 
-const dashboardFeed = [
-  ['Applicant Sarah Johnson\nsubmitted 12 applications', '2 minutes ago', 'green'],
-  ['Premium client "Amanda\nWaller" assigned', '5 minutes ago', 'blue'],
-  ['Subscription renewed -\nEnterprise Plan', '12 minutes ago', 'purple'],
-  ['Chief Applicant approved task\nfor review', '18 minutes ago', 'amber'],
-  ['Interview scheduled: Michael\nChen - Google', '23 minutes ago', 'green'],
-  ['New client onboarded - Pro\nPlan', '31 minutes ago', 'blue'],
-];
+  if (seconds < 60) {
+    return 'Just now';
+  }
+
+  const minutes =
+    Math.floor(seconds / 60);
+
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+
+  const hours =
+    Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+
+  const days =
+    Math.floor(hours / 24);
+
+  if (days < 7) {
+    return `${days}d ago`;
+  }
+
+  return new Date(value)
+    .toLocaleDateString(
+      'en-US',
+      {
+        month: 'short',
+        day: 'numeric',
+      }
+    );
+}
+
+function getOwnerOverviewMetrics({
+  clients = [],
+  applications = [],
+  applicationSummary = {},
+  audits = [],
+}) {
+  const activeClients =
+    clients.filter(
+      (client) =>
+        client.status === 'active'
+    );
+
+  const totalApplications =
+    Number(
+      applicationSummary
+        ?.totalApplications
+    ) || applications.length;
+
+  const interviews =
+    clients.reduce(
+      (total, client) =>
+        total +
+        Number(
+          client.interviews || 0
+        ),
+      0
+    );
+
+  const completedApplications =
+    clients.reduce(
+      (total, client) =>
+        total +
+        Number(
+          client.applicationsCompleted ||
+            0
+        ),
+      0
+    );
+
+  const interviewSuccessRate =
+    completedApplications > 0
+      ? Math.round(
+          (
+            interviews /
+            completedApplications
+          ) * 100
+        )
+      : 0;
+
+  const estimatedMonthlyRevenue =
+    activeClients.reduce(
+      (total, client) =>
+        total +
+        Number(
+          client.planPrice || 0
+        ),
+      0
+    );
+
+  const activePlans =
+    new Set(
+      activeClients
+        .map(
+          (client) =>
+            client.plan
+        )
+        .filter(Boolean)
+    ).size;
+
+  const priorityClients =
+    activeClients.filter(
+      (client) =>
+        [
+          'high',
+          'urgent',
+          'critical',
+        ].includes(
+          client.priority
+        )
+    ).length;
+
+  return {
+    activeClients:
+      activeClients.length,
+    totalClients:
+      clients.length,
+    totalApplications,
+    persistedApplications:
+      applications.length,
+    interviews,
+    completedApplications,
+    interviewSuccessRate,
+    estimatedMonthlyRevenue,
+    activePlans,
+    pendingAudits:
+      audits.length,
+    priorityClients,
+  };
+}
+
+function getOwnerDashboardCards(
+  metrics,
+  unavailable
+) {
+  const value = (
+    resolvedValue
+  ) =>
+    unavailable
+      ? '—'
+      : resolvedValue;
+
+  return [
+    {
+      label:
+        'TOTAL ACTIVE CLIENTS',
+      value: value(
+        String(
+          metrics.activeClients
+        )
+      ),
+      note: unavailable
+        ? 'Live data unavailable'
+        : `${metrics.totalClients} total client records`,
+      tone: 'green',
+      icon: HiOutlineUserGroup,
+      iconTone: 'blue',
+    },
+    {
+      label:
+        'APPLICATIONS\nSUBMITTED',
+      value: value(
+        String(
+          metrics.totalApplications
+        )
+      ),
+      note: unavailable
+        ? 'Live data unavailable'
+        : `${metrics.persistedApplications} persisted application records`,
+      tone: 'green',
+      icon: FiFileText,
+      iconTone: 'gray',
+    },
+    {
+      label:
+        'EST. MONTHLY\nREVENUE',
+      value: value(
+        formatOwnerCurrency(
+          metrics
+            .estimatedMonthlyRevenue
+        )
+      ),
+      note:
+        'Based on active client plan prices',
+      tone: 'green',
+      icon: FiDollarSign,
+      iconTone: 'green',
+    },
+    {
+      label:
+        'TOTAL INTERVIEWS',
+      value: value(
+        String(
+          metrics.interviews
+        )
+      ),
+      note:
+        'Recorded across client accounts',
+      tone: 'neutral',
+      icon: FiBriefcase,
+      iconTone: 'blue',
+    },
+    {
+      label:
+        'PLANS IN USE',
+      value: value(
+        String(
+          metrics.activePlans
+        )
+      ),
+      note:
+        'Across active clients',
+      tone: 'neutral',
+      icon: FaRegGem,
+      iconTone: 'orange',
+    },
+    {
+      label:
+        'INTERVIEW\nSUCCESS RATE',
+      value: value(
+        `${metrics.interviewSuccessRate}%`
+      ),
+      note:
+        'Interviews / completed applications',
+      tone: 'green',
+      icon: FiTrendingUp,
+      iconTone: 'green',
+    },
+    {
+      label:
+        'PENDING AUDITS',
+      value: value(
+        String(
+          metrics.pendingAudits
+        )
+      ),
+      note:
+        'Pending or in review',
+      tone: 'neutral',
+      icon: FiAlertTriangle,
+      iconTone: 'red',
+    },
+    {
+      label:
+        'PRIORITY\nCLIENTS',
+      value: value(
+        String(
+          metrics.priorityClients
+        )
+      ),
+      note:
+        'Active high, urgent, or critical',
+      tone: 'neutral',
+      icon: FiRefreshCw,
+      iconTone: 'blue',
+    },
+  ];
+}
+
+function getOwnerDashboardFeed(
+  applications = []
+) {
+  return applications
+    .slice(0, 6)
+    .map(
+      (application) => {
+        const tone =
+          application.status ===
+          'Interview Scheduled'
+            ? 'green'
+            : application.status ===
+                'Offer Received'
+              ? 'purple'
+              : application.status ===
+                  'Rejected'
+                ? 'amber'
+                : 'blue';
+
+        return [
+          `${application.client || 'Client'}\n${application.company} — ${application.position}`,
+          formatOwnerRelativeTime(
+            application.appliedAt
+          ),
+          tone,
+        ];
+      }
+    );
+}
 
 const applicants = [];
 
-const chiefs = [
-  { initials: 'MW', name: 'Marcus Williams', team: 'Team Alpha', teamSize: 45, completion: 92, accuracy: 96, onTime: 94, reviewed: '1,245' },
-  { initials: 'JC', name: 'Jasmine Carter', team: 'Team Beta', teamSize: 38, completion: 88, accuracy: 93, onTime: 90, reviewed: '1,032' },
-  { initials: 'RD', name: 'Ravi Desai', team: 'Team Gamma', teamSize: 52, completion: 95, accuracy: 98, onTime: 97, reviewed: '1,487' },
-  { initials: 'RD', name: 'James Anderson', team: 'Team Delta', teamSize: 42, completion: 90, accuracy: 94, onTime: 89, reviewed: '1,878' },
-];
 
 const operations = [
   { client: 'Maya Patel', applicant: 'Olabanji David', chief: 'Raya Dava', status: 'Submitted', deadline: '2026-05-23', quality: 'Approved' },
@@ -198,335 +465,27 @@ function formatMultiLine(text) {
   return String(text).split('\n').map((line) => <span key={line}>{line}</span>);
 }
 
-function Brand() {
-  return (
-    <span className={styles.brandMark}>
-      <img src="/logo.svg" alt="ApplyLoop" />
-      <span>ApplyLoop</span>
-    </span>
-  );
-}
-
-function OwnerShell({ section, children, portalRole, navItems }) {
-  const { user, logout } = useAuth();
-  const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  const isOperations = portalRole === USER_ROLES.OPERATIONS;
-  const displayName = user?.name || (isOperations ? 'Operations Team' : 'Super Admin');
-
-  const initials = displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((namePart) => namePart[0])
-    .join('')
-    .toUpperCase();
-
-  useEffect(() => {
-    if (user?.role && user.role !== portalRole) {
-      router.replace(getRoleHome(user.role));
-    }
-  }, [portalRole, router, user?.role]);
-
-  return (
-    <div className={styles.app}>
-      {menuOpen && <button className={styles.backdrop} onClick={() => setMenuOpen(false)} aria-label="Close menu" />}
-      <aside className={cn(styles.sidebar, menuOpen && styles.sidebarOpen)}>
-        <div className={styles.logoRow}><Brand /></div>
-        <nav className={styles.nav}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link key={item.href} href={item.href} className={cn(styles.navItem, section === item.section && styles.navItemActive)} onClick={() => setMenuOpen(false)}>
-                <Icon />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-        <div className={styles.accountPanel}>
-          <div className={styles.accountIdentity}>
-            <span className={styles.avatarTiny}>
-              {initials}
-            </span>
-
-            <span className={styles.accountText}>
-              <strong>{displayName}</strong>
-              <small>{isOperations ? 'Operations' : 'Owner'}</small>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            className={styles.signOutButton}
-            onClick={logout}
-          >
-            <FiLogOut />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className={styles.mainRail}>
-        <div className={styles.mobileBar}>
-          <button onClick={() => setMenuOpen(true)} aria-label="Open menu"><FiMenu /></button>
-          <Brand />
-          <button className={styles.bellButton} aria-label="Notifications"><FiBell /></button>
-        </div>
-        <main className={styles.surface}>{children}</main>
-      </div>
-    </div>
-  );
-}
-
-function OperationsShell({
-  section,
-  children,
-  navItems,
+function PageHeader({
+  action,
 }) {
-  const {
-    user,
-    isAuthenticated,
-    isLoading,
-    logout,
-  } = useAuth();
-
-  const router = useRouter();
-
-  const [
-    menuOpen,
-    setMenuOpen,
-  ] = useState(false);
-
-  useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-
-    if (!isAuthenticated) {
-      router.replace('/auth/login');
-      return;
-    }
-
-    if (
-      user?.role !==
-      USER_ROLES.OPERATIONS
-    ) {
-      router.replace(
-        getRoleHome(user?.role)
-      );
-    }
-  }, [
-    isAuthenticated,
-    isLoading,
-    router,
-    user?.role,
-  ]);
-
-  const displayName =
-    user?.name || 'Operations Team';
-
-  const initials = displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(
-      (namePart) =>
-        namePart[0]
-    )
-    .join('')
-    .toUpperCase();
-
-  if (
-    isLoading ||
-    !isAuthenticated ||
-    user?.role !==
-      USER_ROLES.OPERATIONS
-  ) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="text-center">
-          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
-
-          <p className="mt-4 text-sm font-medium text-slate-600">
-            Loading your workspace...
-          </p>
-        </div>
-      </div>
-    );
+  if (!action) {
+    return null;
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
-      {menuOpen && (
-        <button
-          type="button"
-          aria-label="Close menu"
-          onClick={() =>
-            setMenuOpen(false)
-          }
-          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
-        />
+    <header
+      className={cn(
+        styles.pageHeader,
+        styles.pageHeaderActionsOnly
       )}
-
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:translate-x-0',
-          menuOpen
-            ? 'translate-x-0'
-            : '-translate-x-full'
-        )}
+    >
+      <div
+        className={
+          styles.pageHeaderActions
+        }
       >
-        <div className="flex h-24 items-center border-b border-slate-200 px-6">
-          <div className="flex items-center gap-3">
-            <Image
-              src="/logo.svg"
-              alt="ApplyLoop logo"
-              width={48}
-              height={48}
-              priority
-              className="h-12 w-12 rounded-xl object-cover"
-            />
-
-            <div>
-              <p className="text-xl font-bold tracking-tight text-slate-950">
-                ApplyLoop
-              </p>
-
-              <p className="mt-0.5 text-xs font-medium text-slate-500">
-                Operations Portal
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-1 overflow-y-auto p-4">
-          {navItems.map(
-            (item) => {
-              const Icon =
-                item.icon;
-
-              const active =
-                section ===
-                item.section;
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() =>
-                    setMenuOpen(
-                      false
-                    )
-                  }
-                  className={cn(
-                    'flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-medium transition',
-                    active
-                      ? 'bg-blue-50 font-semibold text-blue-700'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'
-                  )}
-                >
-                  <Icon className="h-5 w-5" />
-
-                  <span>
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            }
-          )}
-        </nav>
-
-        <div className="border-t border-slate-200 p-4">
-          <div className="rounded-xl bg-slate-50 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
-                {initials}
-              </div>
-
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-900">
-                  {displayName}
-                </p>
-
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Operations
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      <div className="min-w-0 max-w-full lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-          <div className="flex min-h-24 items-center justify-between gap-4 px-5 py-4 sm:px-8">
-            <div className="flex items-center gap-3 lg:hidden">
-              <button
-                type="button"
-                onClick={() =>
-                  setMenuOpen(true)
-                }
-                aria-label="Open menu"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700"
-              >
-                <FiMenu className="h-5 w-5" />
-              </button>
-
-              <Image
-                src="/logo.svg"
-                alt="ApplyLoop logo"
-                width={42}
-                height={42}
-                priority
-                className="h-11 w-11 rounded-xl object-cover"
-              />
-
-              <span className="text-lg font-bold text-slate-950">
-                ApplyLoop
-              </span>
-            </div>
-
-            <div className="hidden lg:block">
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">
-                Operations
-              </p>
-
-              <p className="mt-1.5 text-base font-semibold text-slate-800">
-                {displayName}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={logout}
-              className="ml-auto inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-200 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-            >
-              <FiLogOut className="h-4 w-4" />
-
-              Sign out
-            </button>
-          </div>
-        </header>
-
-        <main className="min-w-0 max-w-full overflow-x-hidden px-5 py-9 sm:px-8 lg:py-10">
-          {children}
-        </main>
+        {action}
       </div>
-    </div>
-  );
-}
-
-function PageHeader({ section, action }) {
-  const [title, subtitle] = PAGE_META[section] || PAGE_META.dashboard;
-  return (
-    <header className={styles.pageHeader}>
-      <div>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
-      <div className={styles.pageHeaderActions}>{action}</div>
     </header>
   );
 }
@@ -702,57 +661,546 @@ function HealthCard({ icon: Icon, title, score, tone }) {
 }
 
 function DashboardPage() {
+  const [
+    overview,
+    setOverview,
+  ] = useState({
+    clients: [],
+    applications: [],
+    applicationSummary: {},
+    audits: [],
+  });
+
+  const [
+    overviewLoading,
+    setOverviewLoading,
+  ] = useState(true);
+
+  const [
+    overviewError,
+    setOverviewError,
+  ] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadOverview =
+      async () => {
+        setOverviewLoading(true);
+        setOverviewError('');
+
+        try {
+          const token =
+            await getOwnerAccessToken();
+
+          const headers = {
+            Authorization:
+              `Bearer ${token}`,
+          };
+
+          const responses =
+            await Promise.all([
+              fetch(
+                '/api/admin/clients',
+                { headers }
+              ),
+              fetch(
+                '/api/applications',
+                { headers }
+              ),
+              fetch(
+                '/api/audits',
+                { headers }
+              ),
+            ]);
+
+          const [
+            clientsResult,
+            applicationsResult,
+            auditsResult,
+          ] =
+            await Promise.all(
+              responses.map(
+                (response) =>
+                  response.json()
+              )
+            );
+
+          const failedIndex =
+            responses.findIndex(
+              (response) =>
+                !response.ok
+            );
+
+          if (
+            failedIndex !== -1
+          ) {
+            const failedBody = [
+              clientsResult,
+              applicationsResult,
+              auditsResult,
+            ][failedIndex];
+
+            throw new Error(
+              failedBody?.error ||
+                'Owner overview could not be loaded.'
+            );
+          }
+
+          if (cancelled) {
+            return;
+          }
+
+          setOverview({
+            clients:
+              clientsResult.clients ||
+              [],
+            applications:
+              applicationsResult
+                .applications || [],
+            applicationSummary:
+              applicationsResult
+                .summary || {},
+            audits:
+              auditsResult.audits ||
+              [],
+          });
+        } catch (error) {
+          if (cancelled) {
+            return;
+          }
+
+          setOverviewError(
+            error?.message ||
+              'Owner overview could not be loaded.'
+          );
+        } finally {
+          if (!cancelled) {
+            setOverviewLoading(
+              false
+            );
+          }
+        }
+      };
+
+    loadOverview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const metrics =
+    getOwnerOverviewMetrics(
+      overview
+    );
+
+  const unavailable =
+    overviewLoading ||
+    Boolean(overviewError);
+
+  const cards =
+    getOwnerDashboardCards(
+      metrics,
+      unavailable
+    );
+
+  const feed =
+    getOwnerDashboardFeed(
+      overview.applications
+    );
+
   return (
     <>
       <PageHeader section="dashboard" />
-      <div className={styles.statsGridEight}>{dashboardCards.map((card) => <StatCard key={card.label} {...card} />)}</div>
-      <div className={styles.dashboardMain}>
+
+      {overviewError && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          {overviewError}
+        </div>
+      )}
+
+      <div
+        className={
+          styles.statsGridEight
+        }
+      >
+        {cards.map((card) => (
+          <StatCard
+            key={card.label}
+            {...card}
+          />
+        ))}
+      </div>
+
+      <div
+        className={
+          styles.dashboardMain
+        }
+      >
         <Card>
-          <div className={styles.dashboardAnalyticsHeader}>
-            <h2>Business Analytics</h2>
-            <label className={styles.inlineSelect}><span>Last 7 Days (May 7th - May 14th)</span><FiChevronDown /></label>
+          <div
+            className={
+              styles.dashboardAnalyticsHeader
+            }
+          >
+            <h2>
+              Analytics Preview
+            </h2>
+
+            <label
+              className={
+                styles.inlineSelect
+              }
+            >
+              <span>
+                Reference visualization
+              </span>
+              <FiChevronDown />
+            </label>
           </div>
-          <div className={styles.chartBlock}>
-            <p className={styles.chartTitle}>Applications & Interviews</p>
+
+          <div
+            className={
+              styles.chartBlock
+            }
+          >
+            <p
+              className={
+                styles.chartTitle
+              }
+            >
+              Applications & Interviews
+              (Reference)
+            </p>
+
             <AxisMultiLineChart
-              xLabels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']}
+              xLabels={[
+                'Mon',
+                'Tue',
+                'Wed',
+                'Thu',
+                'Fri',
+                'Sat',
+                'Sun',
+              ]}
               maxY={80}
               yStep={20}
               series={[
-                { label: 'Applications', color: '#3b82f6', values: [44, 52, 61, 58, 71, 38, 42] },
-                { label: 'Interviews', color: '#8b5cf6', values: [18, 24, 31, 29, 36, 20, 22] },
+                {
+                  label:
+                    'Applications',
+                  color:
+                    '#3b82f6',
+                  values: [
+                    44,
+                    52,
+                    61,
+                    58,
+                    71,
+                    38,
+                    42,
+                  ],
+                },
+                {
+                  label:
+                    'Interviews',
+                  color:
+                    '#8b5cf6',
+                  values: [
+                    18,
+                    24,
+                    31,
+                    29,
+                    36,
+                    20,
+                    22,
+                  ],
+                },
               ]}
             />
           </div>
-          <div className={styles.chartBlock}>
-            <div className={styles.chartHeaderMini}><p className={styles.chartTitle}>Revenue Growth (Last 5 Months)</p><label className={styles.inlineSelect}><span>Custom (January 01 - May 01)</span><FiChevronDown /></label></div>
-            <AxisBarChart values={[45000, 52000, 61000, 58000, 76000]} xLabels={['Jan', 'Feb', 'Mar', 'Apr', 'May']} maxY={80000} yStep={20000} color="#2d58cb" legend="Revenue ($)" />
+
+          <div
+            className={
+              styles.chartBlock
+            }
+          >
+            <div
+              className={
+                styles.chartHeaderMini
+              }
+            >
+              <p
+                className={
+                  styles.chartTitle
+                }
+              >
+                Revenue Growth
+                (Reference)
+              </p>
+
+              <label
+                className={
+                  styles.inlineSelect
+                }
+              >
+                <span>
+                  Reference visualization
+                </span>
+                <FiChevronDown />
+              </label>
+            </div>
+
+            <AxisBarChart
+              values={[
+                45000,
+                52000,
+                61000,
+                58000,
+                76000,
+              ]}
+              xLabels={[
+                'Jan',
+                'Feb',
+                'Mar',
+                'Apr',
+                'May',
+              ]}
+              maxY={80000}
+              yStep={20000}
+              color="#2d58cb"
+              legend="Revenue ($)"
+            />
           </div>
-          <div className={styles.chartBlock}>
-            <p className={styles.chartTitle}>Conversion Funnel</p>
+
+          <div
+            className={
+              styles.chartBlock
+            }
+          >
+            <p
+              className={
+                styles.chartTitle
+              }
+            >
+              Conversion Funnel
+              (Reference)
+            </p>
+
             <ConversionFunnelChart />
           </div>
         </Card>
-        <Card className={styles.feedCard}>
-          <div className={styles.feedHeader}><h2>Live Operations Feed</h2><span className={styles.livePill}><span />Real-time</span></div>
-          <div className={styles.feedList}>
-            {dashboardFeed.map(([text, time, tone]) => (
-              <div key={`${text}-${time}`} className={styles.feedItem}>
-                <span className={cn(styles.feedIcon, styles[`feed_${tone}`])} />
-                <div><strong>{formatMultiLine(text)}</strong><small>{time}</small></div>
+
+        <Card
+          className={
+            styles.feedCard
+          }
+        >
+          <div
+            className={
+              styles.feedHeader
+            }
+          >
+            <h2>
+              Recent Application Activity
+            </h2>
+
+            <span
+              className={
+                styles.livePill
+              }
+            >
+              <span />
+              Live data
+            </span>
+          </div>
+
+          <div
+            className={
+              styles.feedList
+            }
+          >
+            {overviewLoading ? (
+              <div
+                className={
+                  styles.feedItem
+                }
+              >
+                <div>
+                  <strong>
+                    Loading recent activity...
+                  </strong>
+                </div>
               </div>
-            ))}
+            ) : feed.length ? (
+              feed.map(
+                ([
+                  text,
+                  time,
+                  tone,
+                ]) => (
+                  <div
+                    key={`${text}-${time}`}
+                    className={
+                      styles.feedItem
+                    }
+                  >
+                    <span
+                      className={cn(
+                        styles.feedIcon,
+                        styles[
+                          `feed_${tone}`
+                        ]
+                      )}
+                    />
+
+                    <div>
+                      <strong>
+                        {formatMultiLine(
+                          text
+                        )}
+                      </strong>
+
+                      <small>
+                        {time}
+                      </small>
+                    </div>
+                  </div>
+                )
+              )
+            ) : (
+              <div
+                className={
+                  styles.feedItem
+                }
+              >
+                <div>
+                  <strong>
+                    No recent application activity.
+                  </strong>
+                  <small>
+                    Live data
+                  </small>
+                </div>
+              </div>
+            )}
           </div>
         </Card>
       </div>
+
       <Card>
-        <div className={styles.operationalHead}><h2>Operational Health</h2><div className={styles.healthLegend}><span><i className={styles.dotGreen} /> Healthy</span><span><i className={styles.dotAmber} /> Attention</span><span><i className={styles.dotRed} /> Critical</span></div></div>
-        <div className={styles.healthGrid}>
-          <HealthCard icon={FiBarChart2} title="System Performance" score="98.5%" tone="green" />
-          <HealthCard icon={HiOutlineUserGroup} title="Team Productivity" score="High" tone="mint" />
-          <HealthCard icon={FiClock} title="Overdue Applications" score="12" tone="yellow" />
-          <HealthCard icon={FiTrendingUp} title="High-Priority Clients" score="8 Active" tone="orange" />
-          <HealthCard icon={FiAlertTriangle} title="Escalated Issues" score="3 Urgent" tone="red" />
+        <div
+          className={
+            styles.operationalHead
+          }
+        >
+          <h2>
+            Operational Overview
+          </h2>
+
+          <div
+            className={
+              styles.healthLegend
+            }
+          >
+            <span>
+              <i
+                className={
+                  styles.dotGreen
+                }
+              />{' '}
+              Live
+            </span>
+          </div>
+        </div>
+
+        <div
+          className={
+            styles.healthGrid
+          }
+        >
+          <HealthCard
+            icon={FiBarChart2}
+            title="Data Connection"
+            score={
+              overviewError
+                ? 'Attention'
+                : overviewLoading
+                  ? 'Loading'
+                  : 'Live'
+            }
+            tone={
+              overviewError
+                ? 'red'
+                : overviewLoading
+                  ? 'yellow'
+                  : 'green'
+            }
+          />
+
+          <HealthCard
+            icon={
+              HiOutlineUserGroup
+            }
+            title="Active Clients"
+            score={
+              unavailable
+                ? '—'
+                : String(
+                    metrics.activeClients
+                  )
+            }
+            tone="mint"
+          />
+
+          <HealthCard
+            icon={FiFileText}
+            title="Total Applications"
+            score={
+              unavailable
+                ? '—'
+                : String(
+                    metrics
+                      .totalApplications
+                  )
+            }
+            tone="green"
+          />
+
+          <HealthCard
+            icon={FiTrendingUp}
+            title="Priority Clients"
+            score={
+              unavailable
+                ? '—'
+                : String(
+                    metrics
+                      .priorityClients
+                  )
+            }
+            tone="orange"
+          />
+
+          <HealthCard
+            icon={
+              FiAlertTriangle
+            }
+            title="Pending Audits"
+            score={
+              unavailable
+                ? '—'
+                : String(
+                    metrics.pendingAudits
+                  )
+            }
+            tone={
+              metrics.pendingAudits >
+              0
+                ? 'yellow'
+                : 'green'
+            }
+          />
         </div>
       </Card>
     </>
@@ -769,11 +1217,12 @@ function ClientManagementPage({
   );
 }
 
-function ApplicantsManagementPage({
+export function ApplicantsManagementPage({
   openAddApplicant,
   onPasswordReset,
   refreshKey,
   mode = 'owner',
+  managementContext = null,
 }) {
   const router = useRouter();
   const [applicants, setApplicants] = useState([]);
@@ -787,6 +1236,10 @@ function ApplicantsManagementPage({
   const [
     passwordResetApplicant,
     setPasswordResetApplicant,
+  ] = useState(null);
+  const [
+    employmentApplicant,
+    setEmploymentApplicant,
   ] = useState(null);
   const [
     passwordResetError,
@@ -845,6 +1298,26 @@ function ApplicantsManagementPage({
     savingAvailabilityApplicantId,
     setSavingAvailabilityApplicantId,
   ] = useState(null);
+
+  const [
+    targetApplicant,
+    setTargetApplicant,
+  ] = useState(null);
+
+  const [
+    targetDraft,
+    setTargetDraft,
+  ] = useState('');
+
+  const [
+    isSavingTarget,
+    setIsSavingTarget,
+  ] = useState(false);
+
+  const [
+    targetError,
+    setTargetError,
+  ] = useState('');
   const [
     chatApplicant,
     setChatApplicant,
@@ -873,6 +1346,40 @@ function ApplicantsManagementPage({
     chatError,
     setChatError,
   ] = useState('');
+
+  const contextClientId =
+    managementContext?.clientId ||
+    null;
+
+  const contextClientName =
+    managementContext?.clientName ||
+    '';
+
+  const focusApplicantId =
+    managementContext?.reason ===
+      'applicant-health'
+      ? managementContext.applicantId
+      : null;
+
+  const focusApplicantName =
+    managementContext?.reason ===
+      'applicant-health'
+      ? managementContext.applicantName
+      : '';
+
+  const isClientTeamContext =
+    managementContext?.reason ===
+      'client-team' &&
+    Boolean(
+      contextClientId
+    );
+
+  const isApplicantReviewContext =
+    managementContext?.reason ===
+      'applicant-health' &&
+    Boolean(
+      focusApplicantId
+    );
 
   useEffect(() => {
     let cancelled = false;
@@ -936,40 +1443,124 @@ function ApplicantsManagementPage({
     const normalizedSearch =
       search.trim().toLowerCase();
 
-    if (!normalizedSearch) {
-      return applicants;
+    let candidates =
+      focusApplicantId
+        ? applicants.filter(
+            (applicant) =>
+              applicant.id ===
+              focusApplicantId
+          )
+        : applicants;
+
+    if (normalizedSearch) {
+      candidates = candidates.filter(
+        (applicant) =>
+          [
+            applicant.fullName,
+            applicant.email,
+            applicant.phone,
+            applicant.assignedTeam,
+            (
+              applicant.assignedClients ||
+              []
+            )
+              .map(
+                (client) =>
+                  client.fullName
+              )
+              .join(' '),
+          ].some((value) =>
+            String(value || '')
+              .toLowerCase()
+              .includes(
+                normalizedSearch
+              )
+          )
+      );
     }
 
-    return applicants.filter(
-      (applicant) =>
-        [
-          applicant.fullName,
-          applicant.email,
-          applicant.phone,
-          applicant.assignedTeam,
-          (applicant.assignedClients || [])
-            .map(
-              (client) =>
-                client.fullName
-            )
-            .join(' '),
-        ].some((value) =>
-          String(value || '')
-            .toLowerCase()
-            .includes(normalizedSearch)
-        )
+    if (
+      !contextClientId ||
+      focusApplicantId
+    ) {
+      return candidates;
+    }
+
+    const getContextRank = (
+      applicant
+    ) => {
+      const servesClient =
+        (
+          applicant.assignedClients ||
+          []
+        ).some(
+          (client) =>
+            client.id ===
+            contextClientId
+        );
+
+      if (servesClient) {
+        return 0;
+      }
+
+      if (
+        applicant.accountStatus ===
+          'active' &&
+        applicant.availability ===
+          'available'
+      ) {
+        return 1;
+      }
+
+      return 2;
+    };
+
+    return [...candidates].sort(
+      (left, right) => {
+        const rankDifference =
+          getContextRank(left) -
+          getContextRank(right);
+
+        if (rankDifference !== 0) {
+          return rankDifference;
+        }
+
+        return String(
+          left.fullName || ''
+        ).localeCompare(
+          String(
+            right.fullName || ''
+          )
+        );
+      }
     );
-  }, [applicants, search]);
+  }, [
+    applicants,
+    search,
+    contextClientId,
+    focusApplicantId,
+  ]);
 
   const visibleAssignmentClients = useMemo(() => {
     const normalizedSearch =
-      assignmentSearch.trim().toLowerCase();
+      assignmentSearch
+        .trim()
+        .toLowerCase();
+
+    const candidates =
+      contextClientId
+        ? assignmentClients.filter(
+            (client) =>
+              client.id ===
+              contextClientId
+          )
+        : assignmentClients;
 
     if (!normalizedSearch) {
-      return assignmentClients;
+      return candidates;
     }
 
-    return assignmentClients.filter(
+    return candidates.filter(
       (client) =>
         [
           client.fullName,
@@ -980,12 +1571,15 @@ function ApplicantsManagementPage({
         ].some((value) =>
           String(value || '')
             .toLowerCase()
-            .includes(normalizedSearch)
+            .includes(
+              normalizedSearch
+            )
         )
     );
   }, [
     assignmentClients,
     assignmentSearch,
+    contextClientId,
   ]);
 
   const openAssignmentModal = async (
@@ -1323,6 +1917,119 @@ function ApplicantsManagementPage({
       }
     };
 
+  const saveDailyApplicationTarget =
+    async () => {
+      if (!targetApplicant) {
+        return;
+      }
+
+      const nextTarget =
+        Number(targetDraft);
+
+      if (
+        !Number.isInteger(
+          nextTarget
+        ) ||
+        nextTarget < 1
+      ) {
+        setTargetError(
+          'Enter a whole number of 1 or more.'
+        );
+        return;
+      }
+
+      setIsSavingTarget(true);
+      setTargetError('');
+      setListError('');
+
+      try {
+        const accessToken =
+          await getOwnerAccessToken();
+
+        const response =
+          await fetch(
+            `/api/admin/applicants/${targetApplicant.id}/target`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+                'Content-Type':
+                  'application/json',
+              },
+              body: JSON.stringify({
+                dailyApplicationTarget:
+                  nextTarget,
+              }),
+            }
+          );
+
+        const result =
+          await response
+            .json()
+            .catch(
+              () => ({})
+            );
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              'The Daily Application Target could not be updated.'
+          );
+        }
+
+        const savedTarget =
+          Number(
+            result.applicant
+              ?.activeTasks ||
+              nextTarget
+          );
+
+        setApplicants(
+          (current) =>
+            current.map(
+              (applicant) =>
+                applicant.id ===
+                targetApplicant.id
+                  ? {
+                      ...applicant,
+                      activeTasks:
+                        savedTarget,
+                    }
+                  : applicant
+            )
+        );
+
+        setStatsApplicant(
+          (current) =>
+            current?.id ===
+            targetApplicant.id
+              ? {
+                  ...current,
+                  activeTasks:
+                    savedTarget,
+                }
+              : current
+        );
+
+        setTargetApplicant(
+          null
+        );
+
+        setTargetDraft('');
+        setTargetError('');
+      } catch (error) {
+        setTargetError(
+          error?.message ||
+            'The Daily Application Target could not be updated.'
+        );
+      } finally {
+        setIsSavingTarget(
+          false
+        );
+      }
+    };
+
   const updateApplicantAccountStatus = async () => {
     if (!statusApplicant) {
       return;
@@ -1473,21 +2180,14 @@ function ApplicantsManagementPage({
             }
 
             const assignmentCount =
-              Math.min(
-                2,
-                Number(
-                  item.assignmentCount || 0
-                ) + 1
-              );
+              Number(
+                item.assignmentCount || 0
+              ) + 1;
 
             return {
               ...item,
               assignmentCount,
-              remainingSlots:
-                Math.max(
-                  0,
-                  2 - assignmentCount
-                ),
+              remainingSlots: null,
               isAssigned: true,
               canAssign: false,
             };
@@ -1619,11 +2319,7 @@ function ApplicantsManagementPage({
               return {
                 ...item,
                 assignmentCount,
-                remainingSlots:
-                  Math.max(
-                    0,
-                    2 - assignmentCount
-                  ),
+                remainingSlots: null,
                 isAssigned: false,
                 canAssign:
                   assignmentApplicant
@@ -1633,8 +2329,7 @@ function ApplicantsManagementPage({
                     .availability ===
                     'available' &&
                   item.status ===
-                    'active' &&
-                  assignmentCount < 2,
+                    'active',
               };
             })
         );
@@ -1794,7 +2489,7 @@ function ApplicantsManagementPage({
       tone: 'green',
     },
     {
-      label: 'AVG COMPLETION RATE',
+      label: 'AVG TARGET COMPLETION',
       value:
         averageCompletionRate === 0
           ? '0%'
@@ -1821,6 +2516,66 @@ function ApplicantsManagementPage({
             'pt-6 sm:pt-8'
         )}
       >
+        {(isClientTeamContext ||
+          isApplicantReviewContext) && (
+          <div
+            className={cn(
+              'mb-6 rounded-3xl border p-5 shadow-sm sm:p-6',
+              isApplicantReviewContext
+                ? 'border-amber-200 bg-gradient-to-br from-amber-50 via-white to-blue-50'
+                : 'border-blue-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50'
+            )}
+          >
+            <p
+              className={cn(
+                'text-[10px] font-bold uppercase tracking-[0.18em]',
+                isApplicantReviewContext
+                  ? 'text-amber-700'
+                  : 'text-blue-700'
+              )}
+            >
+              {isApplicantReviewContext
+                ? 'Applicant review required'
+                : 'Client team management'}
+            </p>
+
+            <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-950">
+                  {isApplicantReviewContext
+                    ? `Review ${
+                        focusApplicantName ||
+                        'this Applicant'
+                      }`
+                    : `Manage Applicants for ${
+                        contextClientName ||
+                        'this Client'
+                      }`}
+                </h2>
+
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                  {isApplicantReviewContext
+                    ? 'This Applicant was flagged from the Client service-team view. Review their workforce status and Client assignment below.'
+                    : 'Applicants already serving this Client appear first. Available Applicants remain visible so Admin can add or replace coverage without losing the Client context.'}
+                </p>
+              </div>
+
+              <span
+                className={cn(
+                  'inline-flex w-fit rounded-full px-3 py-1.5 text-xs font-bold',
+                  isApplicantReviewContext
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-blue-100 text-blue-700'
+                )}
+              >
+                {isApplicantReviewContext
+                  ? 'Review required'
+                  : 'Team control'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">
@@ -1980,9 +2735,9 @@ function ApplicantsManagementPage({
                         'TEAM MEMBER',
                         'ASSIGNED CLIENTS',
                         'STATUS',
-                        'ACTIVE TASKS',
-                        'QUALITY RATING',
-                        'COMPLETION RATE',
+                        'DAILY APPLICATION TARGET',
+                        'CLIENT RATING',
+                        'AVG TARGET COMPLETION',
                         'ACTION',
                       ].map((heading) => (
                         <th
@@ -2022,10 +2777,55 @@ function ApplicantsManagementPage({
                             )
                           );
 
+                        const ratingCount =
+                          Math.max(
+                            0,
+                            Number(
+                              applicant.ratingCount ||
+                                0
+                            )
+                          );
+
+                        const servesContextClient =
+                          Boolean(
+                            contextClientId &&
+                              (
+                                applicant.assignedClients ||
+                                []
+                              ).some(
+                                (client) =>
+                                  client.id ===
+                                  contextClientId
+                              )
+                          );
+
+                        const isFocusedApplicant =
+                          Boolean(
+                            focusApplicantId &&
+                              applicant.id ===
+                                focusApplicantId
+                          );
+
+                        const assignmentActionDisabled =
+                          !servesContextClient &&
+                          (
+                            applicant.accountStatus ===
+                              'suspended' ||
+                            applicant.availability !==
+                              'available'
+                          );
+
                         return (
                           <tr
                             key={applicant.id}
-                            className="border-b border-slate-100 transition-colors hover:bg-slate-50/80"
+                            className={cn(
+                              'border-b border-slate-100 transition-colors hover:bg-slate-50/80',
+                              isFocusedApplicant &&
+                                'bg-amber-50/70 outline outline-1 -outline-offset-1 outline-amber-200',
+                              !isFocusedApplicant &&
+                                servesContextClient &&
+                                'bg-blue-50/50'
+                            )}
                           >
                             <td className="px-5 py-5">
                               <button
@@ -2083,6 +2883,21 @@ function ApplicantsManagementPage({
                                   <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-blue-600">
                                     View as Applicant
                                     <FiExternalLink className="h-3 w-3" />
+                                  </span>
+                                )}
+
+                                {isFocusedApplicant && (
+                                  <span className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                                    Review required
+                                  </span>
+                                )}
+
+                                {!isFocusedApplicant &&
+                                  servesContextClient && (
+                                  <span className="mt-2 inline-flex max-w-[180px] rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold text-blue-700">
+                                    Serving{' '}
+                                    {contextClientName ||
+                                      'Client'}
                                   </span>
                                 )}
 
@@ -2153,23 +2968,61 @@ function ApplicantsManagementPage({
                             </td>
 
                             <td className="px-5 py-5">
-                              <span className="inline-flex min-w-[44px] items-center justify-center rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-800">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetApplicant(
+                                    applicant
+                                  );
+
+                                  setTargetDraft(
+                                    String(
+                                      applicant.activeTasks ||
+                                        ''
+                                    )
+                                  );
+
+                                  setTargetError(
+                                    ''
+                                  );
+                                }}
+                                title="Edit Daily Application Target"
+                                className="inline-flex min-w-[58px] items-center justify-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 transition hover:border-blue-200 hover:bg-blue-100"
+                              >
                                 {applicant.activeTasks}
-                              </span>
+
+                                <FiEdit2 className="h-3.5 w-3.5" />
+                              </button>
                             </td>
 
                             <td className="px-5 py-5">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-sm font-bold text-slate-900">
-                                  {qualityRating.toFixed(
-                                    1
-                                  )}
-                                </span>
+                              {ratingCount > 0 ? (
+                                <div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-sm font-bold text-slate-900">
+                                      {qualityRating.toFixed(
+                                        1
+                                      )}
+                                    </span>
 
-                                <span className="text-base text-amber-500">
-                                  ★
+                                    <span className="text-base text-amber-500">
+                                      ★
+                                    </span>
+                                  </div>
+
+                                  <span className="mt-1 block text-[11px] text-slate-500">
+                                    {ratingCount}{' '}
+                                    Client rating
+                                    {ratingCount === 1
+                                      ? ''
+                                      : 's'}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-400">
+                                  No ratings yet
                                 </span>
-                              </div>
+                              )}
                             </td>
 
                             <td className="min-w-[190px] px-5 py-5">
@@ -2202,32 +3055,43 @@ function ApplicantsManagementPage({
                                     )
                                   }
                                   disabled={
-                                    applicant.accountStatus ===
-                                      'suspended' ||
-                                    applicant.availability !==
-                                      'available'
+                                    assignmentActionDisabled
                                   }
                                   title={
-                                    applicant.accountStatus ===
-                                    'suspended'
-                                      ? 'Reactivate this applicant before assigning another client'
-                                      : applicant.availability !==
-                                          'available'
-                                        ? 'Set this applicant to Available before assigning another client'
-                                        : 'Assign client'
+                                    servesContextClient
+                                      ? `Manage ${
+                                          contextClientName ||
+                                          'this Client'
+                                        } assignment`
+                                      : applicant.accountStatus ===
+                                          'suspended'
+                                        ? 'Reactivate this applicant before assigning another client'
+                                        : applicant.availability !==
+                                            'available'
+                                          ? 'Set this applicant to Available before assigning another client'
+                                          : contextClientId
+                                            ? `Add ${
+                                                contextClientName ||
+                                                'this Client'
+                                              }`
+                                            : 'Assign client'
                                   }
                                   className={cn(
                                     'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition',
-                                    applicant.accountStatus ===
-                                      'suspended' ||
-                                    applicant.availability !==
-                                      'available'
+                                    assignmentActionDisabled
                                       ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
-                                      : 'border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100'
+                                      : servesContextClient
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100'
+                                        : 'border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100'
                                   )}
                                 >
                                   <FiPlus className="h-3.5 w-3.5" />
-                                  Assign
+
+                                  {contextClientId
+                                    ? servesContextClient
+                                      ? 'Manage Client'
+                                      : 'Add to Client'
+                                    : 'Assign'}
                                 </button>
 
                                 <button
@@ -2341,6 +3205,23 @@ function ApplicantsManagementPage({
                                     ? 'Reactivate'
                                     : 'Pause'}
                                 </button>
+
+                                {mode === 'admin' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEmploymentApplicant(
+                                        applicant
+                                      )
+                                    }
+                                    title="Employment & NDA"
+                                    aria-label={`Manage employment and NDA for ${applicant.fullName}`}
+                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 text-xs font-semibold text-violet-700 transition hover:border-violet-300 hover:bg-violet-100"
+                                  >
+                                    <FiFileText className="h-3.5 w-3.5" />
+                                    Employment &amp; NDA
+                                  </button>
+                                )}
 
                                 <button
                                   type="button"
@@ -2777,13 +3658,11 @@ function ApplicantsManagementPage({
         <div className="space-y-5">
           <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
             <p className="text-sm font-semibold text-blue-900">
-              Each client can have a maximum of
-              two Applicants.
+              Flexible Applicant coverage
             </p>
 
             <p className="mt-1 text-xs leading-5 text-blue-700">
-              Clients at 2/2 are full and cannot
-              receive another assignment.
+              A Client can be supported by multiple Applicants. Assign or remove coverage as operational needs change.
             </p>
           </div>
 
@@ -2841,12 +3720,6 @@ function ApplicantsManagementPage({
             <div className="max-h-[430px] space-y-3 overflow-y-auto pr-1">
               {visibleAssignmentClients.map(
                 (client) => {
-                  const isFull =
-                    Number(
-                      client.assignmentCount ||
-                        0
-                    ) >= 2;
-
                   const isBusy =
                     Boolean(
                       assigningClientId ||
@@ -2860,9 +3733,7 @@ function ApplicantsManagementPage({
                         'rounded-2xl border p-4 transition',
                         client.isAssigned
                           ? 'border-emerald-200 bg-emerald-50/50'
-                          : isFull
-                            ? 'border-slate-200 bg-slate-50'
-                            : 'border-slate-200 bg-white hover:border-blue-300'
+                          : 'border-slate-200 bg-white hover:border-blue-300'
                       )}
                     >
                       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -2889,24 +3760,11 @@ function ApplicantsManagementPage({
 
                           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                             <span className="font-semibold text-slate-700">
-                              {client.assignmentCount}
-                              /2 Applicants assigned
-                            </span>
-
-                            <span
-                              className={cn(
-                                'font-semibold',
-                                isFull
-                                  ? 'text-red-600'
-                                  : 'text-emerald-600'
-                              )}
-                            >
-                              {client.remainingSlots}{' '}
-                              {client.remainingSlots ===
-                              1
-                                ? 'slot'
-                                : 'slots'}{' '}
-                              remaining
+                              {client.assignmentCount}{' '}
+                              {client.assignmentCount === 1
+                                ? 'Applicant'
+                                : 'Applicants'}{' '}
+                              assigned
                             </span>
                           </div>
                         </div>
@@ -2931,9 +3789,7 @@ function ApplicantsManagementPage({
                             'inline-flex min-w-[110px] items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
                             client.isAssigned
                               ? 'border border-red-200 bg-red-50 text-red-600 hover:border-red-300 hover:bg-red-100'
-                              : isFull
-                                ? 'cursor-not-allowed bg-slate-200 text-slate-500'
-                                : 'bg-blue-600 text-white hover:bg-blue-700'
+                              : 'bg-blue-600 text-white hover:bg-blue-700'
                           )}
                         >
                           {client.isAssigned
@@ -2941,12 +3797,10 @@ function ApplicantsManagementPage({
                               client.id
                               ? 'Unassigning...'
                               : 'Unassign'
-                            : isFull
-                              ? 'Full'
-                              : assigningClientId ===
-                                  client.id
-                                ? 'Assigning...'
-                                : 'Assign'}
+                            : assigningClientId ===
+                                client.id
+                              ? 'Assigning...'
+                              : 'Assign'}
                         </button>
                       </div>
                     </div>
@@ -2957,6 +3811,111 @@ function ApplicantsManagementPage({
           )}
         </div>
       </Modal>
+
+      <Modal
+        open={Boolean(
+          targetApplicant
+        )}
+        onClose={() => {
+          if (!isSavingTarget) {
+            setTargetApplicant(
+              null
+            );
+
+            setTargetDraft('');
+            setTargetError('');
+          }
+        }}
+        title="Daily Application Target"
+        subtitle={
+          targetApplicant
+            ?.fullName ||
+          'Applicant'
+        }
+      >
+        <div className="space-y-5">
+          <div>
+            <label className="text-sm font-semibold text-slate-700">
+              Applications expected per working day
+            </label>
+
+            <input
+              type="number"
+              min="1"
+              step="1"
+              inputMode="numeric"
+              value={
+                targetDraft
+              }
+              onChange={
+                (event) => {
+                  setTargetDraft(
+                    event.target
+                      .value
+                  );
+
+                  setTargetError(
+                    ''
+                  );
+                }
+              }
+              className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            />
+
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              This controls the Applicant&apos;s Daily Application Pipeline and target-completion calculations.
+            </p>
+          </div>
+
+          {targetError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+              {targetError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 border-t border-slate-200 pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setTargetApplicant(
+                  null
+                );
+
+                setTargetDraft('');
+                setTargetError('');
+              }}
+              disabled={
+                isSavingTarget
+              }
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              onClick={
+                saveDailyApplicationTarget
+              }
+              disabled={
+                isSavingTarget
+              }
+              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSavingTarget
+                ? 'Saving...'
+                : 'Save Target'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ApplicantEmploymentModal
+        applicant={employmentApplicant}
+        onClose={() =>
+          setEmploymentApplicant(null)
+        }
+      />
 
       <WorkerPerformanceModal
         open={Boolean(statsApplicant)}
@@ -2998,78 +3957,1957 @@ function ApplicantsManagementPage({
   );
 }
 
-function ChiefApplicantsPage({ openChiefStats }) {
+function ChiefApplicantsPage() {
+  const [chiefData, setChiefData] =
+    useState({
+      summary: {
+        totalChiefs: 0,
+        activeChiefs: 0,
+        assignedApplicants: 0,
+        unassignedApplicants: 0,
+        coveredClients: 0,
+        applications: 0,
+      },
+      chiefs: [],
+    });
+
+  const [
+    isLoadingChiefs,
+    setIsLoadingChiefs,
+  ] = useState(true);
+
+  const [
+    chiefsError,
+    setChiefsError,
+  ] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadChiefApplicants =
+      async () => {
+        setIsLoadingChiefs(true);
+        setChiefsError('');
+
+        try {
+          const accessToken =
+            await getOwnerAccessToken();
+
+          const response =
+            await fetch(
+              '/api/admin/chief-applicants',
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${accessToken}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (!response.ok) {
+            throw new Error(
+              result.error ||
+                'Chief Applicant coverage could not be loaded.'
+            );
+          }
+
+          if (!cancelled) {
+            setChiefData({
+              summary:
+                result.summary || {},
+              chiefs:
+                result.chiefs || [],
+            });
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setChiefsError(
+              error?.message ||
+                'Chief Applicant coverage could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoadingChiefs(
+              false
+            );
+          }
+        }
+      };
+
+    loadChiefApplicants();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const summary =
+    chiefData.summary || {};
+
+  const chiefRecords =
+    chiefData.chiefs || [];
+
   return (
     <>
-      <PageHeader section="chief-applicants" action={<ActionButton icon={FiUserPlus}>Add Chief Applicant</ActionButton>} />
-      <div className={styles.statsGridFour}>
-        <StatCard label="TOTAL CHIEFS" value="45" note="" />
-        <StatCard label="AVG TEAM SIZE" value="44" note="" />
-        <StatCard label="AVG ACCURACY" value="95.6%" note="" />
-        <StatCard label="TOTAL REVIEWED" value="5,366" note="" />
-      </div>
-      <div className={styles.chiefGrid}>
-        {chiefs.map((chief) => (
-          <Card key={chief.name} className={styles.chiefCard}>
-            <div className={styles.chiefTop}><div className={styles.chiefIdentity}><AvatarCircle initials={chief.initials} /><div><h3>{chief.name}</h3><p>{chief.team}</p></div><FaRegGem className={styles.gem} /></div><div className={styles.teamSize}>Team Size <strong>{chief.teamSize}</strong></div></div>
-            <div className={styles.chiefMetrics}><MetricMini tone="blue" title="Completion" value={`${chief.completion}%`} /><MetricMini tone="green" title="Accuracy" value={`${chief.accuracy}%`} /><MetricMini tone="purple" title="On-Time" value={`${chief.onTime}%`} /></div>
-            <div className={styles.barStack}><label>Team Completion Rate <span>{chief.completion}%</span></label><ProgressBar value={chief.completion} tone="blue" /><label>Approval Accuracy <span>{chief.accuracy}%</span></label><ProgressBar value={chief.accuracy} tone="green" /><label>Deadline Compliance <span>{chief.onTime}%</span></label><ProgressBar value={chief.onTime} tone="purple" /></div>
-            <div className={styles.chiefFooter}><div>Tasks Reviewed <strong>{chief.reviewed}</strong></div><button className={styles.ghostMini} onClick={openChiefStats}>View Team</button></div>
-          </Card>
-        ))}
-      </div>
+      <PageHeader
+        section="chief-applicants"
+      />
+
+      {isLoadingChiefs ? (
+        <Card
+          className={
+            styles.chiefCard
+          }
+        >
+          <p>
+            Loading Chief Applicant
+            coverage...
+          </p>
+        </Card>
+      ) : chiefsError ? (
+        <Card
+          className={
+            styles.chiefCard
+          }
+        >
+          <p>{chiefsError}</p>
+        </Card>
+      ) : (
+        <>
+          <div
+            className={
+              styles.statsGridFour
+            }
+          >
+            <StatCard
+              label="TOTAL CHIEFS"
+              value={
+                summary.totalChiefs ||
+                0
+              }
+              note={`${
+                summary.activeChiefs ||
+                0
+              } active`}
+            />
+
+            <StatCard
+              label="SUPERVISED APPLICANTS"
+              value={
+                summary.assignedApplicants ||
+                0
+              }
+              note={`${
+                summary.unassignedApplicants ||
+                0
+              } unassigned`}
+            />
+
+            <StatCard
+              label="CLIENT COVERAGE"
+              value={
+                summary.coveredClients ||
+                0
+              }
+              note=""
+            />
+
+            <StatCard
+              label="APPLICATIONS"
+              value={
+                summary.applications ||
+                0
+              }
+              note=""
+            />
+          </div>
+
+          <div
+            className={
+              styles.chiefGrid
+            }
+          >
+            {chiefRecords.length ===
+            0 ? (
+              <Card
+                className={
+                  styles.chiefCard
+                }
+              >
+                <h3>
+                  No Chief Applicants
+                  configured
+                </h3>
+
+                <p>
+                  Chief Applicant
+                  accounts and Applicant
+                  supervision assignments will
+                  appear here once
+                  configured.
+                </p>
+              </Card>
+            ) : (
+              chiefRecords.map(
+                (chief) => {
+                  const initials =
+                    String(
+                      chief.fullName ||
+                        'Chief Applicant'
+                    )
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map(
+                        (part) =>
+                          part[0]
+                      )
+                      .join('')
+                      .toUpperCase();
+
+                  const clientNames =
+                    (
+                      chief
+                        .assignedClients ||
+                      []
+                    )
+                      .map(
+                        (client) =>
+                          client.fullName
+                      )
+                      .filter(Boolean)
+                      .join(', ');
+
+                  return (
+                    <Card
+                      key={chief.id}
+                      className={
+                        styles.chiefCard
+                      }
+                    >
+                      <div
+                        className={
+                          styles.chiefTop
+                        }
+                      >
+                        <div
+                          className={
+                            styles.chiefIdentity
+                          }
+                        >
+                          <AvatarCircle
+                            initials={
+                              initials ||
+                              'CA'
+                            }
+                          />
+
+                          <div>
+                            <h3>
+                              {
+                                chief.fullName
+                              }
+                            </h3>
+
+                            <p>
+                              {chief.email ||
+                                'No email'}
+                            </p>
+                          </div>
+
+                          <FaRegGem
+                            className={
+                              styles.gem
+                            }
+                          />
+                        </div>
+
+                        <div
+                          className={
+                            styles.teamSize
+                          }
+                        >
+                          Team Size
+                          <strong>
+                            {
+                              chief.teamSize
+                            }
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div
+                        className={
+                          styles.chiefMetrics
+                        }
+                      >
+                        <MetricMini
+                          tone="blue"
+                          title="Client Coverage"
+                          value={
+                            chief.clientCount
+                          }
+                        />
+
+                        <MetricMini
+                          tone="green"
+                          title="Applications"
+                          value={
+                            chief.applicationCount
+                          }
+                        />
+
+                        <MetricMini
+                          tone="purple"
+                          title="Account"
+                          value={
+                            chief.accountStatus ===
+                            'active'
+                              ? 'Active'
+                              : 'Inactive'
+                          }
+                        />
+                      </div>
+
+                      <div
+                        className={
+                          styles.chiefFooter
+                        }
+                      >
+                        <div>
+                          Client Coverage
+                          <strong>
+                            {clientNames ||
+                              'None'}
+                          </strong>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                }
+              )
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }
-
 
 function OperationsStatusCard({ label, value, tone }) {
   return <div className={styles.operationsStatusCard}><div><span className={cn(styles.statusDot, styles[`statusDot_${tone}`])} />{label}</div><strong className={tone === 'red' ? styles.redText : ''}>{value}</strong></div>;
 }
-function ApplicationOperationsPage({ openAddApplicant, openReassign, openForcePriority, openEscalate }) {
-  return (
-    <>
-      <PageHeader section="application-operations" action={<ActionButton icon={FiUserPlus} onClick={openAddApplicant}>Add New Applicant</ActionButton>} />
-      <div className={styles.statsGridFiveMini}>
-        <OperationsStatusCard label="IN PROGRESS" value="124" tone="blue" />
-        <OperationsStatusCard label="IN REVIEW" value="42" tone="orange" />
-        <OperationsStatusCard label="SUBMITTED" value="567" tone="green" />
-        <OperationsStatusCard label="DELAYED" value="8" tone="red" />
-        <OperationsStatusCard label="CRITICAL" value="3" tone="red" />
+
+function formatOperationsAge(value) {
+  const hours = Math.max(
+    0,
+    Number(value) || 0
+  );
+
+  if (hours < 24) {
+    return `${hours}h`;
+  }
+
+  const days =
+    Math.floor(hours / 24);
+
+  const remainingHours =
+    hours % 24;
+
+  return remainingHours
+    ? `${days}d ${remainingHours}h`
+    : `${days}d`;
+}
+
+function formatOpportunityStatus(value) {
+  return String(value || 'unknown')
+    .replace(/_/g, ' ')
+    .replace(
+      /\b\w/g,
+      (letter) =>
+        letter.toUpperCase()
+    );
+}
+
+function OperationsOpportunityTable({
+  opportunities,
+  emptyTitle,
+  emptyText,
+  showAttention = false,
+}) {
+  if (opportunities.length === 0) {
+    return (
+      <div className="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
+        <FiFileText className="h-9 w-9 text-slate-300" />
+
+        <h3 className="mt-4 text-lg font-bold text-slate-900">
+          {emptyTitle}
+        </h3>
+
+        <p className="mt-2 max-w-md text-sm text-slate-500">
+          {emptyText}
+        </p>
       </div>
-      <Card>
-        <SearchFilters placeholder="Search clients by name, plan, or team..." filters={['All Plans', 'All Statuses']} />
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>CLIENT NAME</th><th>APPLICANT</th><th>CHIEF APPLICANT</th><th>SUBMISSIONS</th><th>DEADLINE</th><th>QUALITY</th><th>ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {operations.map((item) => (
-              <tr key={`${item.client}-${item.deadline}-${item.quality}`}>
-                <td className={styles.nameCell}>{item.client}</td>
-                <td>{item.applicant}</td>
-                <td>{item.chief}</td>
-                <td><StatusBadge value={item.status} /></td>
-                <td>{item.deadline}</td>
-                <td><StatusBadge value={item.quality} /></td>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th>CLIENT / ROLE</th>
+            <th>APPLICANT / QUEUE</th>
+            <th>STATUS</th>
+            <th>SOURCE</th>
+            <th>AGE</th>
+
+            {showAttention ? (
+              <th>ATTENTION</th>
+            ) : null}
+          </tr>
+        </thead>
+
+        <tbody>
+          {opportunities.map(
+            (opportunity) => (
+              <tr key={opportunity.id}>
                 <td>
-                  <div className={styles.actionIcons}>
-                    <button onClick={openReassign}><FiRefreshCw /></button>
-                    <button onClick={openForcePriority}><FiClock /></button>
-                    <button onClick={openEscalate}><FiAlertTriangle /></button>
+                  <div className="min-w-[220px]">
+                    <strong className="block text-sm text-slate-900">
+                      {opportunity.client}
+                    </strong>
+
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {opportunity.company ||
+                        'Opportunity'}
+                      {' — '}
+                      {opportunity.position ||
+                        'Role not specified'}
+                    </span>
                   </div>
                 </td>
+
+                <td>
+                  {opportunity.applicant ||
+                    'Client queue'}
+                </td>
+
+                <td>
+                  <span
+                    className={cn(
+                      'inline-flex rounded-full px-3 py-1.5 text-xs font-bold',
+                      opportunity.status ===
+                        'converted'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : opportunity.status ===
+                            'in_review'
+                          ? 'bg-blue-50 text-blue-700'
+                          : opportunity.status ===
+                              'new'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-slate-100 text-slate-600'
+                    )}
+                  >
+                    {formatOpportunityStatus(
+                      opportunity.status
+                    )}
+                  </span>
+                </td>
+
+                <td>
+                  <span className="text-sm font-medium text-slate-700">
+                    {opportunity.originLabel ||
+                      'Shared Opportunity'}
+                  </span>
+                </td>
+
+                <td>
+                  {formatOperationsAge(
+                    opportunity.ageHours
+                  )}
+                </td>
+
+                {showAttention ? (
+                  <td>
+                    <span className="block min-w-[230px] text-sm font-medium text-amber-700">
+                      {opportunity.attentionReason ||
+                        'Review this opportunity.'}
+                    </span>
+                  </td>
+                ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+            )
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function OwnerAnalyticsReportsPage() {
+  const [
+    intelligence,
+    setIntelligence,
+  ] = useState({
+    summary: {
+      totalClients: 0,
+      activeClients: 0,
+      totalOpportunities: 0,
+      convertedOpportunities: 0,
+      openOpportunities: 0,
+      needsAttention: 0,
+      opportunityConversionRate: 0,
+      totalApplications: 0,
+      submitted: 0,
+      waiting: 0,
+      interviews: 0,
+      offers: 0,
+      rejected: 0,
+      interviewRate: 0,
+      offerRate: 0,
+    },
+    sources: [],
+  });
+
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(true);
+
+  const [
+    loadError,
+    setLoadError,
+  ] = useState('');
+
+  const [
+    refreshKey,
+    setRefreshKey,
+  ] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadIntelligence =
+      async () => {
+        setIsLoading(true);
+        setLoadError('');
+
+        try {
+          const token =
+            await getOwnerAccessToken();
+
+          const response =
+            await fetch(
+              '/api/admin/owner-intelligence',
+              {
+                cache: 'no-store',
+                headers: {
+                  Authorization:
+                    `Bearer ${token}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (
+            !response.ok ||
+            !result.summary ||
+            !Array.isArray(
+              result.sources
+            )
+          ) {
+            throw new Error(
+              result.error ||
+                'Owner intelligence could not be loaded.'
+            );
+          }
+
+          if (!cancelled) {
+            setIntelligence({
+              summary:
+                result.summary,
+              sources:
+                result.sources,
+            });
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setLoadError(
+              error?.message ||
+                'Owner intelligence could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        }
+      };
+
+    loadIntelligence();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  const summary =
+    intelligence.summary || {};
+
+  const value = (resolved) =>
+    isLoading
+      ? '—'
+      : resolved;
+
+  const metricCards = [
+    {
+      label: 'ACTIVE CLIENTS',
+      value: value(
+        Number(
+          summary.activeClients || 0
+        )
+      ),
+      note: `${Number(
+        summary.totalClients || 0
+      )} total client records`,
+    },
+    {
+      label: 'OPPORTUNITIES',
+      value: value(
+        Number(
+          summary.totalOpportunities ||
+            0
+        )
+      ),
+      note: `${Number(
+        summary.openOpportunities ||
+          0
+      )} currently open`,
+    },
+    {
+      label: 'APPLICATIONS',
+      value: value(
+        Number(
+          summary.totalApplications ||
+            0
+        )
+      ),
+      note:
+        'All recorded application sources',
+    },
+    {
+      label: 'INTERVIEWS',
+      value: value(
+        Number(
+          summary.interviews || 0
+        )
+      ),
+      note: `${Number(
+        summary.interviewRate || 0
+      )}% of recorded applications`,
+    },
+    {
+      label: 'OFFERS',
+      value: value(
+        Number(
+          summary.offers || 0
+        )
+      ),
+      note: `${Number(
+        summary.offerRate || 0
+      )}% of recorded applications`,
+    },
+    {
+      label: 'NEEDS ATTENTION',
+      value: value(
+        Number(
+          summary.needsAttention ||
+            0
+        )
+      ),
+      note:
+        'Opportunity aging signals',
+    },
+  ];
+
+  const visibleSources =
+    intelligence.sources.filter(
+      (source) =>
+        source.source !== 'shared' ||
+        Number(
+          source.opportunities || 0
+        ) > 0 ||
+        Number(
+          source.applications || 0
+        ) > 0
+    );
+
+  return (
+    <>
+      <PageHeader
+        section="analytics-reports"
+        action={
+          <ActionButton
+            icon={FiRefreshCw}
+            onClick={() =>
+              setRefreshKey(
+                (current) =>
+                  current + 1
+              )
+            }
+          >
+            Refresh
+          </ActionButton>
+        }
+      />
+
+      {loadError && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          {loadError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {metricCards.map(
+          (card) => (
+            <article
+              key={card.label}
+              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {card.label}
+              </p>
+
+              <strong className="mt-3 block text-3xl font-extrabold text-slate-950">
+                {card.value}
+              </strong>
+
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                {card.note}
+              </p>
+            </article>
+          )
+        )}
+      </div>
+
+      <div className="mt-6 grid gap-5 xl:grid-cols-2">
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div>
+            <h2 className="text-lg font-bold text-slate-950">
+              Opportunity Health
+            </h2>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Platform-wide movement from shared opportunities into recorded applications.
+            </p>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            {[
+              [
+                'Total Opportunities',
+                summary.totalOpportunities,
+              ],
+              [
+                'Converted Opportunities',
+                summary.convertedOpportunities,
+              ],
+              [
+                'Open Opportunities',
+                summary.openOpportunities,
+              ],
+              [
+                'Needs Attention',
+                summary.needsAttention,
+              ],
+            ].map(
+              ([label, count]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between gap-4 rounded-xl bg-slate-50 px-4 py-3"
+                >
+                  <span className="text-sm font-medium text-slate-600">
+                    {label}
+                  </span>
+
+                  <strong className="text-lg text-slate-950">
+                    {isLoading
+                      ? '—'
+                      : Number(
+                          count || 0
+                        )}
+                  </strong>
+                </div>
+              )
+            )}
+          </div>
+
+          <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
+              Opportunity Conversion
+            </p>
+
+            <div className="mt-2 flex items-end justify-between gap-4">
+              <strong className="text-3xl font-extrabold text-blue-950">
+                {isLoading
+                  ? '—'
+                  : `${Number(
+                      summary
+                        .opportunityConversionRate ||
+                        0
+                    )}%`}
+              </strong>
+
+              <span className="text-right text-xs text-blue-700">
+                Linked Applications /
+                Opportunities
+              </span>
+            </div>
+          </div>
+        </article>
+
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div>
+            <h2 className="text-lg font-bold text-slate-950">
+              Application Outcomes
+            </h2>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Current status distribution across every recorded Application.
+            </p>
+          </div>
+
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            {[
+              [
+                'Submitted',
+                summary.submitted,
+              ],
+              [
+                'Waiting',
+                summary.waiting,
+              ],
+              [
+                'Interviews',
+                summary.interviews,
+              ],
+              [
+                'Offers',
+                summary.offers,
+              ],
+              [
+                'Rejected',
+                summary.rejected,
+              ],
+              [
+                'All Applications',
+                summary.totalApplications,
+              ],
+            ].map(
+              ([label, count]) => (
+                <div
+                  key={label}
+                  className="rounded-xl border border-slate-100 px-4 py-4"
+                >
+                  <strong className="block text-2xl font-extrabold text-slate-950">
+                    {isLoading
+                      ? '—'
+                      : Number(
+                          count || 0
+                        )}
+                  </strong>
+
+                  <span className="mt-1 block text-xs font-medium text-slate-500">
+                    {label}
+                  </span>
+                </div>
+              )
+            )}
+          </div>
+
+          <p className="mt-5 text-xs leading-5 text-slate-500">
+            Applicant-sourced Applications enter directly at the Application stage, so Application totals are intentionally not treated as a strict continuation of the Opportunity funnel.
+          </p>
+        </article>
+      </div>
+
+      <article className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 px-5 py-5 sm:px-6">
+          <h2 className="text-lg font-bold text-slate-950">
+            Source Outcomes
+          </h2>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Compare factual outcomes by canonical sourcing channel.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-4 sm:px-6">
+                  Source
+                </th>
+                <th className="px-4 py-4">
+                  Opportunities
+                </th>
+                <th className="px-4 py-4">
+                  Applications
+                </th>
+                <th className="px-4 py-4">
+                  Interviews
+                </th>
+                <th className="px-4 py-4">
+                  Offers
+                </th>
+                <th className="px-4 py-4">
+                  Rejected
+                </th>
+                <th className="px-4 py-4">
+                  Opportunity Conversion
+                </th>
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-slate-100">
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-6 py-12 text-center text-sm text-slate-500"
+                  >
+                    Loading platform intelligence...
+                  </td>
+                </tr>
+              ) : visibleSources.length ? (
+                visibleSources.map(
+                  (source) => (
+                    <tr
+                      key={source.source}
+                      className="text-slate-700"
+                    >
+                      <td className="px-5 py-4 font-semibold text-slate-950 sm:px-6">
+                        {source.label}
+                      </td>
+
+                      <td className="px-4 py-4">
+                        {source.opportunities ===
+                        null
+                          ? '—'
+                          : Number(
+                              source.opportunities ||
+                                0
+                            )}
+                      </td>
+
+                      <td className="px-4 py-4">
+                        {Number(
+                          source.applications ||
+                            0
+                        )}
+                      </td>
+
+                      <td className="px-4 py-4">
+                        {Number(
+                          source.interviews ||
+                            0
+                        )}
+                      </td>
+
+                      <td className="px-4 py-4">
+                        {Number(
+                          source.offers || 0
+                        )}
+                      </td>
+
+                      <td className="px-4 py-4">
+                        {Number(
+                          source.rejected || 0
+                        )}
+                      </td>
+
+                      <td className="px-4 py-4 font-semibold text-slate-950">
+                        {source.conversionRate ===
+                        null
+                          ? '—'
+                          : `${Number(
+                              source.conversionRate ||
+                                0
+                            )}%`}
+                      </td>
+                    </tr>
+                  )
+                )
+              ) : (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-6 py-12 text-center text-sm text-slate-500"
+                  >
+                    No source-attributed workflow data is available yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="border-t border-slate-100 bg-slate-50 px-5 py-4 text-xs leading-5 text-slate-500 sm:px-6">
+          Linker Sourced and Client Added conversion rates use Opportunities as their denominator. Applicant Sourced Applications have no Opportunity denominator because they enter the workflow directly.
+        </div>
+      </article>
     </>
   );
 }
 
+function ApplicationOperationsPage() {
+  const [
+    opportunities,
+    setOpportunities,
+  ] = useState([]);
+
+  const [
+    applications,
+    setApplications,
+  ] = useState([]);
+
+  const [
+    conversations,
+    setConversations,
+  ] = useState([]);
+
+  const [
+    summary,
+    setSummary,
+  ] = useState({
+    totalOpportunities: 0,
+    newOpportunities: 0,
+    inReviewOpportunities: 0,
+    opportunitiesNeedingAttention: 0,
+    totalApplications: 0,
+    submitted: 0,
+    waiting: 0,
+    interviews: 0,
+    offers: 0,
+    rejected: 0,
+    feedbackConversations: 0,
+    feedbackPending: 0,
+    feedbackResolved: 0,
+  });
+
+  const [
+    activeTab,
+    setActiveTab,
+  ] = useState('attention');
+
+  const [
+    search,
+    setSearch,
+  ] = useState('');
+
+  const [
+    selectedConversationId,
+    setSelectedConversationId,
+  ] = useState('');
+
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(true);
+
+  const [
+    loadError,
+    setLoadError,
+  ] = useState('');
+
+  const [
+    refreshKey,
+    setRefreshKey,
+  ] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadOperations =
+      async () => {
+        setIsLoading(true);
+        setLoadError('');
+
+        try {
+          const token =
+            await getOwnerAccessToken();
+
+          const response =
+            await fetch(
+              '/api/admin/application-operations',
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${token}`,
+                },
+              }
+            );
+
+          const result =
+            await response
+              .json()
+              .catch(() => ({}));
+
+          if (!response.ok) {
+            throw new Error(
+              result.error ||
+                'Application operations could not be loaded.'
+            );
+          }
+
+          if (cancelled) {
+            return;
+          }
+
+          setOpportunities(
+            result.opportunities || []
+          );
+
+          setApplications(
+            result.applications || []
+          );
+
+          setConversations(
+            result.conversations || []
+          );
+
+          setSummary(
+            result.summary || {}
+          );
+        } catch (error) {
+          if (!cancelled) {
+            setLoadError(
+              error?.message ||
+                'Application operations could not be loaded.'
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        }
+      };
+
+    loadOperations();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  const normalizedSearch =
+    search.trim().toLowerCase();
+
+  const visibleApplications =
+    useMemo(() => {
+      if (!normalizedSearch) {
+        return applications;
+      }
+
+      return applications.filter(
+        (application) =>
+          [
+            application.client,
+            application.applicant,
+            application.company,
+            application.position,
+            application.status,
+            application.originLabel,
+          ]
+            .filter(Boolean)
+            .some((value) =>
+              String(value)
+                .toLowerCase()
+                .includes(
+                  normalizedSearch
+                )
+            )
+      );
+    }, [
+      applications,
+      normalizedSearch,
+    ]);
+
+  const visibleOpportunities =
+    useMemo(() => {
+      if (!normalizedSearch) {
+        return opportunities;
+      }
+
+      return opportunities.filter(
+        (opportunity) =>
+          [
+            opportunity.client,
+            opportunity.applicant,
+            opportunity.company,
+            opportunity.position,
+            opportunity.location,
+            opportunity.status,
+            opportunity.originLabel,
+            opportunity.attentionReason,
+          ]
+            .filter(Boolean)
+            .some((value) =>
+              String(value)
+                .toLowerCase()
+                .includes(
+                  normalizedSearch
+                )
+            )
+      );
+    }, [
+      normalizedSearch,
+      opportunities,
+    ]);
+
+  const attentionOpportunities =
+    useMemo(
+      () =>
+        visibleOpportunities.filter(
+          (opportunity) =>
+            opportunity.needsAttention
+        ),
+      [visibleOpportunities]
+    );
+
+  const visibleConversations =
+    useMemo(() => {
+      if (!normalizedSearch) {
+        return conversations;
+      }
+
+      return conversations.filter(
+        (conversation) =>
+          [
+            conversation.client,
+            conversation.applicant,
+            conversation.company,
+            conversation.position,
+            conversation.latestMessage,
+            conversation.applicationStatus,
+          ]
+            .filter(Boolean)
+            .some((value) =>
+              String(value)
+                .toLowerCase()
+                .includes(
+                  normalizedSearch
+                )
+            )
+      );
+    }, [
+      conversations,
+      normalizedSearch,
+    ]);
+
+  const selectedConversation =
+    useMemo(
+      () =>
+        conversations.find(
+          (conversation) =>
+            conversation.id ===
+            selectedConversationId
+        ) || null,
+      [
+        conversations,
+        selectedConversationId,
+      ]
+    );
+
+  return (
+    <>
+      <PageHeader
+        section="application-operations"
+        action={
+          <ActionButton
+            icon={FiRefreshCw}
+            onClick={() =>
+              setRefreshKey(
+                (current) =>
+                  current + 1
+              )
+            }
+          >
+            Refresh
+          </ActionButton>
+        }
+      />
+
+      <div
+        className={
+          styles.statsGridFiveMini
+        }
+      >
+        <OperationsStatusCard
+          label="TOTAL OPPORTUNITIES"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.totalOpportunities ||
+                    0
+                )
+          }
+          tone="blue"
+        />
+
+        <OperationsStatusCard
+          label="NEEDS ATTENTION"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.opportunitiesNeedingAttention ||
+                    0
+                )
+          }
+          tone={
+            Number(
+              summary.opportunitiesNeedingAttention ||
+                0
+            ) > 0
+              ? 'red'
+              : 'green'
+          }
+        />
+
+        <OperationsStatusCard
+          label="TOTAL APPLICATIONS"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.totalApplications ||
+                    0
+                )
+          }
+          tone="blue"
+        />
+
+        <OperationsStatusCard
+          label="SUBMITTED"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.submitted ||
+                    0
+                )
+          }
+          tone="green"
+        />
+
+        <OperationsStatusCard
+          label="WAITING"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.waiting ||
+                    0
+                )
+          }
+          tone="orange"
+        />
+
+        <OperationsStatusCard
+          label="INTERVIEWS"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.interviews ||
+                    0
+                )
+          }
+          tone="blue"
+        />
+
+        <OperationsStatusCard
+          label="FEEDBACK PENDING"
+          value={
+            isLoading
+              ? '—'
+              : String(
+                  summary.feedbackPending ||
+                    0
+                )
+          }
+          tone={
+            Number(
+              summary.feedbackPending ||
+                0
+            ) > 0
+              ? 'red'
+              : 'green'
+          }
+        />
+      </div>
+
+      <Card>
+        <div className="flex flex-col gap-5 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-950">
+              Application Workflow Monitor
+            </h2>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Monitor live applications and Client feedback without taking over the Linker workflow.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(
+                  'attention'
+                )
+              }
+              className={cn(
+                'rounded-xl px-4 py-2 text-sm font-semibold transition',
+                activeTab ===
+                  'attention'
+                  ? 'bg-red-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              )}
+            >
+              Needs Attention (
+              {summary.opportunitiesNeedingAttention ||
+                0}
+              )
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(
+                  'opportunities'
+                )
+              }
+              className={cn(
+                'rounded-xl px-4 py-2 text-sm font-semibold transition',
+                activeTab ===
+                  'opportunities'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              )}
+            >
+              Opportunities (
+              {summary.totalOpportunities ||
+                0}
+              )
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(
+                  'applications'
+                )
+              }
+              className={cn(
+                'rounded-xl px-4 py-2 text-sm font-semibold transition',
+                activeTab ===
+                  'applications'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              )}
+            >
+              Applications (
+              {summary.totalApplications ||
+                0}
+              )
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(
+                  'feedback'
+                )
+              }
+              className={cn(
+                'rounded-xl px-4 py-2 text-sm font-semibold transition',
+                activeTab ===
+                  'feedback'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              )}
+            >
+              Feedback Monitor (
+              {summary.feedbackConversations ||
+                0}
+              )
+            </button>
+          </div>
+        </div>
+
+        <div className="border-b border-slate-200 py-5">
+          <label className="relative block">
+            <FiSearch className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+
+            <input
+              type="search"
+              value={search}
+              onChange={(event) =>
+                setSearch(
+                  event.target.value
+                )
+              }
+              placeholder={
+                activeTab ===
+                'feedback'
+                  ? 'Search feedback by Client, Applicant, company, role, or message'
+                  : activeTab ===
+                      'applications'
+                    ? 'Search applications by Client, Applicant, company, role, or status'
+                    : activeTab ===
+                        'attention'
+                      ? 'Search opportunities needing attention'
+                      : 'Search opportunities by Client, Applicant, role, source, or status'
+              }
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-12 pr-4 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
+            />
+          </label>
+        </div>
+
+        {loadError ? (
+          <div className="my-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {loadError}
+          </div>
+        ) : null}
+
+        {isLoading ? (
+          <div className="flex min-h-[360px] flex-col items-center justify-center">
+            <div className="h-9 w-9 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+
+            <p className="mt-4 text-sm font-medium text-slate-600">
+              Loading application operations...
+            </p>
+          </div>
+        ) : activeTab ===
+          'applications' ? (
+          visibleApplications.length ===
+          0 ? (
+            <div className="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
+              <FiFileText className="h-9 w-9 text-slate-300" />
+
+              <h3 className="mt-4 text-lg font-bold text-slate-900">
+                No matching applications
+              </h3>
+
+              <p className="mt-2 text-sm text-slate-500">
+                Applications will appear here as they are recorded.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table
+                className={
+                  styles.table
+                }
+              >
+                <thead>
+                  <tr>
+                    <th>CLIENT / ROLE</th>
+                    <th>APPLICANT</th>
+                    <th>STATUS</th>
+                    <th>ORIGIN</th>
+                    <th>APPLIED</th>
+                    <th>CLIENT FEEDBACK</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {visibleApplications.map(
+                    (application) => (
+                      <tr
+                        key={
+                          application.id
+                        }
+                      >
+                        <td>
+                          <div className="min-w-[210px]">
+                            <strong className="block text-sm text-slate-900">
+                              {
+                                application.client
+                              }
+                            </strong>
+
+                            <span className="mt-1 block text-xs text-slate-500">
+                              {
+                                application.company
+                              }{' '}
+                              —{' '}
+                              {
+                                application.position
+                              }
+                            </span>
+                          </div>
+                        </td>
+
+                        <td>
+                          {
+                            application.applicant
+                          }
+                        </td>
+
+                        <td>
+                          <StatusBadge
+                            value={
+                              application.status
+                            }
+                          />
+                        </td>
+
+                        <td>
+                          <span className="text-sm font-medium text-slate-700">
+                            {application.originLabel ||
+                              (application.jobRequestId
+                                ? 'Shared Opportunity'
+                                : 'Applicant Sourced')}
+                          </span>
+                        </td>
+
+                        <td>
+                          {application.appliedAt
+                            ? formatOwnerRelativeTime(
+                                application.appliedAt
+                              )
+                            : 'Not recorded'}
+                        </td>
+
+                        <td>
+                          <span
+                            className={cn(
+                              'inline-flex min-w-[38px] items-center justify-center rounded-full px-2.5 py-1 text-xs font-bold',
+                              application.feedbackCount >
+                                0
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'bg-slate-100 text-slate-500'
+                            )}
+                          >
+                            {
+                              application.feedbackCount
+                            }
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : activeTab ===
+          'attention' ? (
+          <OperationsOpportunityTable
+            opportunities={
+              attentionOpportunities
+            }
+            emptyTitle="No opportunities need attention"
+            emptyText="New and in-review opportunities will appear here when they cross the monitoring thresholds."
+            showAttention
+          />
+        ) : activeTab ===
+          'opportunities' ? (
+          <OperationsOpportunityTable
+            opportunities={
+              visibleOpportunities
+            }
+            emptyTitle="No matching opportunities"
+            emptyText="Client- and Linker-sourced opportunities will appear here as Job Links enter the workflow."
+          />
+        ) : (
+          <>
+            <div className="grid gap-4 border-b border-slate-200 py-5 sm:grid-cols-3">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Conversations
+                </p>
+
+                <strong className="mt-2 block text-2xl text-slate-950">
+                  {summary.feedbackConversations ||
+                    0}
+                </strong>
+              </div>
+
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-amber-700">
+                  Response needed
+                </p>
+
+                <strong className="mt-2 block text-2xl text-amber-800">
+                  {summary.feedbackPending ||
+                    0}
+                </strong>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                  Responded
+                </p>
+
+                <strong className="mt-2 block text-2xl text-emerald-800">
+                  {summary.feedbackResolved ||
+                    0}
+                </strong>
+              </div>
+            </div>
+
+            {visibleConversations.length ===
+            0 ? (
+              <div className="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
+                <FiMessageSquare className="h-9 w-9 text-slate-300" />
+
+                <h3 className="mt-4 text-lg font-bold text-slate-900">
+                  No Client feedback yet
+                </h3>
+
+                <p className="mt-2 max-w-md text-sm text-slate-500">
+                  Client feedback conversations will appear here once feedback is submitted on an Application.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table
+                  className={
+                    styles.table
+                  }
+                >
+                  <thead>
+                    <tr>
+                      <th>CLIENT / APPLICATION</th>
+                      <th>APPLICANT</th>
+                      <th>APPLICATION STATUS</th>
+                      <th>FEEDBACK STATE</th>
+                      <th>LATEST MESSAGE</th>
+                      <th>UPDATED</th>
+                      <th>ACTION</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {visibleConversations.map(
+                      (conversation) => (
+                        <tr
+                          key={
+                            conversation.id
+                          }
+                        >
+                          <td>
+                            <div className="min-w-[220px]">
+                              <strong className="block text-sm text-slate-900">
+                                {
+                                  conversation.client
+                                }
+                              </strong>
+
+                              <span className="mt-1 block text-xs text-slate-500">
+                                {
+                                  conversation.company
+                                }{' '}
+                                —{' '}
+                                {
+                                  conversation.position
+                                }
+                              </span>
+                            </div>
+                          </td>
+
+                          <td>
+                            {
+                              conversation.applicant
+                            }
+                          </td>
+
+                          <td>
+                            <StatusBadge
+                              value={
+                                conversation.applicationStatus
+                              }
+                            />
+                          </td>
+
+                          <td>
+                            <span
+                              className={cn(
+                                'inline-flex rounded-full px-3 py-1.5 text-xs font-bold',
+                                conversation.status ===
+                                  'pending'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              )}
+                            >
+                              {conversation.status ===
+                              'pending'
+                                ? 'Response needed'
+                                : 'Responded'}
+                            </span>
+                          </td>
+
+                          <td>
+                            <p className="max-w-[280px] truncate text-sm text-slate-600">
+                              {
+                                conversation.latestMessage
+                              }
+                            </p>
+                          </td>
+
+                          <td>
+                            {formatOwnerRelativeTime(
+                              conversation.latestAt
+                            )}
+                          </td>
+
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedConversationId(
+                                  (
+                                    current
+                                  ) =>
+                                    current ===
+                                    conversation.id
+                                      ? ''
+                                      : conversation.id
+                                )
+                              }
+                              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
+                            >
+                              {selectedConversationId ===
+                              conversation.id
+                                ? 'Hide'
+                                : 'View'}
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {selectedConversation && (
+              <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                <div className="border-b border-slate-200 bg-white px-5 py-4">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-950">
+                        {
+                          selectedConversation.client
+                        }{' '}
+                        ·{' '}
+                        {
+                          selectedConversation.company
+                        }{' '}
+                        —{' '}
+                        {
+                          selectedConversation.position
+                        }
+                      </h3>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Applicant:{' '}
+                        {
+                          selectedConversation.applicant
+                        }
+                      </p>
+                    </div>
+
+                    <span
+                      className={cn(
+                        'inline-flex w-fit rounded-full px-3 py-1.5 text-xs font-bold',
+                        selectedConversation.status ===
+                          'pending'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      )}
+                    >
+                      {selectedConversation.status ===
+                      'pending'
+                        ? 'Response needed'
+                        : 'Responded'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3 p-5">
+                  {selectedConversation.messages.map(
+                    (message) => (
+                      <div
+                        key={message.id}
+                        className="rounded-xl border border-slate-200 bg-white p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <strong className="text-sm text-slate-900">
+                              {
+                                message.sender
+                                  ?.name
+                              }
+                            </strong>
+
+                            <span className="ml-2 text-xs font-medium capitalize text-slate-400">
+                              {
+                                message.sender
+                                  ?.role
+                              }
+                            </span>
+                          </div>
+
+                          <span className="text-xs text-slate-400">
+                            {formatOwnerRelativeTime(
+                              message.createdAt
+                            )}
+                          </span>
+                        </div>
+
+                        {message.subject && (
+                          <p className="mt-3 text-xs font-bold uppercase tracking-wide text-slate-500">
+                            {
+                              message.subject
+                            }
+                          </p>
+                        )}
+
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                          {
+                            message.message
+                          }
+                        </p>
+                      </div>
+                    )
+                  )}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
 function SubscriptionRevenuePage({ openManagePlans, openEditSubscription }) {
   return (
     <>
@@ -3185,7 +6023,7 @@ function PauseAccountModal({ open, onClose }) {
   );
 }
 
-function AddNewApplicantModal({
+export function AddNewApplicantModal({
   open,
   onClose,
   onCreated,
@@ -3665,7 +6503,7 @@ function AddNewApplicantModal({
               />
 
               <label className="text-sm font-semibold text-slate-700">
-                Active Tasks
+                Daily Application Target
                 <span className="ml-1 text-red-500">
                   *
                 </span>
@@ -3768,6 +6606,13 @@ function WorkerPerformanceModal({
     )
   );
 
+  const ratingCount = Math.max(
+    0,
+    Number(
+      applicant.ratingCount || 0
+    )
+  );
+
   const initials = String(
     applicant.fullName || 'Applicant'
   )
@@ -3802,7 +6647,7 @@ function WorkerPerformanceModal({
 
   const metrics = [
     {
-      label: 'Active Tasks',
+      label: 'Daily Application Target',
       value: String(
         applicant.activeTasks || 0
       ),
@@ -3815,7 +6660,7 @@ function WorkerPerformanceModal({
         'text-blue-700',
     },
     {
-      label: 'Completion Rate',
+      label: 'Average Target Completion',
       value: `${completionRate.toFixed(
         1
       )}%`,
@@ -3828,10 +6673,16 @@ function WorkerPerformanceModal({
         'text-emerald-700',
     },
     {
-      label: 'Quality Rating',
-      value: `${qualityRating.toFixed(
-        1
-      )}/5.0`,
+      label:
+        ratingCount > 0
+          ? `Client Rating (${ratingCount})`
+          : 'Client Rating',
+      value:
+        ratingCount > 0
+          ? `${qualityRating.toFixed(
+              1
+            )}/5.0`
+          : 'Not rated',
       icon: HiOutlineLightBulb,
       card:
         'border-amber-200 bg-amber-50/70',
@@ -4146,15 +6997,19 @@ function NoticeBox({ tone, title, items, compact = false }) {
 
 export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
   const router = useRouter();
+
+  const {
+    user,
+    isAuthenticated,
+    isLoading,
+    logout,
+  } = useAuth();
   const isOperations = portalRole === USER_ROLES.OPERATIONS;
   const basePath = isOperations ? '/operations' : '/owner';
-  const defaultSection = isOperations ? 'client-management' : 'dashboard';
+  const defaultSection = isOperations ? 'application-operations' : 'dashboard';
   const requestedSection = getSection(router, defaultSection);
   const section = isOperations && !OPERATIONS_SECTIONS.has(requestedSection) ? defaultSection : requestedSection;
   const detail = getDetail(router);
-  const navItems = isOperations ? OPERATIONS_NAV_ITEMS : OWNER_NAV_ITEMS;
-
-
   const [
     applicantRefreshKey,
     setApplicantRefreshKey,
@@ -4190,6 +7045,36 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
       router.replace(`${basePath}/${defaultSection}`);
     }
   }, [basePath, defaultSection, isOperations, requestedSection, router, section]);
+
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+
+    if (!isAuthenticated) {
+      router.replace(
+        '/auth/login'
+      );
+      return;
+    }
+
+    if (
+      user?.role !==
+      portalRole
+    ) {
+      router.replace(
+        getRoleHome(
+          user?.role
+        )
+      );
+    }
+  }, [
+    isAuthenticated,
+    isLoading,
+    portalRole,
+    router,
+    user?.role,
+  ]);
 
   const openModal = (key) => setModals((current) => ({ ...current, [key]: true }));
   const closeModal = (key) => setModals((current) => ({ ...current, [key]: false }));
@@ -4250,13 +7135,14 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
         refreshKey={applicantRefreshKey}
       />
     );
-    if (section === 'chief-applicants') return <ChiefApplicantsPage openChiefStats={() => openModal('chiefStats')} />;
-    if (section === 'application-operations') return <ApplicationOperationsPage openAddApplicant={() => openModal('addApplicant')} openReassign={() => openModal('reassign')} openForcePriority={() => openModal('forcePriority')} openEscalate={() => openModal('escalate')} />;
+    if (section === 'chief-applicants') return <ChiefApplicantsPage />;
+    if (section === 'application-operations') return <ApplicationOperationsPage />;
     if (section === 'subscription-revenue') return <SubscriptionRevenuePage openManagePlans={() => openModal('managePlans')} openEditSubscription={() => openModal('editSubscription')} />;
     if (section === 'prompt-system') return <PromptSystemPage />;
-    if (section === 'analytics-reports') return <AnalyticsReportsPage />;
+    if (section === 'analytics-reports') return <OwnerAnalyticsReportsPage />;
     if (section === 'payroll-system') return <PayrollSystemPage openPaymentHistory={() => openModal('paymentHistory')} />;
     if (section === 'escalations-issues') return <EscalationsIssuesPage />;
+    if (!isOperations && section === 'updates') return <OwnerAnnouncementsPage />;
     if (section === 'settings') return <SettingsPage />;
     return <PlaceholderPage section={section} />;
   }, [
@@ -4267,11 +7153,68 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
     section,
   ]);
 
-  const [title, subtitle] = PAGE_META[section] || PAGE_META.dashboard;
+  if (
+    isLoading ||
+    !isAuthenticated ||
+    user?.role !== portalRole
+  ) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
 
-  const Shell = isOperations
-    ? OperationsShell
-    : OwnerShell;
+          <p className="mt-4 text-sm font-medium text-slate-600">
+            Loading your workspace...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const metadata =
+    ROLE_PAGE_META[
+      portalRole
+    ]?.[section] || [
+      isOperations
+        ? 'Operations Workspace'
+        : 'Owner Workspace',
+      isOperations
+        ? 'Manage ApplyLoop operations.'
+        : 'Monitor and manage the ApplyLoop platform.',
+    ];
+
+  const [
+    title,
+    subtitle,
+  ] = metadata;
+
+  const navigation =
+    (
+      ROLE_NAVIGATION[
+        portalRole
+      ] || []
+    ).map((item) => {
+      const itemSection =
+        item.href === basePath
+          ? defaultSection
+          : String(item.href)
+              .split('?')[0]
+              .split('/')
+              .filter(Boolean)
+              .pop() ||
+            defaultSection;
+
+      return {
+        ...item,
+        section:
+          itemSection,
+      };
+    });
+
+  const homeHref =
+    isOperations
+      ? `${basePath}/${defaultSection}`
+      : basePath;
 
   return (
     <>
@@ -4279,7 +7222,25 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
         <title>{title} | ApplyLoop</title>
         <meta name="description" content={subtitle} />
       </Head>
-      <Shell section={section} portalRole={portalRole} navItems={navItems}>
+      <WorkspaceShell
+        navigation={navigation}
+        activeSection={section}
+        homeHref={homeHref}
+        title={title}
+        subtitle={subtitle}
+        workspaceLabel={
+          isOperations
+            ? 'Operations Workspace'
+            : 'Owner Workspace'
+        }
+        roleLabel={
+          isOperations
+            ? 'Operations'
+            : 'Owner'
+        }
+        user={user}
+        onLogout={logout}
+      >
         {content}
         <AddNewClientModal open={modals.addClient} onClose={() => closeModal('addClient')} />
         <ClientPerformanceModal open={modals.clientPerformance} onClose={() => closeModal('clientPerformance')} />
@@ -4317,7 +7278,7 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
         <EditSubscriptionModal open={modals.editSubscription} onClose={() => closeModal('editSubscription')} />
         <ManagePlansModal open={modals.managePlans} onClose={() => closeModal('managePlans')} />
         <PaymentHistoryModal open={modals.paymentHistory} onClose={() => closeModal('paymentHistory')} />
-      </Shell>
+      </WorkspaceShell>
     </>
   );
 }

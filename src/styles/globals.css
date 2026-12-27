@@ -484,10 +484,13 @@ textarea:focus-visible {
 
 /* ApplyLoop shared compact formatting
    Applicant and Chief Applicant are the reference scale for all role workspaces. */
-.role-compact,
-.user-client-compact {
+.role-compact {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 12px;
+}
+
+.user-client-compact {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .role-compact-main {
@@ -497,9 +500,8 @@ textarea:focus-visible {
 }
 
 .user-client-page-surface {
-  min-height: calc(100vh - 102px);
-  background: #ffffff;
-  padding: 38px 40px 52px;
+  min-height: calc(100vh - 136px);
+  background: transparent;
 }
 
 /* Shared role portals: Prompt Engineer, Team Auditor, Chief Auditor. */
@@ -530,41 +532,1439 @@ textarea:focus-visible {
   font-family: inherit;
 }
 
-/* User/Client content uses the same compact typographic hierarchy. */
-.user-client-page-surface .text-3xl { font-size: 23px !important; line-height: 1.15 !important; }
-.user-client-page-surface .text-2xl { font-size: 20px !important; line-height: 1.2 !important; }
-.user-client-page-surface .text-xl { font-size: 16px !important; line-height: 1.25 !important; }
-.user-client-page-surface .text-lg { font-size: 14px !important; line-height: 1.3 !important; }
-.user-client-page-surface .text-base { font-size: 12px !important; line-height: 1.4 !important; }
-.user-client-page-surface .text-sm { font-size: 10px !important; line-height: 1.45 !important; }
-.user-client-page-surface .text-xs { font-size: 9px !important; line-height: 1.4 !important; }
-.user-client-page-surface .sm\:text-3xl { font-size: 21px !important; }
-.user-client-page-surface .md\:text-base { font-size: 11px !important; }
-.user-client-page-surface .md\:text-sm { font-size: 10px !important; }
-.user-client-page-surface .rounded-2xl { border-radius: 8px !important; }
-.user-client-page-surface .rounded-xl { border-radius: 6px !important; }
-.user-client-page-surface .p-8,
-.user-client-page-surface .md\:p-8 { padding: 22px !important; }
-.user-client-page-surface .p-6,
-.user-client-page-surface .md\:p-6,
-.user-client-page-surface .sm\:p-6 { padding: 18px !important; }
-.user-client-page-surface .p-5 { padding: 16px !important; }
-.user-client-page-surface .mb-8 { margin-bottom: 24px !important; }
-.user-client-page-surface .mb-6 { margin-bottom: 18px !important; }
-.user-client-page-surface .gap-6,
-.user-client-page-surface .md\:gap-6 { gap: 18px !important; }
-.user-client-page-surface .gap-4,
-.user-client-page-surface .sm\:gap-4 { gap: 13px !important; }
-.user-client-page-surface table th { font-size: 10px !important; }
-.user-client-page-surface table td { font-size: 10px !important; }
+/* Client portal uses the fuller Client Management visual scale. */
+.user-client-page-surface {
+  color: #0f172a;
+}
+
 .user-client-page-surface input,
 .user-client-page-surface select,
 .user-client-page-surface textarea,
-.user-client-page-surface button { font-family: inherit; }
+.user-client-page-surface button {
+  font-family: inherit;
+}
 
 @media (max-width: 900px) {
-  .role-compact-main,
-  .user-client-page-surface {
+  .role-compact-main {
     padding: 24px 20px 40px !important;
+  }
+}
+
+/* ============================================================
+   APPLYLOOP PREMIUM WORKSPACE POLISH
+   Shared launch-facing visual language.
+   ============================================================ */
+
+@keyframes applyloopButtonGlance {
+  0%,
+  45% {
+    transform:
+      translateX(-240%)
+      skewX(-18deg);
+    opacity: 0;
+  }
+
+  52% {
+    opacity: 0.85;
+  }
+
+  72% {
+    transform:
+      translateX(520%)
+      skewX(-18deg);
+    opacity: 0;
+  }
+
+  100% {
+    transform:
+      translateX(520%)
+      skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.applyloop-premium-workspace {
+  background:
+    radial-gradient(
+      circle at 92% 0%,
+      rgba(79, 70, 229, 0.075),
+      transparent 30%
+    ),
+    radial-gradient(
+      circle at 15% 24%,
+      rgba(37, 99, 235, 0.04),
+      transparent 27%
+    ),
+    #f8fafc;
+}
+
+
+/* Sidebar depth */
+.applyloop-premium-workspace > aside {
+  background:
+    linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #fbfdff 55%,
+      #f7f9ff 100%
+    );
+
+  box-shadow:
+    12px 0 34px
+    rgba(15, 23, 42, 0.025);
+}
+
+
+/* Header gradient */
+.applyloop-premium-header {
+  background:
+    linear-gradient(
+      105deg,
+      rgba(255, 255, 255, 0.985),
+      rgba(249, 251, 255, 0.98) 52%,
+      rgba(244, 247, 255, 0.97)
+    ) !important;
+
+  box-shadow:
+    0 1px 0
+      rgba(148, 163, 184, 0.08),
+    0 8px 28px
+      rgba(15, 23, 42, 0.025);
+}
+
+
+/* Bottom user/profile card */
+.applyloop-premium-profile {
+  background:
+    linear-gradient(
+      135deg,
+      #f9fbff,
+      #f5f7ff 58%,
+      #edf3ff
+    ) !important;
+
+  border:
+    1px solid
+    rgba(191, 219, 254, 0.6);
+
+  box-shadow:
+    0 8px 24px
+    rgba(37, 99, 235, 0.045);
+}
+
+
+/* ------------------------------------------------------------
+   CARDS
+   ------------------------------------------------------------ */
+
+.applyloop-premium-workspace main :is(
+  [class*="statCard"],
+  [class*="performanceCard"],
+  [class*="summaryCard"],
+  [class*="metricCard"],
+  [class*="scoreCard"]
+) {
+  background:
+    linear-gradient(
+      145deg,
+      #ffffff 0%,
+      #fbfcff 56%,
+      #f6f8ff 100%
+    );
+
+  border-color:
+    rgba(203, 213, 225, 0.74);
+
+  box-shadow:
+    0 9px 26px
+    rgba(15, 23, 42, 0.045);
+
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.applyloop-premium-workspace main :is(
+  [class*="statCard"],
+  [class*="performanceCard"],
+  [class*="summaryCard"],
+  [class*="metricCard"],
+  [class*="scoreCard"]
+):hover {
+  transform:
+    translateY(-2px);
+
+  border-color:
+    rgba(147, 197, 253, 0.78);
+
+  box-shadow:
+    0 16px 34px
+    rgba(37, 99, 235, 0.075);
+}
+
+
+/* ------------------------------------------------------------
+   PREMIUM PRIMARY BUTTONS
+   Blue → Indigo gradient + white glance
+   ------------------------------------------------------------ */
+
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class*="primaryButton"],
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-blue-600"],
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-indigo-600"] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  background:
+    linear-gradient(
+      112deg,
+      #1d4ed8 0%,
+      #2563eb 44%,
+      #4f46e5 100%
+    ) !important;
+
+  border-color:
+    rgba(
+      37,
+      99,
+      235,
+      0.36
+    ) !important;
+
+  box-shadow:
+    0 8px 20px
+    rgba(
+      37,
+      99,
+      235,
+      0.2
+    );
+
+  transform:
+    translateY(0);
+
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease !important;
+}
+
+
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class*="primaryButton"]::after,
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-blue-600"]::after,
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-indigo-600"]::after {
+  content: "";
+
+  position: absolute;
+  z-index: 2;
+
+  top: -80%;
+  bottom: -80%;
+  left: -30%;
+
+  width: 18%;
+
+  pointer-events: none;
+
+  background:
+    linear-gradient(
+      90deg,
+      rgba(
+        255,
+        255,
+        255,
+        0
+      ),
+      rgba(
+        255,
+        255,
+        255,
+        0.82
+      ),
+      rgba(
+        255,
+        255,
+        255,
+        0
+      )
+    );
+
+  filter:
+    blur(1px);
+
+  animation:
+    applyloopButtonGlance
+    3.7s ease-in-out
+    infinite;
+}
+
+
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class*="primaryButton"]:hover,
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-blue-600"]:hover,
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-indigo-600"]:hover {
+  transform:
+    translateY(-1px);
+
+  filter:
+    saturate(1.06)
+    brightness(1.035);
+
+  box-shadow:
+    0 13px 27px
+    rgba(
+      37,
+      99,
+      235,
+      0.27
+    );
+}
+
+
+/* Don't animate disabled actions */
+.applyloop-premium-workspace
+button:disabled::after,
+.applyloop-premium-workspace
+[aria-disabled="true"]::after {
+  display: none;
+}
+
+.applyloop-premium-workspace
+button:disabled {
+  transform:
+    none !important;
+
+  box-shadow:
+    none;
+}
+
+
+/* ------------------------------------------------------------
+   SECONDARY ACTIONS
+   ------------------------------------------------------------ */
+
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class*="secondaryButton"]:hover,
+.applyloop-premium-workspace :is(
+  button,
+  a
+)[class~="bg-blue-50"]:hover {
+  box-shadow:
+    0 8px 18px
+    rgba(
+      37,
+      99,
+      235,
+      0.085
+    );
+}
+
+
+/* ------------------------------------------------------------
+   INPUT FOCUS
+   ------------------------------------------------------------ */
+
+.applyloop-premium-workspace :is(
+  input,
+  textarea,
+  select
+):focus {
+  border-color:
+    rgba(
+      37,
+      99,
+      235,
+      0.62
+    );
+
+  box-shadow:
+    0 0 0 4px
+    rgba(
+      59,
+      130,
+      246,
+      0.09
+    );
+}
+
+
+/* ------------------------------------------------------------
+   ACCESSIBILITY
+   ------------------------------------------------------------ */
+
+@media (
+  prefers-reduced-motion:
+  reduce
+) {
+  .applyloop-premium-workspace
+  :is(
+    button,
+    a
+  )::after {
+    animation:
+      none !important;
+  }
+
+  .applyloop-premium-workspace
+  main :is(
+    [class*="statCard"],
+    [class*="performanceCard"],
+    [class*="summaryCard"],
+    [class*="metricCard"],
+    [class*="scoreCard"]
+  ) {
+    transition:
+      none;
+  }
+}
+
+/* ============================================================
+   APPLYLOOP SHARED TABLE TYPOGRAPHY
+   Match workforce tables to the Client workspace scale.
+   ============================================================ */
+
+.applyloop-premium-workspace main table {
+  width: 100%;
+  color: #334155;
+  font-size: 14px;
+}
+
+.applyloop-premium-workspace main table thead th {
+  padding-top: 15px !important;
+  padding-bottom: 15px !important;
+
+  color: #64748b !important;
+
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  font-weight: 700 !important;
+
+  letter-spacing: 0.035em;
+
+  vertical-align: middle;
+}
+
+.applyloop-premium-workspace main table tbody td {
+  padding-top: 16px !important;
+  padding-bottom: 16px !important;
+
+  color: #334155;
+
+  font-size: 14px !important;
+  line-height: 1.45 !important;
+
+  vertical-align: middle;
+}
+
+.applyloop-premium-workspace main table tbody td strong {
+  color: #0f172a;
+
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+
+  font-weight: 650;
+}
+
+.applyloop-premium-workspace main table tbody td small {
+  display: block;
+
+  margin-top: 3px;
+
+  color: #64748b;
+
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+
+.applyloop-premium-workspace main table tbody td :is(
+  button,
+  select,
+  input
+) {
+  font-size: 13px !important;
+}
+
+.applyloop-premium-workspace main table tbody tr {
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.applyloop-premium-workspace main table tbody tr:hover {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(239, 246, 255, 0.72),
+      rgba(248, 250, 252, 0.45)
+    );
+}
+
+@media (max-width: 900px) {
+  .applyloop-premium-workspace main table {
+    font-size: 13px;
+  }
+
+  .applyloop-premium-workspace main table tbody td {
+    font-size: 13px !important;
+  }
+
+  .applyloop-premium-workspace main table tbody td strong {
+    font-size: 13px !important;
+  }
+
+  .applyloop-premium-workspace main table tbody td small {
+    font-size: 11px !important;
+  }
+}
+
+
+/* ============================================================
+   APPLYLOOP ADMIN CONTENT SYSTEM
+   Makes workforce and Client pages share the Admin visual language.
+   ============================================================ */
+
+.applyloop-admin-page,
+.user-client-page-surface {
+  --applyloop-admin-border:
+    #e2e8f0;
+
+  --applyloop-admin-muted:
+    #64748b;
+
+  --applyloop-admin-text:
+    #0f172a;
+
+  --applyloop-admin-surface:
+    #ffffff;
+
+  --applyloop-admin-soft:
+    #f8fafc;
+
+  color:
+    var(
+      --applyloop-admin-text
+    );
+}
+
+
+/* ------------------------------------------------------------
+   PAGE CARDS / PANELS
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page :is(
+  [class*="_panel__"],
+  [class*="_card__"],
+  [class*="_tableCard__"],
+  [class*="_clientCard__"],
+  [class*="_recordCard__"],
+  [class*="_settingsCard__"],
+  [class*="_copySection__"],
+  [class*="_formSection__"],
+  [class*="_workshopPanel__"],
+  [class*="_settingsSection__"],
+  [class*="_securityPanel__"],
+  [class*="_uploadCard__"],
+  [class*="_queueHeaderCard__"],
+  [class*="_detailPanel__"],
+  [class*="_auditPanel__"],
+  [class*="_reportCard__"]
+) {
+  border:
+    1px solid
+    var(
+      --applyloop-admin-border
+    ) !important;
+
+  border-radius:
+    16px !important;
+
+  background:
+    var(
+      --applyloop-admin-surface
+    ) !important;
+
+  box-shadow:
+    0 1px 2px
+    rgba(
+      15,
+      23,
+      42,
+      0.035
+    ) !important;
+}
+
+
+/* Client pages mostly use Tailwind cards */
+.user-client-page-surface
+:is(
+  section,
+  article,
+  div
+).rounded-2xl.border.bg-white {
+  border-color:
+    #e2e8f0 !important;
+
+  border-radius:
+    16px !important;
+
+  box-shadow:
+    0 1px 2px
+    rgba(
+      15,
+      23,
+      42,
+      0.035
+    );
+}
+
+
+/* ------------------------------------------------------------
+   TABLE CONTAINERS
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page :is(
+  [class*="_tableWrap__"],
+  [class*="_tableCard__"],
+  [class*="_clientTableWrap__"]
+) {
+  overflow:
+    hidden;
+
+  border:
+    1px solid
+    var(
+      --applyloop-admin-border
+    ) !important;
+
+  border-radius:
+    16px !important;
+
+  background:
+    #ffffff !important;
+
+  box-shadow:
+    0 1px 2px
+    rgba(
+      15,
+      23,
+      42,
+      0.03
+    );
+}
+
+
+/* ------------------------------------------------------------
+   TABLES
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page table,
+.user-client-page-surface table {
+  width:
+    100%;
+
+  border-collapse:
+    separate;
+
+  border-spacing:
+    0;
+
+  background:
+    #ffffff;
+
+  color:
+    #334155;
+}
+
+
+.applyloop-admin-page table thead th,
+.user-client-page-surface table thead th {
+  background:
+    #f8fafc !important;
+
+  color:
+    #64748b !important;
+
+  font-size:
+    12px !important;
+
+  font-weight:
+    700 !important;
+
+  letter-spacing:
+    0.035em;
+
+  text-transform:
+    none;
+}
+
+
+.applyloop-admin-page table tbody td,
+.user-client-page-surface table tbody td {
+  border-top:
+    1px solid
+    #f1f5f9;
+
+  color:
+    #334155;
+
+  font-size:
+    14px !important;
+}
+
+
+.applyloop-admin-page table tbody tr:hover,
+.user-client-page-surface table tbody tr:hover {
+  background:
+    #f8fafc !important;
+}
+
+
+/* ------------------------------------------------------------
+   FILTERS / TOOLBARS
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page :is(
+  [class*="_filters__"],
+  [class*="_filtersCard__"],
+  [class*="_toolbar__"],
+  [class*="_libraryToolbar__"],
+  [class*="_clientToolbar__"],
+  [class*="_pageToolbar__"]
+) {
+  border:
+    1px solid
+    #e2e8f0 !important;
+
+  border-radius:
+    14px !important;
+
+  background:
+    #ffffff !important;
+
+  box-shadow:
+    0 1px 2px
+    rgba(
+      15,
+      23,
+      42,
+      0.025
+    );
+}
+
+
+/* ------------------------------------------------------------
+   FORM CONTROLS
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page
+input:not(
+  [type="checkbox"]
+):not(
+  [type="radio"]
+):not(
+  [type="range"]
+),
+.applyloop-admin-page
+select,
+.applyloop-admin-page
+textarea,
+.user-client-page-surface
+input:not(
+  [type="checkbox"]
+):not(
+  [type="radio"]
+):not(
+  [type="range"]
+),
+.user-client-page-surface
+select,
+.user-client-page-surface
+textarea {
+  border:
+    1px solid
+    #cbd5e1 !important;
+
+  border-radius:
+    12px !important;
+
+  background:
+    #ffffff;
+
+  color:
+    #334155;
+
+  font-family:
+    inherit;
+
+  font-size:
+    14px !important;
+
+  box-shadow:
+    none;
+}
+
+
+.applyloop-admin-page
+input:not(
+  [type="checkbox"]
+):not(
+  [type="radio"]
+):not(
+  [type="range"]
+),
+.applyloop-admin-page
+select,
+.user-client-page-surface
+input:not(
+  [type="checkbox"]
+):not(
+  [type="radio"]
+):not(
+  [type="range"]
+),
+.user-client-page-surface
+select {
+  min-height:
+    42px;
+}
+
+
+.applyloop-admin-page
+textarea,
+.user-client-page-surface
+textarea {
+  line-height:
+    1.55;
+}
+
+
+.applyloop-admin-page
+:is(
+  input,
+  select,
+  textarea
+):focus,
+.user-client-page-surface
+:is(
+  input,
+  select,
+  textarea
+):focus {
+  border-color:
+    #93c5fd !important;
+
+  outline:
+    none;
+
+  box-shadow:
+    0 0 0 3px
+    rgba(
+      59,
+      130,
+      246,
+      0.09
+    ) !important;
+}
+
+
+/* ------------------------------------------------------------
+   HEADINGS
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page :is(
+  [class*="_sectionTitle__"],
+  [class*="_tableSectionTitle__"],
+  [class*="_settingsSectionTitle__"],
+  [class*="_profileSectionTitle__"]
+) {
+  color:
+    #0f172a !important;
+
+  font-size:
+    15px !important;
+
+  font-weight:
+    700 !important;
+
+  letter-spacing:
+    -0.01em;
+}
+
+
+.applyloop-admin-page :is(
+  [class*="_tableHeading__"],
+  [class*="_sectionHead__"],
+  [class*="_panelHeading__"]
+) :is(
+  h2,
+  h3
+) {
+  color:
+    #0f172a;
+
+  font-size:
+    16px;
+
+  font-weight:
+    700;
+
+  letter-spacing:
+    -0.015em;
+}
+
+
+/* ------------------------------------------------------------
+   EMPTY / STATUS STATES
+   ------------------------------------------------------------ */
+
+.applyloop-admin-page :is(
+  [class*="_emptyState__"],
+  [class*="_clientEmpty__"],
+  [class*="_feedbackEmpty__"],
+  [class*="_figmaTableEmpty__"],
+  [class*="_applicantTableEmpty__"],
+  [class*="_statusPanel__"],
+  [class*="_errorPanel__"]
+) {
+  border-radius:
+    16px !important;
+
+  border-color:
+    #e2e8f0 !important;
+
+  background:
+    #ffffff !important;
+}
+
+
+/* ------------------------------------------------------------
+   RESPONSIVE CONSISTENCY
+   ------------------------------------------------------------ */
+
+@media (
+  max-width:
+  900px
+) {
+  .applyloop-admin-page,
+  .user-client-page-surface {
+    font-size:
+      14px;
+  }
+
+  .applyloop-admin-page
+  table tbody td,
+  .user-client-page-surface
+  table tbody td {
+    font-size:
+      13px !important;
+  }
+}
+/* ============================================================
+   APPLYLOOP COLOR-PRESERVING BUTTON GLANCE
+
+   This adds only the moving white sheen.
+   It does NOT set button background, border or text colors.
+   ============================================================ */
+
+@keyframes applyloopWhiteGlance {
+  0%,
+  48% {
+    background-position:
+      220% 0;
+
+    opacity:
+      0;
+  }
+
+  55% {
+    opacity:
+      1;
+  }
+
+  78% {
+    background-position:
+      -120% 0;
+
+    opacity:
+      1;
+  }
+
+  88%,
+  100% {
+    background-position:
+      -120% 0;
+
+    opacity:
+      0;
+  }
+}
+
+
+/*
+ * Normal buttons.
+ *
+ * Toggle/switch/tab controls are excluded because several
+ * components use ::after internally to draw their UI.
+ */
+
+:where(
+  .applyloop-glance-scope
+)
+button:not(
+  [class*="toggle" i]
+):not(
+  [class*="switch" i]
+):not(
+  [class*="tab" i]
+):not(
+  [class*="absolute" i]
+) {
+  position:
+    relative;
+
+  isolation:
+    isolate;
+}
+
+
+:where(
+  .applyloop-glance-scope
+)
+button:not(
+  [class*="toggle" i]
+):not(
+  [class*="switch" i]
+):not(
+  [class*="tab" i]
+):not(
+  [class*="absolute" i]
+)::after {
+  content:
+    "";
+
+  position:
+    absolute !important;
+
+  inset:
+    0 !important;
+
+  width:
+    auto !important;
+
+  border-radius:
+    inherit;
+
+  pointer-events:
+    none;
+
+  opacity:
+    0;
+
+  background-image:
+    linear-gradient(
+      112deg,
+      transparent 0%,
+      transparent 36%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 43%,
+      rgba(
+        255,
+        255,
+        255,
+        0.9
+      ) 50%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 57%,
+      transparent 64%,
+      transparent 100%
+    ) !important;
+
+  background-size:
+    260% 100% !important;
+
+  background-position:
+    220% 0;
+
+  animation:
+    applyloopWhiteGlance
+    7s ease-in-out
+    infinite !important;
+
+  transform:
+    none !important;
+
+  filter:
+    none !important;
+}
+
+
+/*
+ * Links that visually behave as buttons.
+ * Existing colors remain untouched.
+ */
+
+:where(
+  .applyloop-glance-scope
+)
+a:is(
+  [class*="button" i],
+  [class*="btn" i],
+  [class~="inline-flex"]
+) {
+  position:
+    relative;
+
+  isolation:
+    isolate;
+}
+
+
+:where(
+  .applyloop-glance-scope
+)
+a:is(
+  [class*="button" i],
+  [class*="btn" i],
+  [class~="inline-flex"]
+)::after {
+  content:
+    "";
+
+  position:
+    absolute !important;
+
+  inset:
+    0 !important;
+
+  border-radius:
+    inherit;
+
+  pointer-events:
+    none;
+
+  opacity:
+    0;
+
+  background-image:
+    linear-gradient(
+      112deg,
+      transparent 0%,
+      transparent 36%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 43%,
+      rgba(
+        255,
+        255,
+        255,
+        0.9
+      ) 50%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 57%,
+      transparent 64%,
+      transparent 100%
+    ) !important;
+
+  background-size:
+    260% 100% !important;
+
+  animation:
+    applyloopWhiteGlance
+    7s ease-in-out
+    infinite !important;
+}
+
+
+/* Disabled buttons remain still. */
+
+:where(
+  .applyloop-glance-scope
+)
+button:disabled::after {
+  display:
+    none !important;
+}
+
+
+/* Respect accessibility preference. */
+
+@media (
+  prefers-reduced-motion:
+  reduce
+) {
+  :where(
+    .applyloop-glance-scope
+  )
+  :is(
+    button,
+    a
+  )::after {
+    animation:
+      none !important;
+  }
+}
+
+
+/* Sidebar items should not use the white glance effect. */
+:where(
+  .applyloop-glance-scope
+)
+aside :is(
+  button,
+  a
+)::after {
+  display:
+    none !important;
+
+  animation:
+    none !important;
+}
+
+
+/* Absolute-positioned utility buttons keep their native layout. */
+:where(
+  .applyloop-glance-scope
+)
+button[class*="absolute" i]::after {
+  display:
+    none !important;
+
+  animation:
+    none !important;
+}
+
+
+/* ------------------------------------------------------------
+   GLANCE EXCEPTIONS
+
+   Some elements are buttons for accessibility/interaction
+   reasons but visually behave as text, navigation or display
+   controls. data-no-glance keeps their original presentation.
+   ------------------------------------------------------------ */
+
+:where(
+  .applyloop-glance-scope
+)
+[data-no-glance]::after {
+  display:
+    none !important;
+
+  animation:
+    none !important;
+}
+
+
+/* Never allow the glance overlay to alter pointer behaviour. */
+
+:where(
+  .applyloop-glance-scope
+)
+:is(
+  button,
+  a
+)::after {
+  pointer-events:
+    none !important;
+}
+/* ============================================================
+   CLIENT MANAGEMENT EXPLICIT GLANCE
+
+   On Client Management, generic buttons stay still.
+   Only deliberate action buttons carrying .shine-button
+   receive the white glance.
+   ============================================================ */
+
+.client-management-explicit-glance
+:is(
+  button,
+  a
+)::after {
+  display:
+    none !important;
+
+  animation:
+    none !important;
+}
+
+
+/* Re-enable the effect only for intended action buttons. */
+
+.client-management-explicit-glance
+.shine-button {
+  position:
+    relative;
+
+  isolation:
+    isolate;
+
+  overflow:
+    hidden;
+}
+
+
+.client-management-explicit-glance
+.shine-button::after {
+  content:
+    "";
+
+  display:
+    block !important;
+
+  position:
+    absolute !important;
+
+  inset:
+    0 !important;
+
+  width:
+    auto !important;
+
+  border-radius:
+    inherit;
+
+  pointer-events:
+    none !important;
+
+  opacity:
+    0;
+
+  background-image:
+    linear-gradient(
+      112deg,
+      transparent 0%,
+      transparent 36%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 43%,
+      rgba(
+        255,
+        255,
+        255,
+        0.9
+      ) 50%,
+      rgba(
+        203,
+        213,
+        225,
+        0.12
+      ) 57%,
+      transparent 64%,
+      transparent 100%
+    ) !important;
+
+  background-size:
+    260% 100% !important;
+
+  background-position:
+    220% 0;
+
+  animation:
+    applyloopWhiteGlance
+    7s ease-in-out
+    infinite !important;
+
+  transform:
+    none !important;
+
+  filter:
+    none !important;
+}
+
+
+/* Disabled deliberate actions remain still. */
+
+.client-management-explicit-glance
+.shine-button:disabled::after {
+  display:
+    none !important;
+
+  animation:
+    none !important;
+}
+
+
+@media (
+  prefers-reduced-motion:
+  reduce
+) {
+  .client-management-explicit-glance
+  .shine-button::after {
+    animation:
+      none !important;
+  }
+}
+
+
+/* APPLYLOOP OWNER UPDATE TICKER */
+
+@keyframes applyloopAnnouncementTicker {
+  0% {
+    transform:
+      translateX(100%);
+  }
+
+  100% {
+    transform:
+      translateX(-100%);
+  }
+}
+
+@media (
+  prefers-reduced-motion:
+  reduce
+) {
+  [style*="applyloopAnnouncementTicker"] {
+    animation:
+      none !important;
+
+    transform:
+      none !important;
   }
 }

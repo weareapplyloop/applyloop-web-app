@@ -286,5 +286,5 @@ export const PERFORMANCE_PERIODS = [
   { label: 'This Month', applications: 10, rejections: 15, interviews: 5, offers: 5 },
 ];
 
-export const STATUS_OPTIONS = ['Interview Scheduled', 'Waiting', 'Offer Received', 'Rejected', 'Submitted'];
+export const STATUS_OPTIONS = ['Interview Scheduled', 'Waiting', 'Rejected', 'Submitted'];
 export const LINK_SOURCE_OPTIONS = ['Client', 'Finder', 'Applicant'];
