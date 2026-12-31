@@ -213,6 +213,111 @@ export default function ClientWorkRating({
   const displayedRating =
     hoverRating || rating;
 
+  if (compact) {
+    return (
+      <section className="mt-4 rounded-xl border border-amber-200/80 bg-amber-50/50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <FiStar
+              className="h-4 w-4 shrink-0 text-amber-500"
+              fill="currentColor"
+            />
+            <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+              {title}
+            </h3>
+            {rating > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                {rating}/5
+              </span>
+            )}
+            {success && (
+              <span role="status" className="text-xs font-semibold text-emerald-700">
+                {success}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              className="flex items-center gap-0.5"
+              onMouseLeave={() => setHoverRating(0)}
+              aria-label={title}
+            >
+              {[1, 2, 3, 4, 5].map((star) => {
+                const selected = star <= displayedRating;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    disabled={isSaving}
+                    onMouseEnter={() => setHoverRating(star)}
+                    onFocus={() => setHoverRating(star)}
+                    onBlur={() => setHoverRating(0)}
+                    onClick={() => {
+                      setRating(star);
+                      setSuccess('');
+                      setError('');
+                    }}
+                    aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                    title={`${star} star${star === 1 ? '' : 's'}`}
+                    className="rounded p-0.5 text-amber-400 transition hover:scale-110 hover:text-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FiStar
+                      className="h-4 w-4"
+                      fill={selected ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowFeedback((current) => !current)}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50"
+            >
+              <FiMessageSquare className="h-3.5 w-3.5" />
+              {showFeedback ? 'Hide note' : note ? 'Edit note' : 'Add note'}
+            </button>
+
+            <button
+              type="button"
+              disabled={isSaving || rating < 1}
+              onClick={saveRating}
+              className="inline-flex h-8 items-center justify-center rounded-lg bg-amber-500 px-3 text-xs font-bold text-white transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSaving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+
+        {showFeedback && (
+          <div className="mt-2.5">
+            <textarea
+              value={note}
+              onChange={(event) => {
+                setNote(event.target.value);
+                setSuccess('');
+                setError('');
+              }}
+              maxLength={1000}
+              rows={2}
+              placeholder="Optional feedback on resume quality or job fit..."
+              disabled={isSaving}
+              className="w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100 disabled:opacity-60"
+            />
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="mt-2 text-xs font-semibold text-red-600">
+            {error}
+          </p>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section
       className={

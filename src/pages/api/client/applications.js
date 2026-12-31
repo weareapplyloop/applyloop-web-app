@@ -8,7 +8,19 @@ function createReference(id) {
     .toUpperCase()}`;
 }
 
-function normalizeApplication(application) {
+function normalizeApplication(application, client = null) {
+  const hasTailoredResume = Boolean(
+    String(application.tailored_resume_text || '').trim() ||
+      application.tailored_resume_path ||
+      application.drive_resume_url
+  );
+  const resolvedResumeName =
+    application.resume_name ||
+    application.drive_resume_name ||
+    (hasTailoredResume
+      ? `${application.company || 'Tailored'} Resume.docx`
+      : null);
+
   return {
     id: application.id,
     number: createReference(application.id),
@@ -21,7 +33,11 @@ function normalizeApplication(application) {
     appliedAt: application.applied_at,
     preferences: application.preferences || [],
     jobUrl: application.job_url,
-    resumeName: application.resume_name,
+    resumeName: resolvedResumeName,
+    hasTailoredResume,
+    tailoredResumePath: application.tailored_resume_path || null,
+    driveResumeUrl: application.drive_resume_url || null,
+    resumeFolderUrl: client?.resume_folder_url || null,
     coverLetterName: application.cover_letter_name,
     feedback: application.feedback,
     jobDetails: application.job_details || [],
@@ -103,7 +119,7 @@ export default async function handler(req, res) {
       error: clientError,
     } = await supabase
       .from('clients')
-      .select('id')
+      .select('id, resume_folder_url')
       .eq('user_id', profile.id)
       .single();
 
@@ -131,6 +147,10 @@ export default async function handler(req, res) {
         preferences,
         job_url,
         resume_name,
+        tailored_resume_text,
+        tailored_resume_path,
+        drive_resume_url,
+        drive_resume_name,
         cover_letter_name,
         feedback,
         job_details,
@@ -158,8 +178,8 @@ export default async function handler(req, res) {
       );
     }
 
-    const applications = (data || []).map(
-      normalizeApplication
+    const applications = (data || []).map((row) =>
+      normalizeApplication(row, client)
     );
 
     return res.status(200).json({

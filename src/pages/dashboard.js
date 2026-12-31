@@ -153,29 +153,37 @@ export default function Dashboard() {
           (Array.isArray(data.applications)
             ? data.applications
             : []
-          ).map((application) => ({
-            ...application,
-            resumeName:
+          ).map((application) => {
+            const hasTailoredResume = Boolean(
+              application.hasTailoredResume ||
+                String(application.tailoredResumeText || '').trim() ||
+                application.tailoredResumePath ||
+                application.driveResumeUrl
+            );
+            const resolvedResumeName =
               application.resumeName ||
-              (
-                application.resume &&
-                application.resume !== 'N/A'
-                  ? application.resume
-                  : null
-              ),
-            coverLetterName:
-              application.coverLetterName ||
-              (
-                application.coverLetter &&
-                application.coverLetter !== 'N/A'
+              (application.resume && application.resume !== 'N/A'
+                ? application.resume
+                : null) ||
+              (hasTailoredResume
+                ? `${application.company || 'Tailored'} Resume.docx`
+                : null);
+
+            return {
+              ...application,
+              hasTailoredResume,
+              resumeName: resolvedResumeName,
+              coverLetterName:
+                application.coverLetterName ||
+                (application.coverLetter && application.coverLetter !== 'N/A'
                   ? application.coverLetter
-                  : null
-              ),
-            jobUrl:
-              application.jobUrl ||
-              application.jobLink ||
-              '',
-          }));
+                  : null),
+              jobUrl:
+                application.jobUrl ||
+                application.jobLink ||
+                '',
+            };
+          });
 
         if (!cancelled) {
           setApplications(applicationRows);
@@ -1055,12 +1063,25 @@ export default function Dashboard() {
                       {app.position}
                     </td>
                     <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                      <div className="flex items-center gap-1.5 hover:text-primary cursor-pointer transition-colors">
-                        <FiFile className="text-red-500 w-4 h-4 shrink-0" />
-                        <span className="truncate max-w-[120px]">
-                          {app.resumeName || 'N/A'}
-                        </span>
-                      </div>
+                      {app.resumeName || app.hasTailoredResume ? (
+                        <Link
+                          href={{
+                            pathname: `/applications/${app.id}`,
+                            query: previewClientId
+                              ? { previewClientId }
+                              : {},
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                          title={`View tailored resume for ${app.company}`}
+                        >
+                          <FiFile className="text-blue-600 w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate max-w-[150px]">
+                            {app.resumeName || 'Tailored Resume'}
+                          </span>
+                        </Link>
+                      ) : (
+                        <span className="text-gray-400 dark:text-gray-500 italic">N/A</span>
+                      )}
                     </td>
                     <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-medium text-gray-600 dark:text-gray-400 hidden md:table-cell">
                       {app.coverLetterName ? (

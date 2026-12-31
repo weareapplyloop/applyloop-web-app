@@ -769,11 +769,16 @@ export default function ApplicationDetailPage() {
                 </div>
               </div>
 
+              <ApplicationAttachmentsBar
+                application={application}
+                canUploadProof={false}
+              />
+
               {!isClientPreview && (
                 <ClientWorkRating
+                  compact
                   endpoint={`/api/client/applications/${application.id}/rating`}
                   title="Rate Application Quality"
-                  description="Rate the quality of the work completed on this individual Application. This contributes to the Applicant's cumulative performance rating."
                   initialRating={
                     application.clientRating ||
                     0
@@ -803,11 +808,6 @@ export default function ApplicationDetailPage() {
                   }
                 />
               )}
-
-              <ApplicationAttachmentsBar
-                application={application}
-                canUploadProof={false}
-              />
 
               <FormattedJobDescriptionCard
                 jobDetails={application.jobDetails || []}
@@ -870,93 +870,89 @@ export default function ApplicationDetailPage() {
                 )}
               </div>
 
-              <hr className="border-gray-100 dark:border-gray-700 my-6" />
+              {hasDocuments && (
+                <>
+                  <hr className="border-gray-100 dark:border-gray-700 my-6" />
 
-              <div>
-                <h2 className="text-sm font-bold text-gray-900 dark:text-white mb-4">
-                  Documents
-                </h2>
+                  <div>
+                    <h2 className="text-sm font-bold text-gray-900 dark:text-white mb-4">
+                      Additional Uploaded Documents
+                    </h2>
 
-                {hasDocuments ? (
-                  <div className="flex gap-5 flex-wrap">
-                    {application.resumeName && (
-                      <DocumentCard
-                        name={
-                          application.resumeName
-                        }
-                        label="Submitted Resume.pdf"
-                        onDownload={async () => {
-                          try {
-                            const token = await getAccessToken();
-                            const res = await fetch(
-                              `/api/applications/${encodeURIComponent(application.id)}/document?type=resume`,
-                              { headers: { Authorization: `Bearer ${token}` } }
-                            );
-                            const payload = await res.json().catch(() => ({}));
-                            if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
-                            if (payload.mode === 'signed_url' && payload.url) {
-                              window.open(payload.url, '_blank', 'noopener,noreferrer');
-                            } else if (payload.mode === 'text' && payload.content) {
-                              const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
-                              const objectUrl = URL.createObjectURL(blob);
-                              const link = document.createElement('a');
-                              link.href = objectUrl;
-                              link.download = payload.filename || 'resume.txt';
-                              document.body.appendChild(link);
-                              link.click();
-                              link.remove();
-                              URL.revokeObjectURL(objectUrl);
-                            }
-                          } catch (docError) {
-                            setApplicationError(docError.message || 'Unable to open document.');
+                    <div className="flex gap-5 flex-wrap">
+                      {application.resumeName && (
+                        <DocumentCard
+                          name={
+                            application.resumeName
                           }
-                        }}
-                      />
-                    )}
-
-                    {application.coverLetterName && (
-                      <DocumentCard
-                        name={
-                          application.coverLetterName
-                        }
-                        label="Submitted Cover Letter.pdf"
-                        onDownload={async () => {
-                          try {
-                            const token = await getAccessToken();
-                            const res = await fetch(
-                              `/api/applications/${encodeURIComponent(application.id)}/document?type=cover_letter`,
-                              { headers: { Authorization: `Bearer ${token}` } }
-                            );
-                            const payload = await res.json().catch(() => ({}));
-                            if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
-                            if (payload.mode === 'signed_url' && payload.url) {
-                              window.open(payload.url, '_blank', 'noopener,noreferrer');
-                            } else if (payload.mode === 'text' && payload.content) {
-                              const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
-                              const objectUrl = URL.createObjectURL(blob);
-                              const link = document.createElement('a');
-                              link.href = objectUrl;
-                              link.download = payload.filename || 'cover-letter.txt';
-                              document.body.appendChild(link);
-                              link.click();
-                              link.remove();
-                              URL.revokeObjectURL(objectUrl);
+                          label="Submitted Resume.pdf"
+                          onDownload={async () => {
+                            try {
+                              const token = await getAccessToken();
+                              const res = await fetch(
+                                `/api/applications/${encodeURIComponent(application.id)}/document?type=resume`,
+                                { headers: { Authorization: `Bearer ${token}` } }
+                              );
+                              const payload = await res.json().catch(() => ({}));
+                              if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
+                              if (payload.mode === 'signed_url' && payload.url) {
+                                window.open(payload.url, '_blank', 'noopener,noreferrer');
+                              } else if (payload.mode === 'text' && payload.content) {
+                                const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
+                                const objectUrl = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = objectUrl;
+                                link.download = payload.filename || 'resume.txt';
+                                document.body.appendChild(link);
+                                link.click();
+                                link.remove();
+                                URL.revokeObjectURL(objectUrl);
+                              }
+                            } catch (docError) {
+                              setApplicationError(docError.message || 'Unable to open document.');
                             }
-                          } catch (docError) {
-                            setApplicationError(docError.message || 'Unable to open document.');
+                          }}
+                        />
+                      )}
+
+                      {application.coverLetterName && (
+                        <DocumentCard
+                          name={
+                            application.coverLetterName
                           }
-                        }}
-                      />
-                    )}
+                          label="Submitted Cover Letter.pdf"
+                          onDownload={async () => {
+                            try {
+                              const token = await getAccessToken();
+                              const res = await fetch(
+                                `/api/applications/${encodeURIComponent(application.id)}/document?type=cover_letter`,
+                                { headers: { Authorization: `Bearer ${token}` } }
+                              );
+                              const payload = await res.json().catch(() => ({}));
+                              if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
+                              if (payload.mode === 'signed_url' && payload.url) {
+                                window.open(payload.url, '_blank', 'noopener,noreferrer');
+                              } else if (payload.mode === 'text' && payload.content) {
+                                const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
+                                const objectUrl = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = objectUrl;
+                                link.download = payload.filename || 'cover-letter.txt';
+                                document.body.appendChild(link);
+                                link.click();
+                                link.remove();
+                                URL.revokeObjectURL(objectUrl);
+                              }
+                            } catch (docError) {
+                              setApplicationError(docError.message || 'Unable to open document.');
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  <div className="border border-dashed border-gray-200 dark:border-gray-700 rounded-xl py-10 text-center">
-                    <p className="text-sm text-gray-400 dark:text-gray-500">
-                      No documents available.
-                    </p>
-                  </div>
-                )}
-              </div>
+                </>
+              )}
             </div>
 
             {showFeedback && (
