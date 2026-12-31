@@ -4,6 +4,8 @@ import Image from 'next/image';
 import { useRouter } from 'next/router';
 import {
   FiBriefcase,
+  FiChevronLeft,
+  FiChevronRight,
   FiLink,
   FiLogOut,
   FiMessageSquare,
@@ -38,6 +40,29 @@ export default function AdminPortal() {
   } = useAuth();
 
   const [section, setSection] = useState('clients');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('applyloop_sidebar_collapsed') === '1') {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('applyloop_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const [
     workforceContext,
@@ -120,135 +145,180 @@ export default function AdminPortal() {
       </Head>
 
       <div className="applyloop-glance-scope min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block">
-          <div className="flex h-24 items-center border-b border-slate-200 px-6">
-            <div className="flex items-center gap-3">
+        <aside
+          className={`fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 bg-white transition-all duration-200 lg:block ${
+            sidebarCollapsed ? 'w-20' : 'w-64'
+          }`}
+        >
+          <div
+            className={`relative flex h-24 items-center border-b border-slate-200 ${
+              sidebarCollapsed ? 'justify-center px-3' : 'justify-between px-5'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
               <Image
                 src="/logo.svg"
                 alt="ApplyLoop logo"
-                width={48}
-                height={48}
+                width={44}
+                height={44}
                 priority
-                className="h-12 w-12 rounded-xl object-cover"
+                className="h-11 w-11 shrink-0 rounded-xl object-cover"
               />
 
-              <div>
-                <p className="text-xl font-bold tracking-tight text-slate-950">
-                  ApplyLoop
-                </p>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-xl font-bold tracking-tight text-slate-950">
+                    ApplyLoop
+                  </p>
 
-                <p className="mt-0.5 text-xs font-medium text-slate-500">
-                  Admin Portal
-                </p>
-              </div>
+                  <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
+                    Admin Portal
+                  </p>
+                </div>
+              )}
             </div>
-          </div>
 
-          <nav className="space-y-2 p-4">
             <button
               type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700 ${
+                sidebarCollapsed ? 'absolute -right-3.5 top-8 z-50 bg-white shadow-sm' : ''
+              }`}
+            >
+              {sidebarCollapsed ? <FiChevronRight className="h-4 w-4" /> : <FiChevronLeft className="h-4 w-4" />}
+            </button>
+          </div>
+
+          <nav className={`space-y-2 ${sidebarCollapsed ? 'px-2.5 py-4' : 'p-4'}`}>
+            <button
+              type="button"
+              title="Client Management"
               onClick={() => setSection('clients')}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'clients'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <HiOutlineUserGroup className="h-5 w-5" />
-              <span>Client Management</span>
+              <HiOutlineUserGroup className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Client Management</span>}
             </button>
 
             <button
               type="button"
+              title="Applicants Management"
               onClick={() => setSection('applicants')}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'applicants'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <FiBriefcase className="h-5 w-5" />
-              <span>Applicants Management</span>
+              <FiBriefcase className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Applicants Management</span>}
             </button>
 
             <button
               type="button"
+              title="Chief Applicants"
               onClick={() => {
                 setSection('chief-applicants');
                 setWorkforceContext(null);
               }}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'chief-applicants'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <FiUsers className="h-5 w-5" />
-              <span>Chief Applicants</span>
+              <FiUsers className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Chief Applicants</span>}
             </button>
 
             <button
               type="button"
+              title="Linker Management"
               onClick={() => setSection('linkers')}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'linkers'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <FiLink className="h-5 w-5" />
-              <span>Linker Management</span>
+              <FiLink className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Linker Management</span>}
             </button>
 
             <button
               type="button"
+              title="Client–Applicant Chats"
               onClick={() => setSection('chats')}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'chats'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <FiMessageSquare className="h-5 w-5" />
-              <span>Client–Applicant Chats</span>
+              <FiMessageSquare className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Client–Applicant Chats</span>}
             </button>
 
             <button
               type="button"
+              title="Account Pause Controls"
               onClick={() => setSection('accounts')}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
+                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
+              } ${
                 section === 'accounts'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              <FiShield className="h-5 w-5" />
-              <span>Account Pause Controls</span>
+              <FiShield className="h-5 w-5 shrink-0" />
+              {!sidebarCollapsed && <span>Account Pause Controls</span>}
             </button>
           </nav>
 
-          <div className="absolute bottom-0 left-0 right-0 border-t border-slate-200 p-4">
-            <div className="rounded-xl bg-slate-50 p-4">
+          <div className={`absolute bottom-0 left-0 right-0 border-t border-slate-200 ${sidebarCollapsed ? 'p-2.5' : 'p-4'}`}>
+            <div className={`rounded-xl bg-slate-50 ${sidebarCollapsed ? 'p-2 flex justify-center' : 'p-4'}`}>
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+                <div
+                  title={`${user.name} (Administrator)`}
+                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700"
+                >
                   {initials}
                 </div>
 
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900">
-                    {user.name}
-                  </p>
+                {!sidebarCollapsed && (
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {user.name}
+                    </p>
 
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Administrator
-                  </p>
-                </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Administrator
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </aside>
 
-        <div className="min-w-0 max-w-full lg:pl-64">
+        <div className={`min-w-0 max-w-full transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
           <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
             <div className="flex min-h-24 items-center justify-between gap-4 px-5 py-4 sm:px-8">
               <div className="flex items-center gap-3 lg:hidden">

@@ -4,6 +4,8 @@ import { useRouter } from 'next/router';
 import {
   FiBell,
   FiChevronDown,
+  FiChevronLeft,
+  FiChevronRight,
   FiCreditCard,
   FiHelpCircle,
   FiHome,
@@ -84,7 +86,30 @@ export default function DashboardLayout({
   const router = useRouter();
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('applyloop_sidebar_collapsed') === '1') {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('applyloop_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [previewClient, setPreviewClient] = useState(null);
   const [previewError, setPreviewError] = useState('');
@@ -691,8 +716,16 @@ export default function DashboardLayout({
   return (
     <div className="applyloop-glance-scope applyloop-premium-workspace user-client-compact min-h-screen bg-slate-50 text-slate-900">
       {mobileOpen && <button className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" aria-label="Close menu" onClick={() => setMobileOpen(false)} />}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-200 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
-        <div className="flex h-24 items-center justify-between border-b border-slate-200 px-6">
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white transition-all duration-200 ${
+          sidebarCollapsed ? 'w-64 lg:w-20' : 'w-64'
+        } ${mobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+      >
+        <div
+          className={`flex h-24 items-center border-b border-slate-200 ${
+            sidebarCollapsed ? 'justify-between px-6 lg:justify-center lg:px-3' : 'justify-between px-5'
+          }`}
+        >
           <Link
             href={
               isClientPreview
@@ -704,15 +737,16 @@ export default function DashboardLayout({
                   }
                 : '/dashboard'
             }
-            className="flex items-center gap-3"
+            title="ApplyLoop"
+            className="flex min-w-0 items-center gap-3"
           >
             <img
               src="/logo.svg"
               alt="ApplyLoop"
-              className="h-12 w-12 rounded-xl object-cover"
+              className="h-11 w-11 shrink-0 rounded-xl object-cover"
             />
 
-            <div className="min-w-0">
+            <div className={`min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
               <p className="truncate text-xl font-bold tracking-tight text-slate-950">
                 ApplyLoop
               </p>
@@ -722,10 +756,21 @@ export default function DashboardLayout({
               </p>
             </div>
           </Link>
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700 lg:inline-flex ${
+              sidebarCollapsed ? 'lg:absolute lg:-right-3.5 lg:top-8 lg:z-50 lg:bg-white lg:shadow-sm' : ''
+            }`}
+          >
+            {sidebarCollapsed ? <FiChevronRight className="h-4 w-4" /> : <FiChevronLeft className="h-4 w-4" />}
+          </button>
           <button onClick={() => setMobileOpen(false)} className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 lg:hidden"><FiX /></button>
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+        <nav className={`min-h-0 flex-1 space-y-2 overflow-y-auto ${sidebarCollapsed ? 'p-4 lg:px-2.5 lg:py-4' : 'p-4'}`}>
           {navItems.map(({ icon: Icon, label, href, tour, disabled, badge }) => {
             if (disabled) {
               return (
@@ -733,14 +778,18 @@ export default function DashboardLayout({
                   key={href}
                   aria-disabled="true"
                   title={`${label} is coming in v2`}
-                  className="flex cursor-not-allowed items-center justify-between gap-2 rounded-xl px-4 py-3.5 text-sm font-semibold text-slate-400 opacity-60 select-none"
+                  className={`flex cursor-not-allowed items-center rounded-xl text-sm font-semibold text-slate-400 opacity-60 select-none ${
+                    sidebarCollapsed
+                      ? 'justify-between gap-2 px-4 py-3.5 lg:justify-center lg:px-0'
+                      : 'justify-between gap-2 px-4 py-3.5'
+                  }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className="h-5 w-5" />
-                    <span>{label}</span>
+                    <Icon className="h-5 w-5 shrink-0" />
+                    <span className={sidebarCollapsed ? 'lg:hidden' : ''}>{label}</span>
                   </span>
                   {badge && (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className={`rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
                       {badge}
                     </span>
                   )}
@@ -769,16 +818,21 @@ export default function DashboardLayout({
             return <Link
                 key={href}
                 href={targetHref}
+                title={label}
                 data-tour={tour}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                className={`flex items-center rounded-xl text-sm font-semibold transition ${
+                  sidebarCollapsed
+                    ? 'gap-3 px-4 py-3.5 lg:justify-center lg:px-0'
+                    : 'gap-3 px-4 py-3.5'
+                } ${
                   active
                     ? 'bg-blue-50 text-blue-700'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}><Icon className="h-5 w-5" />{label}</Link>;
+                }`}><Icon className="h-5 w-5 shrink-0" /><span className={sidebarCollapsed ? 'lg:hidden' : ''}>{label}</span></Link>;
           })}
         </nav>
-        <div className="shrink-0 border-t border-slate-100 p-4">
+        <div className={`shrink-0 border-t border-slate-100 ${sidebarCollapsed ? 'p-4 lg:p-2.5' : 'p-4'}`}>
           <Link
             href={
               isClientPreview
@@ -790,32 +844,40 @@ export default function DashboardLayout({
                   }
                 : '/support'
             }
+            title="Help & Support"
             data-tour="support-nav"
-            className={`mb-2 flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+            className={`mb-2 flex w-full items-center rounded-xl text-sm font-semibold transition ${
+              sidebarCollapsed
+                ? 'gap-3 px-4 py-3.5 lg:justify-center lg:px-0'
+                : 'gap-3 px-4 py-3.5'
+            } ${
               router.pathname === '/support'
                 ? 'bg-blue-50 text-blue-700'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
             }`}
           >
-            <FiHelpCircle />
-            Help & Support
+            <FiHelpCircle className="h-5 w-5 shrink-0" />
+            <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Help & Support</span>
           </Link>
           <div className="relative">
             <button
               data-tour="profile-menu"
+              title={displayUser?.name || 'Client'}
               onClick={() =>
                 setProfileOpen(
                   (value) => !value
                 )
               }
-              className="applyloop-premium-profile flex w-full items-center gap-3 rounded-xl bg-slate-50 p-4 text-left transition hover:bg-slate-100"
+              className={`applyloop-premium-profile flex w-full items-center rounded-xl bg-slate-50 text-left transition hover:bg-slate-100 ${
+                sidebarCollapsed ? 'gap-3 p-4 lg:justify-center lg:p-2' : 'gap-3 p-4'
+              }`}
             >
               <Avatar
                 name={displayUser?.name}
                 size="sm"
               />
 
-              <span className="min-w-0 flex-1">
+              <span className={`min-w-0 flex-1 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
                 <span className="block truncate text-sm font-semibold text-slate-800">
                   {displayUser?.name ||
                     'Client'}
@@ -827,11 +889,11 @@ export default function DashboardLayout({
                 </span>
               </span>
 
-              <FiChevronDown className="text-slate-400" />
+              <FiChevronDown className={`text-slate-400 ${sidebarCollapsed ? 'lg:hidden' : ''}`} />
             </button>
 
             {profileOpen && (
-              <div className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+              <div className={`absolute bottom-full left-0 mb-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ${sidebarCollapsed ? 'min-w-[180px]' : 'right-0'}`}>
                 {isClientPreview ? (
                   <Link
                     href={previewExitHref}
@@ -854,7 +916,7 @@ export default function DashboardLayout({
         </div>
       </aside>
 
-      <div className="min-w-0 max-w-full lg:pl-64">
+      <div className={`min-w-0 max-w-full transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
         <header className="applyloop-premium-header user-client-compact-header sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
           <div className="flex min-h-24 items-center justify-between gap-4 px-5 py-4 sm:px-8">
             <div className="flex min-w-0 items-center gap-3">

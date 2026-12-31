@@ -1,0 +1,439 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  FiAlertOctagon,
+  FiAlertTriangle,
+  FiCamera,
+  FiCheckCircle,
+  FiClock,
+  FiCreditCard,
+  FiFlag,
+  FiRefreshCw,
+  FiShield,
+  FiTrendingDown,
+} from 'react-icons/fi';
+import { createClient } from '../../lib/supabase/client';
+
+async function getAccessToken() {
+  const supabase = createClient();
+  if (!supabase) return '';
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  return session?.access_token || '';
+}
+
+const CODE_LABELS = {
+  STALLED_48H: 'No Apps 48h+',
+  STALLED_24H: 'No Apps 24–48h',
+  SLOW_SUBMISSION: 'Taking Too Long',
+  RENEWAL_NEEDED: 'Renewal Due',
+  HIGH_DECLINES: 'High Declines',
+  HIGH_PENDINGS: 'High Pendings',
+  MISSING_SNAPSHOTS: 'Missing Snapshot',
+  DUPLICATE_SNAPSHOTS: 'Duplicate Snapshot',
+  DUPLICATE_RESUMES: 'Identical Resume',
+  DUPLICATE_JOB_URLS: 'Duplicate Job URL',
+  RAPID_SUBMISSIONS: 'Rapid-Fire Burst',
+  LOW_EFFORT_SUBMISSION: 'Low-Effort Record',
+};
+
+function formatLastSeen(hours) {
+  if (hours === null || hours === undefined) return 'Never applied';
+  if (hours < 1) return 'Just now';
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  const rem = hours % 24;
+  return rem > 0 ? `${days}d ${rem}h ago` : `${days}d ago`;
+}
+
+export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('all'); // all | anti_exploit | timeline | renewal | quality | client_timeline
+  const [escalatingId, setEscalatingId] = useState('');
+  const [escalatedIds, setEscalatedIds] = useState({});
+
+  const loadWatchtower = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = await getAccessToken();
+      if (!token) return;
+      const res = await fetch('/api/operations/watchtower', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || 'Could not load Operations Watchtower.');
+      }
+      setData(payload);
+    } catch (err) {
+      setError(err?.message || 'Could not load Operations Watchtower.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadWatchtower();
+  }, [loadWatchtower, refreshSignal]);
+
+  const handleEscalate = async (alert) => {
+    setEscalatingId(alert.id);
+    try {
+      const token = await getAccessToken();
+      const res = await fetch('/api/escalations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: `[Operations Watchtower] ${alert.title} — ${alert.clientName}`,
+          description: `${alert.evidence} Recommended action: ${alert.recommendedAction}`,
+          severity: alert.severity === 'critical' ? 'high' : 'medium',
+          category: alert.category === 'anti_exploit' ? 'integrity' : alert.category,
+          clientId: alert.clientId || null,
+        }),
+      });
+      if (res.ok) {
+        setEscalatedIds((prev) => ({ ...prev, [alert.id]: true }));
+      }
+    } finally {
+      setEscalatingId('');
+    }
+  };
+
+  const summary = data?.summary || {
+    totalAlerts: 0,
+    criticalAlerts: 0,
+    stalledClients: 0,
+    renewalsNeeded: 0,
+    highRiskQuality: 0,
+    antiExploitFlags: 0,
+    missingSnapshotsTotal: 0,
+  };
+
+  const alerts = useMemo(() => data?.alerts || [], [data]);
+  const clientTimeline = useMemo(() => data?.clientTimeline || [], [data]);
+
+  const visibleAlerts = useMemo(() => {
+    if (tab === 'all') return alerts;
+    if (tab === 'client_timeline') return [];
+    return alerts.filter((a) => a.category === tab);
+  }, [alerts, tab]);
+
+  const counts = useMemo(
+    () => ({
+      all: alerts.length,
+      anti_exploit: alerts.filter((a) => a.category === 'anti_exploit').length,
+      timeline: alerts.filter((a) => a.category === 'timeline').length,
+      renewal: alerts.filter((a) => a.category === 'renewal').length,
+      quality: alerts.filter((a) => a.category === 'quality').length,
+      client_timeline: clientTimeline.length,
+    }),
+    [alerts, clientTimeline]
+  );
+
+  return (
+    <section className="mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 px-5 py-4 sm:px-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">
+              <FiShield className="h-4 w-4" />
+            </span>
+            <h2 className="text-base sm:text-lg font-bold text-slate-950">
+              Operations Watchtower &amp; Anti-Exploit Monitor
+            </h2>
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">
+            Live SLA timeline, 24–48h stalled clients, subscription renewals, decline/pending risks, and automated anti-gaming detection (missing/duplicate snapshots, copy-pasted resumes, rapid-fire bursts, duplicate URLs).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadWatchtower}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+        >
+          <FiRefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          {loading ? 'Scanning…' : 'Rescan Now'}
+        </button>
+      </div>
+
+      {/* 4-Card Summary Strip (balanced, zero horizontal scroll) */}
+      <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/40 p-4 sm:grid-cols-4 sm:px-6">
+        <div className={`rounded-xl border p-3.5 ${summary.antiExploitFlags > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/60'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            <span>Anti-Exploit Flags</span>
+            <FiAlertOctagon className={`h-4 w-4 ${summary.antiExploitFlags > 0 ? 'text-rose-600' : 'text-emerald-600'}`} />
+          </div>
+          <p className={`mt-2 text-2xl font-bold ${summary.antiExploitFlags > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+            {loading ? '—' : summary.antiExploitFlags}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {summary.missingSnapshotsTotal} missing snapshot{summary.missingSnapshotsTotal === 1 ? '' : 's'}
+          </p>
+        </div>
+
+        <div className={`rounded-xl border p-3.5 ${summary.stalledClients > 0 ? 'border-amber-200 bg-amber-50/70' : 'border-slate-200 bg-white'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            <span>Stalled (24–48h)</span>
+            <FiClock className={`h-4 w-4 ${summary.stalledClients > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+          </div>
+          <p className={`mt-2 text-2xl font-bold ${summary.stalledClients > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+            {loading ? '—' : summary.stalledClients}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Active clients w/o recent apps</p>
+        </div>
+
+        <div className={`rounded-xl border p-3.5 ${summary.renewalsNeeded > 0 ? 'border-blue-200 bg-blue-50/70' : 'border-slate-200 bg-white'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            <span>Renewals Due</span>
+            <FiCreditCard className={`h-4 w-4 ${summary.renewalsNeeded > 0 ? 'text-blue-600' : 'text-slate-400'}`} />
+          </div>
+          <p className={`mt-2 text-2xl font-bold ${summary.renewalsNeeded > 0 ? 'text-blue-700' : 'text-slate-900'}`}>
+            {loading ? '—' : summary.renewalsNeeded}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Ending &le;7d or &ge;85% quota</p>
+        </div>
+
+        <div className={`rounded-xl border p-3.5 ${summary.highRiskQuality > 0 ? 'border-orange-200 bg-orange-50/70' : 'border-slate-200 bg-white'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            <span>Declines / Pending</span>
+            <FiTrendingDown className={`h-4 w-4 ${summary.highRiskQuality > 0 ? 'text-orange-600' : 'text-slate-400'}`} />
+          </div>
+          <p className={`mt-2 text-2xl font-bold ${summary.highRiskQuality > 0 ? 'text-orange-700' : 'text-slate-900'}`}>
+            {loading ? '—' : summary.highRiskQuality}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">High rejections or backlog</p>
+        </div>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3 sm:px-6">
+        {[
+          { id: 'all', label: `All Alerts (${counts.all})` },
+          { id: 'anti_exploit', label: `Anti-Exploit & Proof (${counts.anti_exploit})` },
+          { id: 'timeline', label: `Timeline & Stalled (${counts.timeline})` },
+          { id: 'renewal', label: `Renewals (${counts.renewal})` },
+          { id: 'quality', label: `Declines & Pendings (${counts.quality})` },
+          { id: 'client_timeline', label: `Client Timeline (${counts.client_timeline})` },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              tab === item.id
+                ? item.id === 'anti_exploit'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-[#1E50C3] text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="m-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="p-5 sm:px-6">
+        {loading && !data ? (
+          <div className="py-10 text-center text-sm text-slate-400">
+            Scanning client timelines, renewals, snapshots, and submission integrity…
+          </div>
+        ) : tab === 'client_timeline' ? (
+          clientTimeline.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              No clients found yet.
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {clientTimeline.map((client) => {
+                const velocityPill =
+                  client.velocityStatus === 'stalled_48h'
+                    ? 'bg-rose-100 text-rose-700 border-rose-200'
+                    : client.velocityStatus === 'stalled_24h'
+                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+                return (
+                  <article
+                    key={client.clientId}
+                    className={`rounded-xl border p-4 transition ${
+                      client.highestSeverity === 'critical'
+                        ? 'border-rose-200 bg-rose-50/25'
+                        : client.highestSeverity === 'warning'
+                          ? 'border-amber-200 bg-amber-50/25'
+                          : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-bold text-slate-950">
+                          {client.clientName}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          {client.plan} · Applicant:{' '}
+                          <span className="font-semibold text-slate-700">
+                            {client.assignedApplicants.length > 0
+                              ? client.assignedApplicants.join(', ')
+                              : 'Unassigned'}
+                          </span>
+                        </p>
+                      </div>
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${velocityPill}`}>
+                        <FiClock className="h-3 w-3" />
+                        {formatLastSeen(client.hoursSinceLastApp)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-lg bg-slate-50 p-2 border border-slate-100">
+                        <span className="block text-[10px] font-bold uppercase text-slate-400">
+                          Quota / Renewal
+                        </span>
+                        <span className="mt-0.5 block font-bold text-slate-800">
+                          {client.applicationsCompleted}/{client.applicationLimit || '∞'} ({client.quotaPercent}%)
+                        </span>
+                        {client.daysUntilRenewal !== null && (
+                          <span className={`text-[10px] font-semibold ${client.daysUntilRenewal <= 7 ? 'text-rose-600' : 'text-slate-500'}`}>
+                            {client.daysUntilRenewal <= 0 ? 'Expired' : `${client.daysUntilRenewal}d left`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="rounded-lg bg-slate-50 p-2 border border-slate-100">
+                        <span className="block text-[10px] font-bold uppercase text-slate-400">
+                          Snapshots
+                        </span>
+                        <span className={`mt-0.5 block font-bold ${client.missingSnapshotCount > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                          {client.withSnapshotCount}/{client.totalApps} ({client.snapshotCoveragePercent}%)
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {client.missingSnapshotCount} missing
+                        </span>
+                      </div>
+
+                      <div className="rounded-lg bg-slate-50 p-2 border border-slate-100">
+                        <span className="block text-[10px] font-bold uppercase text-slate-400">
+                          Declines / Pend
+                        </span>
+                        <span className="mt-0.5 block font-bold text-slate-800">
+                          {client.rejectedCount} rej · {client.pendingCount} pend
+                        </span>
+                        <span className={`text-[10px] font-semibold ${client.exploitFlagCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                          {client.exploitFlagCount > 0
+                            ? `${client.exploitFlagCount} integrity flag${client.exploitFlagCount === 1 ? '' : 's'}`
+                            : 'Integrity clean'}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : visibleAlerts.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 py-10 text-center">
+            <FiCheckCircle className="h-8 w-8 text-emerald-500" />
+            <p className="mt-2 text-sm font-bold text-emerald-900">
+              All clear in this category
+            </p>
+            <p className="mt-1 text-xs text-emerald-700">
+              No stalled clients, overdue renewals, or exploit flags detected right now.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {visibleAlerts.map((alert) => {
+              const isCritical = alert.severity === 'critical';
+              const isEscalated = Boolean(escalatedIds[alert.id]);
+              return (
+                <article
+                  key={alert.id}
+                  className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-start sm:justify-between ${
+                    isCritical
+                      ? 'border-rose-200 bg-rose-50/40'
+                      : 'border-amber-200 bg-amber-50/40'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                          isCritical
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-amber-500 text-white'
+                        }`}
+                      >
+                        {isCritical ? (
+                          <FiAlertOctagon className="h-3 w-3" />
+                        ) : (
+                          <FiAlertTriangle className="h-3 w-3" />
+                        )}
+                        {alert.severity}
+                      </span>
+                      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                        {CODE_LABELS[alert.code] || alert.code}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-700">
+                        Client: <strong className="text-slate-950">{alert.clientName}</strong>
+                      </span>
+                      {alert.applicantName && (
+                        <span className="text-xs text-slate-500">
+                          · Applicant: <strong className="text-slate-700">{alert.applicantName}</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="mt-2 text-sm font-bold text-slate-950">
+                      {alert.title}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                      {alert.evidence}
+                    </p>
+                    <p className="mt-1.5 text-xs font-medium text-blue-700">
+                      Next step: {alert.recommendedAction}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isEscalated || escalatingId === alert.id}
+                      onClick={() => handleEscalate(alert)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        isEscalated
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-default'
+                          : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
+                      }`}
+                    >
+                      <FiFlag className="h-3.5 w-3.5" />
+                      {isEscalated
+                        ? 'Escalated ✓'
+                        : escalatingId === alert.id
+                          ? 'Escalating…'
+                          : 'Escalate'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

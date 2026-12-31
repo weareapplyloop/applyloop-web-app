@@ -18,6 +18,7 @@ import {
   buildApplyLoopPdfBuffer,
   formatCompanyPdfFileName,
 } from '../resumes/buildApplyLoopPdf.js';
+import { hashNormalizedResume } from '../operations/analyzeOperationsIntegrity.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -214,6 +215,10 @@ export async function syncApplicationArtifacts({
   // 1. Archive formatted ApplyLoop Master `.pdf` named `<Company_Name>.pdf` in Supabase Storage
   const cleanResume = String(tailoredResumeText || application.tailored_resume_text || '').trim();
   if (cleanResume) {
+    const resumeHash = hashNormalizedResume(cleanResume);
+    if (resumeHash) {
+      updates.resume_content_hash = resumeHash;
+    }
     try {
       const safeFullName =
         clientName && !/^client$/i.test(String(clientName).trim()) ? clientName : '';
@@ -261,6 +266,10 @@ export async function syncApplicationArtifacts({
     }
     updates.proof_snapshot_path = snapPath;
     updates.proof_snapshot_name = snapshotFileName;
+    updates.proof_snapshot_hash = crypto
+      .createHash('sha256')
+      .update(proofSnapshotBuffer)
+      .digest('hex');
     updates.proof_uploaded_at = new Date().toISOString();
     if (actorUserId) updates.proof_uploaded_by = actorUserId;
     messages.push('Proof snapshot saved');

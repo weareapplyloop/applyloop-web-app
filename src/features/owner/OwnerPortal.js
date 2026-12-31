@@ -54,6 +54,7 @@ import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import OwnerAnnouncementsPage from './OwnerAnnouncementsPage';
 import CustomSelect from '../../shared/components/CustomSelect';
 import ClientManagementWorkspace from '../../shared/components/ClientManagementWorkspace';
+import OperationsWatchtowerPanel from '../../shared/components/OperationsWatchtowerPanel';
 import styles from './OwnerPortal.module.css';
 import { AxisBarChart, AxisLineChart, AxisMultiLineChart, ConversionFunnelChart } from './OwnerCharts';
 import { ClientDetailsPage, EscalationsIssuesPage, PromptSystemPage, SettingsPage } from './OwnerExtraPages';
@@ -2736,22 +2737,20 @@ export function ApplicantsManagementPage({
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1220px] border-collapse text-left">
+              <div className="w-full">
+                <table className="w-full border-collapse text-left table-auto">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70">
+                    <tr className="border-b border-slate-200 bg-slate-50/80">
                       {[
                         'TEAM MEMBER',
                         'ASSIGNED CLIENTS',
-                        'STATUS',
-                        'DAILY APPLICATION TARGET',
-                        'CLIENT RATING',
-                        'AVG TARGET COMPLETION',
-                        'ACTION',
+                        'STATUS & TARGET',
+                        'PERFORMANCE',
+                        'ACTIONS',
                       ].map((heading) => (
                         <th
                           key={heading}
-                          className="px-4 py-4 text-xs font-bold tracking-wide text-slate-500"
+                          className="px-4 py-3.5 text-xs font-bold tracking-wide text-slate-500"
                         >
                           {heading}
                         </th>
@@ -2836,7 +2835,7 @@ export function ApplicantsManagementPage({
                                 'bg-blue-50/50'
                             )}
                           >
-                            <td className="px-5 py-5">
+                            <td className="px-4 py-4 align-top">
                               <button
                                 type="button"
                                 disabled={
@@ -2868,7 +2867,7 @@ export function ApplicantsManagementPage({
                               >
                                 <span
                                   className={cn(
-                                    'text-base font-semibold leading-5 underline-offset-4 transition-colors',
+                                    'text-sm font-bold leading-5 underline-offset-4 transition-colors',
                                     mode ===
                                       'operations'
                                       ? 'text-slate-900'
@@ -2878,184 +2877,167 @@ export function ApplicantsManagementPage({
                                   {applicant.fullName}
                                 </span>
 
-                                <span className="mt-1 block text-xs text-slate-500">
+                                <span className="mt-0.5 block break-all text-xs text-slate-500">
                                   {applicant.email}
                                 </span>
 
-                                <span className="mt-1 block text-xs font-medium text-slate-700">
+                                <span className="mt-0.5 block text-xs font-medium text-slate-600">
                                   {applicant.phone ||
-                                    'No phone number'}
+                                    'No phone'}
                                 </span>
 
                                 {mode !==
                                   'operations' && (
-                                  <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-blue-600">
+                                  <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-blue-600">
                                     View as Applicant
                                     <FiExternalLink className="h-3 w-3" />
                                   </span>
                                 )}
 
                                 {isFocusedApplicant && (
-                                  <span className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                                  <span className="mt-1.5 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                     Review required
                                   </span>
                                 )}
 
                                 {!isFocusedApplicant &&
                                   servesContextClient && (
-                                  <span className="mt-2 inline-flex max-w-[180px] rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold text-blue-700">
+                                  <span className="mt-1.5 inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">
                                     Serving{' '}
                                     {contextClientName ||
                                       'Client'}
                                   </span>
                                 )}
 
-                                <span className="mt-2 block text-xs text-slate-400">
+                                <span className="mt-1 block text-xs text-slate-400">
                                   {applicant.completedTasks}{' '}
                                   completed
                                 </span>
                               </button>
                             </td>
 
-                            <td className="min-w-[190px] px-5 py-5">
+                            <td className="px-4 py-4 align-top">
                               {(
                                 applicant.assignedClients ||
                                 []
                               ).length > 0 ? (
-                                <div className="space-y-1.5">
+                                <div className="flex flex-wrap gap-1.5">
                                   {applicant.assignedClients.map(
                                     (client) => (
-                                      <div
+                                      <span
                                         key={client.id}
-                                        className="inline-flex max-w-[180px] items-center rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700"
+                                        className="inline-flex max-w-[165px] items-center rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
                                       >
                                         <span className="truncate">
                                           {client.fullName}
                                         </span>
-                                      </div>
+                                      </span>
                                     )
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-sm text-slate-400">
+                                <span className="text-xs text-slate-400">
                                   Unassigned
                                 </span>
                               )}
                             </td>
 
-                            <td className="px-5 py-5">
-                              <span
-                                className={cn(
-                                  'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold',
-                                  applicant.accountStatus ===
-                                    'active' &&
-                                    applicant.availability ===
-                                      'available'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-slate-100 text-slate-600'
-                                )}
-                              >
+                            <td className="px-4 py-4 align-top">
+                              <div className="flex flex-col items-start gap-2">
                                 <span
                                   className={cn(
-                                    'h-2 w-2 rounded-full',
+                                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
                                     applicant.accountStatus ===
                                       'active' &&
                                       applicant.availability ===
                                         'available'
-                                      ? 'bg-emerald-500'
-                                      : 'bg-slate-400'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-slate-100 text-slate-600'
                                   )}
-                                />
-
-                                {applicant.accountStatus ===
-                                  'active' &&
-                                applicant.availability ===
-                                  'available'
-                                  ? 'Available'
-                                  : 'Inactive'}
-                              </span>
-                            </td>
-
-                            <td className="px-5 py-5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTargetApplicant(
-                                    applicant
-                                  );
-
-                                  setTargetDraft(
-                                    String(
-                                      applicant.activeTasks ||
-                                        ''
-                                    )
-                                  );
-
-                                  setTargetError(
-                                    ''
-                                  );
-                                }}
-                                title="Edit Daily Application Target"
-                                className="inline-flex min-w-[58px] items-center justify-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 transition hover:border-blue-200 hover:bg-blue-100"
-                              >
-                                {applicant.activeTasks}
-
-                                <FiEdit2 className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
-
-                            <td className="px-5 py-5">
-                              {ratingCount > 0 ? (
-                                <div>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-sm font-bold text-slate-900">
-                                      {qualityRating.toFixed(
-                                        1
-                                      )}
-                                    </span>
-
-                                    <span className="text-base text-amber-500">
-                                      ★
-                                    </span>
-                                  </div>
-
-                                  <span className="mt-1 block text-[11px] text-slate-500">
-                                    {ratingCount}{' '}
-                                    Client rating
-                                    {ratingCount === 1
-                                      ? ''
-                                      : 's'}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-xs font-medium text-slate-400">
-                                  No ratings yet
-                                </span>
-                              )}
-                            </td>
-
-                            <td className="min-w-[190px] px-5 py-5">
-                              <div className="flex items-center justify-between gap-4">
-                                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                                  <div
-                                    className="h-full rounded-full bg-blue-600 transition-all"
-                                    style={{
-                                      width: `${completionRate}%`,
-                                    }}
+                                >
+                                  <span
+                                    className={cn(
+                                      'h-2 w-2 rounded-full',
+                                      applicant.accountStatus ===
+                                        'active' &&
+                                        applicant.availability ===
+                                          'available'
+                                        ? 'bg-emerald-500'
+                                        : 'bg-slate-400'
+                                    )}
                                   />
-                                </div>
 
-                                <span className="min-w-[48px] text-right text-sm font-bold text-slate-800">
-                                  {completionRate.toFixed(
-                                    0
-                                  )}
-                                  %
+                                  {applicant.accountStatus ===
+                                    'active' &&
+                                  applicant.availability ===
+                                    'available'
+                                    ? 'Available'
+                                    : 'Inactive'}
                                 </span>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTargetApplicant(
+                                      applicant
+                                    );
+
+                                    setTargetDraft(
+                                      String(
+                                        applicant.activeTasks ||
+                                          ''
+                                      )
+                                    );
+
+                                    setTargetError(
+                                      ''
+                                    );
+                                  }}
+                                  title="Edit Daily Application Target"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:border-blue-200 hover:bg-blue-100"
+                                >
+                                  <span>{applicant.activeTasks}/day</span>
+                                  <FiEdit2 className="h-3 w-3" />
+                                </button>
                               </div>
                             </td>
 
-                            <td className="px-5 py-5">
-                              <div className="flex min-w-max items-center gap-2">
+                            <td className="px-4 py-4 align-top">
+                              <div className="space-y-2 min-w-[130px]">
+                                {ratingCount > 0 ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-sm font-bold text-slate-900">
+                                      {qualityRating.toFixed(1)}
+                                    </span>
+                                    <span className="text-sm text-amber-500">★</span>
+                                    <span className="text-[11px] text-slate-500">
+                                      ({ratingCount})
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="block text-xs font-medium text-slate-400">
+                                    No ratings yet
+                                  </span>
+                                )}
+
+                                <div className="flex items-center gap-2">
+                                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                    <div
+                                      className="h-full rounded-full bg-blue-600 transition-all"
+                                      style={{
+                                        width: `${completionRate}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <span className="text-xs font-bold text-slate-800">
+                                    {completionRate.toFixed(0)}%
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-4 align-top">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -5281,13 +5263,9 @@ function ApplicationOperationsPage() {
         }
       />
 
-      <div
-        className={
-          styles.statsGridFiveMini
-        }
-      >
+      <div className="mb-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4 xl:grid-cols-7">
         <OperationsStatusCard
-          label="TOTAL OPPORTUNITIES"
+          label="OPPORTUNITIES"
           value={
             isLoading
               ? '—'
@@ -5320,7 +5298,7 @@ function ApplicationOperationsPage() {
         />
 
         <OperationsStatusCard
-          label="TOTAL APPLICATIONS"
+          label="APPLICATIONS"
           value={
             isLoading
               ? '—'
@@ -5372,7 +5350,7 @@ function ApplicationOperationsPage() {
         />
 
         <OperationsStatusCard
-          label="FEEDBACK PENDING"
+          label="FEEDBACK PEND."
           value={
             isLoading
               ? '—'
@@ -5391,6 +5369,8 @@ function ApplicationOperationsPage() {
           }
         />
       </div>
+
+      <OperationsWatchtowerPanel refreshSignal={refreshKey} />
 
       <Card>
         <div className="flex flex-col gap-5 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
