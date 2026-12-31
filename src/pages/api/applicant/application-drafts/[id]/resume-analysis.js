@@ -784,6 +784,12 @@ Analyze the tailored resume using the required JSON structure.
         userPrompt: input,
         temperature: 0.2,
         maxTokens: 4000,
+        telemetry: {
+          userId: context.profile?.id || null,
+          userRole: context.profile?.role || 'applicant',
+          clientId: draft.client_id,
+          workflow: 'resume_analysis',
+        },
       });
 
       if (!completion?.text) {

@@ -758,6 +758,13 @@ export default async function handler(
             'improve'
             ? auditFeedback
             : null,
+
+        telemetry: {
+          userId: context.profile?.id || null,
+          userRole: context.profile?.role || 'applicant',
+          clientId: draft.client_id,
+          workflow: 'tailored_resume',
+        },
       });
 
 

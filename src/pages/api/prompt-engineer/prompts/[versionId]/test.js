@@ -352,6 +352,13 @@ export default async function handler(
 
         mode:
           'generate',
+
+        telemetry: {
+          userId: profile.id,
+          userRole: profile.role,
+          clientId: template.client_id || null,
+          workflow: 'prompt_test',
+        },
       });
 
     console.log(

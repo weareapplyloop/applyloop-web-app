@@ -1033,6 +1033,12 @@ Compare this opportunity with the Client's preferences and return the required J
         userPrompt: input,
         temperature: 0.2,
         maxTokens: 3500,
+        telemetry: {
+          userId: context.profile?.id || null,
+          userRole: context.profile?.role || 'applicant',
+          clientId: draft.client_id,
+          workflow: 'fit_analysis',
+        },
       });
 
       if (!completion?.text) {

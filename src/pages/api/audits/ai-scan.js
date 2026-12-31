@@ -75,6 +75,12 @@ export default async function handler(req, res) {
             supabase,
             temperature: 0.1,
             maxTokens: 350,
+            telemetry: {
+              userId: profile.id,
+              userRole: profile.role,
+              clientId: null,
+              workflow: 'ai_audit_scan',
+            },
             systemPrompt:
               'You audit job applications for quality. Return ONLY valid JSON: {"score":0-100,"flags":["..."],"summary":"..."}',
             userPrompt: `Company: ${app.company}\nRole: ${app.position}\nResume excerpt:\n${String(app.tailored_resume_text).slice(0, 2500)}`,

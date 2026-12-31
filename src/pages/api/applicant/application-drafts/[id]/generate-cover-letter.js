@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { applicant, draft, supabase } = await requireApplicantDraftContext(req);
+    const { applicant, draft, profile, supabase } = await requireApplicantDraftContext(req);
     const activeLlm = await resolveActiveLlmConfig({ supabase });
 
     const { data: client, error: clientError } = await supabase
@@ -63,6 +63,12 @@ export default async function handler(req, res) {
         supabase,
         temperature: 0.4,
         maxTokens: 1200,
+        telemetry: {
+          userId: profile?.id || null,
+          userRole: profile?.role || 'applicant',
+          clientId: draft.client_id,
+          workflow: 'cover_letter',
+        },
         systemPrompt:
           'You write concise, authentic, tailored cover letters for job applicants. Never invent employers, metrics, degrees, certifications, or contact details not present in the provided resume. Keep it to 3-4 crisp paragraphs ready to submit.',
         userPrompt: [

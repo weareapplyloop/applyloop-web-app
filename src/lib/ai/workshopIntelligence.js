@@ -442,6 +442,7 @@ JOB DESCRIPTION:\n${String(params.jobDescription || '').slice(0, 9000)}
 CLIENT RESUME:\n${String(params.resumeText || '').slice(0, 9000)}`,
       temperature: 0.1,
       maxTokens: 2200,
+      telemetry: params.telemetry || { workflow: 'jd_decomposition' },
     });
 
     if (!llmResult?.text) {

@@ -15,6 +15,12 @@
  * `GROQ_API_KEY`, `HF_TOKEN`, `OPENROUTER_API_KEY`).
  */
 
+import {
+  checkActorTokenBudget,
+  normalizeUsage,
+  recordTokenUsageAndEvaluateBudgets,
+} from './tokenTelemetry.js';
+
 export const PROVIDER_CATALOG = [
   {
     key: 'openai',
@@ -221,7 +227,13 @@ export async function callProviderDirectly({
       .map((b) => b.text)
       .join('\n')
       .trim();
-    return { text, model: payload?.model || resolvedModel, provider: 'anthropic' };
+    const usage = normalizeUsage({
+      promptTokens: payload?.usage?.input_tokens,
+      completionTokens: payload?.usage?.output_tokens,
+      fallbackPromptText: `${systemPrompt}\n${userPrompt}`,
+      fallbackCompletionText: text,
+    });
+    return { text, model: payload?.model || resolvedModel, provider: 'anthropic', usage };
   }
 
   // Google Gemini generateContent API
@@ -254,7 +266,14 @@ export async function callProviderDirectly({
       .map((p) => p?.text || '')
       .join('\n')
       .trim();
-    return { text, model: resolvedModel, provider: 'gemini' };
+    const usage = normalizeUsage({
+      promptTokens: payload?.usageMetadata?.promptTokenCount,
+      completionTokens: payload?.usageMetadata?.candidatesTokenCount,
+      totalTokens: payload?.usageMetadata?.totalTokenCount,
+      fallbackPromptText: `${systemPrompt}\n${userPrompt}`,
+      fallbackCompletionText: text,
+    });
+    return { text, model: resolvedModel, provider: 'gemini', usage };
   }
 
   // OpenAI / Groq / Hugging Face Router / OpenRouter / Custom OpenAI-Compatible Chat Completions
@@ -312,15 +331,25 @@ export async function callProviderDirectly({
     ? chatContent.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\n').trim()
     : String(chatContent || '').trim();
 
+  const usage = normalizeUsage({
+    promptTokens: payload?.usage?.prompt_tokens,
+    completionTokens: payload?.usage?.completion_tokens,
+    totalTokens: payload?.usage?.total_tokens,
+    fallbackPromptText: `${systemPrompt}\n${userPrompt}`,
+    fallbackCompletionText: text,
+  });
+
   return {
     text,
     model: payload?.model || resolvedModel,
     provider: providerKey,
+    usage,
   };
 }
 
 /**
  * Runs a completion using the configured active LLM provider (from DB or env).
+ * Automatically enforces token budgets, logs token usage, and triggers auto-escalations.
  * Returns null if no provider API key is configured anywhere so callers can cleanly fall back.
  */
 export async function runLlmCompletion({
@@ -330,18 +359,80 @@ export async function runLlmCompletion({
   userPrompt = '',
   temperature = 0.2,
   maxTokens = 3000,
+  telemetry = null,
 }) {
   const config = await resolveActiveLlmConfig({ supabase, modelId });
   if (!config) return null;
 
-  return callProviderDirectly({
-    providerKey: config.providerKey,
-    apiKey: config.apiKey,
-    baseUrl: config.baseUrl,
-    model: config.model,
-    systemPrompt,
-    userPrompt,
-    temperature,
-    maxTokens,
+  const actor = telemetry && typeof telemetry === 'object' ? telemetry : {};
+  const budgetCheck = await checkActorTokenBudget({
+    supabase,
+    userId: actor.userId || null,
+    userRole: actor.userRole || null,
+    clientId: actor.clientId || null,
   });
+
+  if (!budgetCheck.allowed) {
+    await recordTokenUsageAndEvaluateBudgets({
+      supabase,
+      userId: actor.userId || null,
+      userRole: actor.userRole || null,
+      clientId: actor.clientId || null,
+      workflow: actor.workflow || 'general',
+      provider: config.providerKey,
+      model: config.model,
+      status: 'blocked',
+      errorMessage: budgetCheck.reason,
+    });
+    const err = new Error(budgetCheck.reason || 'AI token limit reached.');
+    err.statusCode = 429;
+    throw err;
+  }
+
+  const startedAt = Date.now();
+  try {
+    const result = await callProviderDirectly({
+      providerKey: config.providerKey,
+      apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
+      model: config.model,
+      systemPrompt,
+      userPrompt,
+      temperature,
+      maxTokens,
+    });
+
+    const latencyMs = Date.now() - startedAt;
+    await recordTokenUsageAndEvaluateBudgets({
+      supabase,
+      userId: actor.userId || null,
+      userRole: actor.userRole || null,
+      clientId: actor.clientId || null,
+      workflow: actor.workflow || 'general',
+      provider: result.provider || config.providerKey,
+      model: result.model || config.model,
+      promptTokens: result.usage?.promptTokens || 0,
+      completionTokens: result.usage?.completionTokens || 0,
+      totalTokens: result.usage?.totalTokens || 0,
+      latencyMs,
+      status: 'ok',
+    });
+
+    return result;
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    await recordTokenUsageAndEvaluateBudgets({
+      supabase,
+      userId: actor.userId || null,
+      userRole: actor.userRole || null,
+      clientId: actor.clientId || null,
+      workflow: actor.workflow || 'general',
+      provider: config.providerKey,
+      model: config.model,
+      latencyMs,
+      status: 'error',
+      errorMessage: err?.message || 'LLM provider error',
+    });
+    throw err;
+  }
 }

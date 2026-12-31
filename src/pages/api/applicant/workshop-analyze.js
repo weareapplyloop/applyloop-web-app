@@ -129,6 +129,12 @@ export default async function handler(req, res) {
       jobDescription: cleanJd,
       clientProfile: canonical,
       resumeText,
+      telemetry: {
+        userId: profile.id,
+        userRole: profile.role,
+        clientId,
+        workflow: 'jd_decomposition',
+      },
     });
 
     // Persist on draft if draftId provided

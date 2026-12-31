@@ -22,6 +22,7 @@ import {
 import { createClient } from '../../lib/supabase/client';
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import LlmProvidersPanel from '../prompt-engineer/LlmProvidersPanel';
 import { AxisLineChart } from './OwnerCharts';
 import styles from './OwnerPortal.module.css';
@@ -139,6 +140,9 @@ export function PromptSystemPage() {
       </div>
       <div style={{ marginBottom: 20 }}>
         <LlmProvidersPanel />
+      </div>
+      <div style={{ marginBottom: 20 }}>
+        <TokenObservabilityPanel />
       </div>
       <Card className={styles.promptTableCard}>
         <h2 className={styles.sectionTitle}>Managed Prompt Templates</h2>

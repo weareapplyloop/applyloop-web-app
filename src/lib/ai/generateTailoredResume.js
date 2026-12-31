@@ -146,6 +146,7 @@ export async function generateTailoredResumeText({
   managedPrompt = null,
   modelId = null,
   factualValidationMode = 'enforce',
+  telemetry = null,
 }) {
   const activeLlm = await resolveActiveLlmConfig({ modelId });
 
@@ -441,6 +442,7 @@ ${
       userPrompt: input,
       temperature: 0.25,
       maxTokens: 7000,
+      telemetry: telemetry || { workflow: 'tailored_resume' },
     });
   } catch (err) {
     console.error('Tailored resume AI provider failure:', {

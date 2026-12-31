@@ -781,6 +781,12 @@ Perform the ATS Readiness Audit and return the required JSON.
         userPrompt: input,
         temperature: 0.2,
         maxTokens: 4000,
+        telemetry: {
+          userId: context.profile?.id || null,
+          userRole: context.profile?.role || 'applicant',
+          clientId: draft.client_id,
+          workflow: 'nit_picky_audit',
+        },
       });
 
       if (!completion?.text) {

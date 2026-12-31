@@ -44,6 +44,7 @@ import ClientApplicantChatsOversight from '../../shared/components/ClientApplica
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
@@ -1503,6 +1504,7 @@ function ReportsPage() {
 }
 
 function AnalyticsPage() {
+  const { user } = useAuth();
   const [analytics, setAnalytics] = useState(null);
 
   useEffect(() => {
@@ -1540,6 +1542,9 @@ function AnalyticsPage() {
         <div className={styles.sectionHead}><h2>Quality Pass Rate Overview</h2></div>
         <MiniLineChart />
       </Card>
+      {user?.role === USER_ROLES.CHIEF_AUDITOR && (
+        <TokenObservabilityPanel compact />
+      )}
     </div>
   );
 }

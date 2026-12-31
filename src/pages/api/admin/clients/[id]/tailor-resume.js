@@ -350,6 +350,12 @@ export default async function handler(req, res) {
           currentLocation: canonical.currentLocation,
         },
         targetNotes: String(body.targetNotes || ''),
+        telemetry: {
+          userId: adminProfile?.id || null,
+          userRole: adminProfile?.role || 'admin',
+          clientId: client.id,
+          workflow: 'admin_resume_studio',
+        },
       });
 
       const docxBuffer = await buildApplyLoopDocxBuffer(structured.templateData);

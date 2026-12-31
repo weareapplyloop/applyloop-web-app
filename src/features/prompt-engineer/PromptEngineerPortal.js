@@ -47,6 +47,7 @@ import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import LlmProvidersPanel from './LlmProvidersPanel';
 import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
 import { createClient } from '../../lib/supabase/client';
@@ -4501,6 +4502,9 @@ function PerformancePage() {
         <Card><h2>Prompt Performance</h2><p className={styles.cardSubtitle}>Success rate over time</p><LineChart /></Card>
         <Card><h2>Prompt Usage</h2><p className={styles.cardSubtitle}>Monthly volume</p><BarChart /></Card>
       </div>
+      <div style={{ marginTop: 20 }}>
+        <TokenObservabilityPanel />
+      </div>
     </>
   );
 }
@@ -4768,7 +4772,12 @@ export default function PromptEngineerPortal() {
   } else if (
     segments[0] === 'models'
   ) {
-    page = <LlmProvidersPanel />;
+    page = (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <LlmProvidersPanel />
+        <TokenObservabilityPanel />
+      </div>
+    );
   } else if (
     segments[0] === 'testing'
   ) {

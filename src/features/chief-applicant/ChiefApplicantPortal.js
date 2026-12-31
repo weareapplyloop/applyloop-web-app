@@ -46,6 +46,7 @@ import ClientApplicantChatsOversight from '../../shared/components/ClientApplica
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import {
   WorkshopMatchAndDecompPanel,
@@ -2301,6 +2302,9 @@ function PerformancePage() {
           </table>
         </div>
       </section>
+      <div style={{ marginTop: 20 }}>
+        <TokenObservabilityPanel compact />
+      </div>
     </>
   );
 }

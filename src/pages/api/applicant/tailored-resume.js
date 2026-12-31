@@ -463,6 +463,13 @@ export default async function handler(
         modelId:
           managedPrompt?.modelId ||
           null,
+
+        telemetry: {
+          userId: profile.id,
+          userRole: profile.role,
+          clientId,
+          workflow: 'tailored_resume',
+        },
       });
 
     return res

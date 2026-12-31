@@ -442,6 +442,7 @@ export async function structureResumeWithTemplate({
   rawText,
   clientInfo = {},
   targetNotes = '',
+  telemetry = null,
 }) {
   const fallback = parseResumeTextToTemplate(rawText, clientInfo);
 
@@ -490,6 +491,7 @@ ${String(rawText || '').slice(0, 20000)}`;
       userPrompt,
       temperature: 0.15,
       maxTokens: 3500,
+      telemetry: telemetry || { workflow: 'admin_resume_studio' },
     });
 
     if (llmResult?.text) {
