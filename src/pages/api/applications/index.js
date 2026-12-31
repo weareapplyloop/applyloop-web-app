@@ -10,6 +10,7 @@ import {
 } from '../../../lib/jobs/jobLinkDeduplication';
 import { syncApplicationArtifacts } from '../../../lib/integrations/googleWorkspaceSync';
 import { inferJobType, normalizeJobTypeLabel } from '../../../lib/applications/inferJobType';
+import { computeThreeLensScores } from '../../../lib/ai/threeLensResumeScorer';
 
 export const config = {
   api: {
@@ -308,6 +309,50 @@ function formatApplication(
       application.sync_status || 'archived_locally',
     syncMessage:
       application.sync_message || '',
+    ...(() => {
+      const hasStored =
+        application.ats_score !== null &&
+        application.ats_score !== undefined &&
+        Number.isFinite(Number(application.ats_score));
+      if (hasStored) {
+        return {
+          atsScore: Number(application.ats_score),
+          recruiterScore:
+            application.recruiter_score !== null && application.recruiter_score !== undefined
+              ? Number(application.recruiter_score)
+              : null,
+          hiringManagerScore:
+            application.hiring_manager_score !== null &&
+            application.hiring_manager_score !== undefined
+              ? Number(application.hiring_manager_score)
+              : null,
+          scoringSource: application.scoring_source || 'deterministic',
+        };
+      }
+      if (String(application.tailored_resume_text || '').trim()) {
+        const jdText = Array.isArray(application.job_details)
+          ? application.job_details.join('\n')
+          : String(application.job_details || '');
+        const sc = computeThreeLensScores({
+          resumeText: application.tailored_resume_text,
+          jobDescription: jdText,
+          company: application.company || '',
+          position: application.position || '',
+        });
+        return {
+          atsScore: sc.atsScore,
+          recruiterScore: sc.recruiterScore,
+          hiringManagerScore: sc.hiringManagerScore,
+          scoringSource: sc.scoringSource,
+        };
+      }
+      return {
+        atsScore: null,
+        recruiterScore: null,
+        hiringManagerScore: null,
+        scoringSource: '',
+      };
+    })(),
     createdAt:
       application.created_at,
     updatedAt:
@@ -763,6 +808,10 @@ async function listApplications(
       tracker_sheet_synced_at,
       sync_status,
       sync_message,
+      ats_score,
+      recruiter_score,
+      hiring_manager_score,
+      scoring_source,
       cover_letter_name,
       feedback,
       job_details,

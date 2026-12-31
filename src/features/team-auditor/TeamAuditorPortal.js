@@ -47,6 +47,8 @@ import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBann
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import OperationsWatchtowerPanel from '../../shared/components/OperationsWatchtowerPanel';
+import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
+import ThreeLensScorecard from '../../shared/components/ThreeLensScorecard';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
@@ -639,6 +641,13 @@ function AuditQueueDetailPage({
   openModal,
   onBack,
 }) {
+  const [liveScore, setLiveScore] = useState(null);
+  const [scoringFreeAi, setScoringFreeAi] = useState(false);
+
+  useEffect(() => {
+    setLiveScore(null);
+  }, [audit?.id]);
+
   if (loading) {
     return (
       <div className={styles.stack}>
@@ -852,121 +861,60 @@ function AuditQueueDetailPage({
               styles.detailPanel
             }
           >
-            <h2>Submitted Assets</h2>
+            <h2>Submitted Assets &amp; 3-Lens Benchmark</h2>
 
-            <div
-              className={cx(
-                styles.assetCard,
-                styles.assetCardBlue
-              )}
-            >
-              <div>
-                <strong>
-                  <FiFileText /> Resume
-                  Used
-                </strong>
+            <ApplicationAttachmentsBar
+              application={{
+                id: application.id,
+                company: application.company,
+                client: application.client?.name || '',
+                tailoredResumeText: application.tailoredResumeText || '',
+                resume: application.resume?.name || '',
+                hasProofSnapshot: Boolean(application.hasProofSnapshot),
+              }}
+              canUploadProof={false}
+            />
 
-                <p>
-                  {application.resume
-                    ?.name ||
-                    'No resume recorded'}
-                </p>
-
-                <small>
-                  {application.resume
-                    ?.path
-                    ? 'Stored document available'
-                    : 'No stored file path'}
-                </small>
-              </div>
-
-              <button
-                className={
-                  styles.linkButton
-                }
-                disabled={
-                  !application.resume
-                    ?.path
-                }
-              >
-                View
-              </button>
-            </div>
-
-            <div
-              className={cx(
-                styles.assetCard,
-                styles.assetCardGreen
-              )}
-            >
-              <div>
-                <strong>
-                  <FiFileText /> Cover
-                  Letter Used
-                </strong>
-
-                <p>
-                  {application
-                    .coverLetter?.name ||
-                    'No cover letter recorded'}
-                </p>
-
-                <small>
-                  {application
-                    .coverLetter?.path
-                    ? 'Stored document available'
-                    : 'No stored file path'}
-                </small>
-              </div>
-
-              <button
-                className={
-                  styles.linkButton
-                }
-                disabled={
-                  !application
-                    .coverLetter?.path
-                }
-              >
-                View
-              </button>
-            </div>
-
-            <div
-              className={
-                styles.atsCard
+            <ThreeLensScorecard
+              atsScore={liveScore?.atsScore ?? application.atsScore}
+              recruiterScore={liveScore?.recruiterScore ?? application.recruiterScore}
+              hiringManagerScore={liveScore?.hiringManagerScore ?? application.hiringManagerScore}
+              scoringSource={liveScore?.scoringSource || application.scoringSource || ''}
+              missingTopKeywords={
+                liveScore?.missingTopKeywords ||
+                application.scoringSummary?.missingTopKeywords ||
+                []
               }
-            >
-              <div
-                className={
-                  styles.atsScoreTop
-                }
-              >
-                <span>
-                  ATS Match Score
-                </span>
-                <strong>
-                  Not available
-                </strong>
-              </div>
-
-              <div
-                className={
-                  styles.progress
-                }
-              >
-                <i
-                  className={
-                    styles.progress_green
+              improvements={
+                liveScore?.improvements ||
+                application.scoringSummary?.improvements ||
+                []
+              }
+              aiVerdict={liveScore?.aiVerdict || application.scoringSummary?.aiVerdict || ''}
+              runningFreeAi={scoringFreeAi}
+              onRunFreeAi={async () => {
+                if (!application.id) return;
+                setScoringFreeAi(true);
+                try {
+                  const token = await getAuditorAccessToken();
+                  const res = await fetch(
+                    `/api/applications/${encodeURIComponent(application.id)}/score`,
+                    {
+                      method: 'POST',
+                      headers: { Authorization: `Bearer ${token}` },
+                    }
+                  );
+                  const data = await res.json().catch(() => ({}));
+                  if (res.ok && data.benchmark) {
+                    setLiveScore(data.benchmark);
                   }
-                  style={{
-                    width: '0%',
-                  }}
-                />
-              </div>
-            </div>
+                } finally {
+                  setScoringFreeAi(false);
+                }
+              }}
+            />
 
-            <div>
+            <div className="mt-4">
               <label>
                 Submission Notes
               </label>
@@ -1182,9 +1130,12 @@ function AiAuditingPage({ onOpenAudit }) {
         <Card>
           <div className={styles.sectionHead}>
             <div>
-              <h2>Scan Results ({scanResult.scannedCount} Audited · {scanResult.flaggedCount} Flagged)</h2>
+              <h2>
+                Scan Results ({scanResult.scannedCount} Audited · {scanResult.flaggedCount} Flagged ·{' '}
+                {scanResult.belowAtsThresholdCount || 0} Below 90 ATS)
+              </h2>
               <p>
-                Minimum quality threshold: {scanResult.minQualityThreshold}% · Engine: {scanResult.model}
+                ATS Benchmark: ≥{scanResult.atsThreshold || 90}% · Free AI Engine: {scanResult.model} ($0.00 token cost)
               </p>
             </div>
           </div>
@@ -1231,11 +1182,25 @@ function AiAuditingPage({ onOpenAudit }) {
 
                   {row.checks && (
                     <div className="mt-3 flex flex-wrap gap-1.5">
+                      {renderCheckPill(`ATS ≥ 90 (${row.atsScore ?? '—'}%)`, row.meetsAtsThreshold)}
                       {renderCheckPill('Format', row.checks.formatOk)}
                       {renderCheckPill('Unique Resume', row.checks.duplicateResumeOk)}
                       {renderCheckPill('Snapshot', row.checks.snapshotOk)}
                       {renderCheckPill('Timing', row.checks.timingOk)}
                       {renderCheckPill('General / URL', row.checks.generalOk)}
+                    </div>
+                  )}
+
+                  {Number.isFinite(Number(row.atsScore)) && (
+                    <div className="mt-3">
+                      <ThreeLensScorecard
+                        atsScore={row.atsScore}
+                        recruiterScore={row.recruiterScore}
+                        hiringManagerScore={row.hiringManagerScore}
+                        scoringSource={row.scoringSource}
+                        missingTopKeywords={row.missingTopKeywords}
+                        aiVerdict={row.aiVerdict}
+                      />
                     </div>
                   )}
 

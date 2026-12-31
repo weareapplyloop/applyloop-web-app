@@ -2,6 +2,8 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import { computeThreeLensScores } from '../../../lib/ai/threeLensResumeScorer';
+import { formatCompanyPdfFileName } from '../../../lib/resumes/buildApplyLoopPdf';
 
 const AUDIT_ROLES = new Set([
   'team_auditor',
@@ -123,6 +125,18 @@ async function getAuditDetail(
       job_url,
       resume_name,
       resume_path,
+      tailored_resume_text,
+      tailored_resume_pdf_path,
+      drive_resume_url,
+      proof_snapshot_path,
+      proof_snapshot_name,
+      drive_snapshot_url,
+      ats_score,
+      recruiter_score,
+      hiring_manager_score,
+      scoring_summary,
+      scoring_source,
+      scored_at,
       cover_letter_name,
       cover_letter_path,
       feedback,
@@ -294,6 +308,52 @@ async function getAuditDetail(
         )
       : null;
 
+  // Compute instant zero-cost 3-lens scores if not persisted yet
+  let benchmark = application.scoring_summary || null;
+  let atsScore = application.ats_score;
+  let recruiterScore = application.recruiter_score;
+  let hiringManagerScore = application.hiring_manager_score;
+  let scoringSource = application.scoring_source || '';
+
+  if (
+    (atsScore === null || atsScore === undefined) &&
+    String(application.tailored_resume_text || '').trim()
+  ) {
+    const jdText = Array.isArray(application.job_details)
+      ? application.job_details.join('\n')
+      : String(application.job_details || '');
+    benchmark = computeThreeLensScores({
+      resumeText: application.tailored_resume_text,
+      jobDescription: jdText,
+      company: application.company || '',
+      position: application.position || '',
+    });
+    atsScore = benchmark.atsScore;
+    recruiterScore = benchmark.recruiterScore;
+    hiringManagerScore = benchmark.hiringManagerScore;
+    scoringSource = benchmark.scoringSource || 'deterministic';
+
+    // Lazily persist so Watchtower & Dashboards get indexed scores immediately
+    await supabase
+      .from('applications')
+      .update({
+        ats_score: atsScore,
+        recruiter_score: recruiterScore,
+        hiring_manager_score: hiringManagerScore,
+        scoring_summary: benchmark,
+        scoring_source: scoringSource,
+        scored_at: new Date().toISOString(),
+      })
+      .eq('id', application.id);
+  }
+
+  const hasTailoredResume = Boolean(
+    String(application.tailored_resume_text || '').trim() ||
+      application.tailored_resume_pdf_path ||
+      application.drive_resume_url ||
+      application.resume_path
+  );
+
   return res.status(200).json({
     audit: {
       id: audit.id,
@@ -361,11 +421,24 @@ async function getAuditDetail(
           application.created_at,
         updatedAt:
           application.updated_at,
+        tailoredResumeText:
+          application.tailored_resume_text || '',
+        hasProofSnapshot: Boolean(
+          application.proof_snapshot_path || application.drive_snapshot_url
+        ),
+        atsScore,
+        recruiterScore,
+        hiringManagerScore,
+        scoringSource,
+        scoringSummary: benchmark,
         resume: {
-          name:
-            application.resume_name,
+          name: hasTailoredResume
+            ? formatCompanyPdfFileName(application.company)
+            : application.resume_name || null,
           path:
-            application.resume_path,
+            application.tailored_resume_pdf_path ||
+            application.resume_path ||
+            null,
         },
         coverLetter: {
           name:

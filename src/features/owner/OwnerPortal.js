@@ -1211,6 +1211,10 @@ function DashboardPage() {
           />
         </div>
       </Card>
+
+      <div className="mt-6">
+        <OperationsWatchtowerPanel title="Owner Mission Watchtower — ATS < 90, Renewals, Timelines & Anti-Exploit" />
+      </div>
     </>
   );
 }

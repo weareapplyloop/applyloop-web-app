@@ -56,7 +56,9 @@ import ApplicationProofModal from '../../shared/components/ApplicationProofModal
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
 import FormattedJobDescriptionCard from '../../shared/components/FormattedJobDescriptionCard';
 import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicationsTracker';
+import ThreeLensScorecard from '../../shared/components/ThreeLensScorecard';
 import { inferJobType } from '../../lib/applications/inferJobType';
+import { computeThreeLensScores } from '../../lib/ai/threeLensResumeScorer';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -2179,6 +2181,17 @@ function ApplicationDetail({ application, onBack }) {
         application={application}
         canUploadProof
       />
+
+      {Number.isFinite(Number(application.atsScore)) && application.atsScore !== null && (
+        <div style={{ marginBottom: 18 }}>
+          <ThreeLensScorecard
+            atsScore={application.atsScore}
+            recruiterScore={application.recruiterScore}
+            hiringManagerScore={application.hiringManagerScore}
+            scoringSource={application.scoringSource || 'deterministic'}
+          />
+        </div>
+      )}
 
       <FormattedJobDescriptionCard
         jobDetails={application.jobDetails || []}
@@ -6990,6 +7003,27 @@ function WorkshopPage({
                   applying.
                 </div>
               )}
+
+              {Boolean(String(tailoredResume || '').trim()) && (() => {
+                const liveBench = computeThreeLensScores({
+                  resumeText: tailoredResume,
+                  jobDescription,
+                  company: companyName,
+                  position,
+                });
+                return (
+                  <div className="mt-4">
+                    <ThreeLensScorecard
+                      atsScore={liveBench.atsScore}
+                      recruiterScore={liveBench.recruiterScore}
+                      hiringManagerScore={liveBench.hiringManagerScore}
+                      scoringSource="deterministic"
+                      missingTopKeywords={liveBench.missingTopKeywords}
+                      improvements={liveBench.improvements}
+                    />
+                  </div>
+                );
+              })()}
 
               {resumePreviewTab === 'template' ? (
                 <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">

@@ -1,4 +1,8 @@
 import crypto from 'node:crypto';
+import {
+  ATS_BENCHMARK_THRESHOLD,
+  computeThreeLensScores,
+} from '../ai/threeLensResumeScorer.js';
 
 /**
  * Pure, deterministic Operations Watchtower & Anti-Exploit Integrity Analyzer.
@@ -633,6 +637,82 @@ export function analyzeOperationsIntegrity({
     });
   }
 
+  // ── 2f. ATS < 90 Benchmark & 3-Lens Resume Quality (Pre-computed or Zero-Cost Deterministic) ──
+  const scoresByAppId = new Map();
+  for (const app of applications) {
+    let ats = Number.isFinite(Number(app.ats_score)) && app.ats_score !== null ? Number(app.ats_score) : null;
+    let rec =
+      Number.isFinite(Number(app.recruiter_score)) && app.recruiter_score !== null
+        ? Number(app.recruiter_score)
+        : null;
+    let hm =
+      Number.isFinite(Number(app.hiring_manager_score)) && app.hiring_manager_score !== null
+        ? Number(app.hiring_manager_score)
+        : null;
+
+    if (ats === null && String(app.tailored_resume_text || '').trim()) {
+      const jdText = Array.isArray(app.job_details)
+        ? app.job_details.join('\n')
+        : String(app.job_details || '');
+      const computed = computeThreeLensScores({
+        resumeText: app.tailored_resume_text,
+        jobDescription: jdText,
+        company: app.company || '',
+        position: app.position || '',
+      });
+      ats = computed.atsScore;
+      rec = computed.recruiterScore;
+      hm = computed.hiringManagerScore;
+    }
+
+    if (ats !== null) {
+      scoresByAppId.set(app.id, {
+        atsScore: ats,
+        recruiterScore: rec ?? 0,
+        hiringManagerScore: hm ?? 0,
+        meetsAtsThreshold: ats >= ATS_BENCHMARK_THRESHOLD,
+      });
+    }
+  }
+
+  // Group below-90 ATS applications per client so Watchtower stays clean even across thousands of apps!
+  const belowAtsByClient = new Map();
+  for (const app of applications) {
+    const sc = scoresByAppId.get(app.id);
+    if (!sc || sc.meetsAtsThreshold) continue;
+    const list = belowAtsByClient.get(app.client_id) || [];
+    list.push({ app, sc });
+    belowAtsByClient.set(app.client_id, list);
+  }
+
+  for (const [clientId, items] of belowAtsByClient.entries()) {
+    const client = clientMap.get(clientId);
+    const worst = items.slice().sort((a, b) => a.sc.atsScore - b.sc.atsScore)[0];
+    const avgAts = Math.round(
+      items.reduce((sum, i) => sum + i.sc.atsScore, 0) / items.length
+    );
+    const avgRec = Math.round(
+      items.reduce((sum, i) => sum + i.sc.recruiterScore, 0) / items.length
+    );
+    const avgHm = Math.round(
+      items.reduce((sum, i) => sum + i.sc.hiringManagerScore, 0) / items.length
+    );
+    const sampleCompanies = [...new Set(items.map((i) => i.app.company).filter(Boolean))].slice(0, 3);
+
+    pushAlert({
+      id: `below-ats-90-${clientId}`,
+      code: 'BELOW_ATS_THRESHOLD',
+      category: 'ats_benchmark',
+      severity: worst.sc.atsScore < 75 || items.length >= 3 ? 'critical' : 'warning',
+      title: `${items.length} application${items.length === 1 ? '' : 's'} below ${ATS_BENCHMARK_THRESHOLD}% ATS benchmark (avg ATS ${avgAts}%)`,
+      clientId,
+      clientName: getClientName(client),
+      applicantName: getApplicantName(null, worst.app.created_by),
+      evidence: `3-Lens avg: ATS ${avgAts}% · Recruiter ${avgRec}% · Hiring Manager ${avgHm}%. Lowest: ${worst.app.company} (${worst.sc.atsScore}% ATS). Affected: ${sampleCompanies.join(', ')}.`,
+      recommendedAction: `Re-tailor resumes to hit ≥${ATS_BENCHMARK_THRESHOLD}% JD keyword match and inspect missing skills in Workshop.`,
+    });
+  }
+
   // ── 3. PER-APPLICANT RISK & HIGH-DECLINE SCORECARD ──
   const applicantClientsMap = new Map();
   for (const row of assignments) {
@@ -679,7 +759,34 @@ export function analyzeOperationsIntegrity({
     );
     const exploitFlagCount = applicantAlerts.filter((al) => al.category === 'anti_exploit').length;
 
+    const applicantScores = applicantApps
+      .map((a) => scoresByAppId.get(a.id))
+      .filter(Boolean);
+    const avgAtsScore =
+      applicantScores.length > 0
+        ? Math.round(
+            applicantScores.reduce((sum, s) => sum + s.atsScore, 0) / applicantScores.length
+          )
+        : null;
+    const avgRecruiterScore =
+      applicantScores.length > 0
+        ? Math.round(
+            applicantScores.reduce((sum, s) => sum + s.recruiterScore, 0) / applicantScores.length
+          )
+        : null;
+    const avgHiringManagerScore =
+      applicantScores.length > 0
+        ? Math.round(
+            applicantScores.reduce((sum, s) => sum + s.hiringManagerScore, 0) /
+              applicantScores.length
+          )
+        : null;
+    const belowAtsCount = applicantScores.filter((s) => !s.meetsAtsThreshold).length;
+
     const riskReasons = [];
+    if (belowAtsCount > 0) {
+      riskReasons.push(`${belowAtsCount} app${belowAtsCount === 1 ? '' : 's'} below 90 ATS (avg ${avgAtsScore}%)`);
+    }
     if (rejectedCount >= 4 || (totalApps >= 3 && declineRate >= 40)) {
       riskReasons.push(`High decline rate (${declineRate}% · ${rejectedCount}/${totalApps})`);
       pushAlert({
@@ -727,6 +834,10 @@ export function analyzeOperationsIntegrity({
       withSnapshotCount,
       missingSnapshotCount,
       snapshotCoveragePercent,
+      avgAtsScore,
+      avgRecruiterScore,
+      avgHiringManagerScore,
+      belowAtsCount,
       exploitFlagCount,
       riskLevel,
       riskReasons,
@@ -739,14 +850,36 @@ export function analyzeOperationsIntegrity({
     return b.declineRate - a.declineRate || b.missingSnapshotCount - a.missingSnapshotCount;
   });
 
-  // Enrich clientTimeline with alert & exploit counts, sorted by highest risk first
+  // Enrich clientTimeline with alert, exploit & 3-lens ATS averages, sorted by highest risk first
   const enrichedTimeline = clientTimeline
-    .map((entry) => ({
-      ...entry,
-      alertCount: clientAlertCounts.get(entry.clientId) || 0,
-      exploitFlagCount: clientExploitCounts.get(entry.clientId) || 0,
-      highestSeverity: clientMaxSeverity.get(entry.clientId) || 'healthy',
-    }))
+    .map((entry) => {
+      const cApps = appsByClient.get(entry.clientId) || [];
+      const cScores = cApps.map((a) => scoresByAppId.get(a.id)).filter(Boolean);
+      const avgAtsScore =
+        cScores.length > 0
+          ? Math.round(cScores.reduce((s, x) => s + x.atsScore, 0) / cScores.length)
+          : null;
+      const avgRecruiterScore =
+        cScores.length > 0
+          ? Math.round(cScores.reduce((s, x) => s + x.recruiterScore, 0) / cScores.length)
+          : null;
+      const avgHiringManagerScore =
+        cScores.length > 0
+          ? Math.round(cScores.reduce((s, x) => s + x.hiringManagerScore, 0) / cScores.length)
+          : null;
+      const belowAtsCount = cScores.filter((x) => !x.meetsAtsThreshold).length;
+
+      return {
+        ...entry,
+        avgAtsScore,
+        avgRecruiterScore,
+        avgHiringManagerScore,
+        belowAtsCount,
+        alertCount: clientAlertCounts.get(entry.clientId) || 0,
+        exploitFlagCount: clientExploitCounts.get(entry.clientId) || 0,
+        highestSeverity: clientMaxSeverity.get(entry.clientId) || 'healthy',
+      };
+    })
     .sort((a, b) => {
       const sevDiff = severityRank(b.highestSeverity) - severityRank(a.highestSeverity);
       if (sevDiff !== 0) return sevDiff;
@@ -762,6 +895,21 @@ export function analyzeOperationsIntegrity({
     return 0;
   });
 
+  const allScored = [...scoresByAppId.values()];
+  const belowAtsAppsTotal = allScored.filter((s) => !s.meetsAtsThreshold).length;
+  const platformAvgAts =
+    allScored.length > 0
+      ? Math.round(allScored.reduce((s, x) => s + x.atsScore, 0) / allScored.length)
+      : null;
+  const platformAvgRecruiter =
+    allScored.length > 0
+      ? Math.round(allScored.reduce((s, x) => s + x.recruiterScore, 0) / allScored.length)
+      : null;
+  const platformAvgHiringManager =
+    allScored.length > 0
+      ? Math.round(allScored.reduce((s, x) => s + x.hiringManagerScore, 0) / allScored.length)
+      : null;
+
   const summary = {
     totalAlerts: alerts.length,
     criticalAlerts: alerts.filter((a) => a.severity === 'critical').length,
@@ -773,6 +921,12 @@ export function analyzeOperationsIntegrity({
     antiExploitFlags: alerts.filter((a) => a.category === 'anti_exploit').length,
     missingSnapshotsTotal: enrichedTimeline.reduce((sum, c) => sum + c.missingSnapshotCount, 0),
     highRiskApplicants: applicantRiskSummary.filter((a) => a.riskLevel !== 'healthy').length,
+    belowAtsThresholdApps: belowAtsAppsTotal,
+    totalScannedApps: applications.length,
+    atsThreshold: ATS_BENCHMARK_THRESHOLD,
+    platformAvgAts,
+    platformAvgRecruiter,
+    platformAvgHiringManager,
   };
 
   return {

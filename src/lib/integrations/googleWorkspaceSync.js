@@ -19,6 +19,7 @@ import {
   formatCompanyPdfFileName,
 } from '../resumes/buildApplyLoopPdf.js';
 import { hashNormalizedResume } from '../operations/analyzeOperationsIntegrity.js';
+import { computeThreeLensScores } from '../ai/threeLensResumeScorer.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -218,6 +219,25 @@ export async function syncApplicationArtifacts({
     const resumeHash = hashNormalizedResume(cleanResume);
     if (resumeHash) {
       updates.resume_content_hash = resumeHash;
+    }
+    try {
+      const jdText = Array.isArray(application.job_details)
+        ? application.job_details.join('\n')
+        : String(application.job_details || '');
+      const threeLens = computeThreeLensScores({
+        resumeText: cleanResume,
+        jobDescription: jdText,
+        company: application.company || '',
+        position: application.position || '',
+      });
+      updates.ats_score = threeLens.atsScore;
+      updates.recruiter_score = threeLens.recruiterScore;
+      updates.hiring_manager_score = threeLens.hiringManagerScore;
+      updates.scoring_summary = threeLens;
+      updates.scoring_source = threeLens.scoringSource || 'deterministic';
+      updates.scored_at = new Date().toISOString();
+    } catch {
+      // Non-fatal scoring error
     }
     try {
       const safeFullName =

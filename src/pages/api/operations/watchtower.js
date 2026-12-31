@@ -25,6 +25,45 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'You do not have access to the Operations Watchtower.');
     }
 
+    const windowDays = Math.max(0, Math.min(365, Number(req.query.days ?? 30)));
+    const sinceIso =
+      windowDays > 0
+        ? new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
+
+    let appsQuery = supabase
+      .from('applications')
+      .select(
+        [
+          'id',
+          'client_id',
+          'created_by',
+          'company',
+          'position',
+          'location',
+          'status',
+          'applied_at',
+          'created_at',
+          'job_url',
+          'job_details',
+          'tailored_resume_text',
+          'proof_snapshot_path',
+          'proof_snapshot_name',
+          'proof_snapshot_hash',
+          'resume_content_hash',
+          'drive_snapshot_url',
+          'ats_score',
+          'recruiter_score',
+          'hiring_manager_score',
+        ].join(', ')
+      )
+      .order('applied_at', { ascending: false })
+      .limit(5000);
+
+    if (sinceIso) {
+      appsQuery = appsQuery.gte('applied_at', sinceIso);
+    }
+
     const [
       { data: clients },
       { data: subscriptions },
@@ -50,33 +89,9 @@ export default async function handler(req, res) {
       supabase
         .from('client_subscriptions')
         .select('id, client_id, status, current_period_end, ends_at')
-        .limit(500)
+        .limit(1000)
         .then((r) => (r.error ? { data: [] } : r)),
-      supabase
-        .from('applications')
-        .select(
-          [
-            'id',
-            'client_id',
-            'created_by',
-            'company',
-            'position',
-            'location',
-            'status',
-            'applied_at',
-            'created_at',
-            'job_url',
-            'job_details',
-            'tailored_resume_text',
-            'proof_snapshot_path',
-            'proof_snapshot_name',
-            'proof_snapshot_hash',
-            'resume_content_hash',
-            'drive_snapshot_url',
-          ].join(', ')
-        )
-        .order('applied_at', { ascending: false })
-        .limit(1500),
+      appsQuery,
       supabase
         .from('client_job_requests')
         .select('id, client_id, status, created_at')
@@ -115,7 +130,10 @@ export default async function handler(req, res) {
       profilesById,
     });
 
-    return res.status(200).json(report);
+    return res.status(200).json({
+      ...report,
+      windowDays,
+    });
   } catch (error) {
     const statusCode = error instanceof PortalApiError ? error.statusCode : 500;
     if (statusCode >= 500) {

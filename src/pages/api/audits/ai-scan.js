@@ -2,11 +2,9 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
-import {
-  resolveActiveLlmConfig,
-  runLlmCompletion,
-} from '../../../lib/ai/llmClient';
 import { auditApplicationQuality } from '../../../lib/audits/auditApplicationQuality';
+import { ATS_BENCHMARK_THRESHOLD } from '../../../lib/ai/threeLensResumeScorer';
+import { runFreeAiThreeLensBenchmark } from '../../../lib/ai/freeAiThreeLensBenchmark';
 
 /**
  * Ensures recent submitted applications in `public.applications` have corresponding
@@ -155,9 +153,12 @@ export default async function handler(req, res) {
     const profileById = new Map((profiles || []).map((p) => [p.id, p]));
     const jobReqById = new Map((jobRequests || []).map((jr) => [jr.id, jr]));
 
-    const minQuality = Number(rules?.min_quality_score || 85);
-    const activeLlm = await resolveActiveLlmConfig({ supabase });
+    const minQuality = Math.max(
+      ATS_BENCHMARK_THRESHOLD,
+      Number(rules?.min_quality_score || ATS_BENCHMARK_THRESHOLD)
+    );
     const results = [];
+    let lastModelUsed = 'applyloop-deterministic-free';
 
     for (const audit of auditList) {
       const app = appById.get(audit.application_id);
@@ -168,7 +169,7 @@ export default async function handler(req, res) {
       const applicantProf = app.created_by ? profileById.get(app.created_by) : null;
       const linkedReq = app.job_request_id ? jobReqById.get(app.job_request_id) : null;
 
-      // Deterministic deep audit (format, duplicate resume w/ profile check, snapshots, timing, general errors)
+      // 1. Deterministic deep audit (format, duplicate resume w/ profile check, snapshots, timing, general errors)
       const deterministic = auditApplicationQuality({
         application: app,
         client: {
@@ -179,51 +180,50 @@ export default async function handler(req, res) {
         linkedJobRequest: linkedReq,
       });
 
-      let score = deterministic.score;
-      const flags = [...deterministic.flags];
-      let aiNote = '';
+      // 2. Zero-cost Free Local AI (Ollama) + Deterministic 3-Lens Benchmark (ATS >= 90, Recruiter, Hiring Manager)
+      const jdText = Array.isArray(app.job_details)
+        ? app.job_details.join('\n')
+        : String(app.job_details || '');
+      const threeLens = await runFreeAiThreeLensBenchmark({
+        supabase,
+        resumeText: app.tailored_resume_text || '',
+        jobDescription: jdText,
+        company: app.company || '',
+        position: app.position || '',
+        preferFreeLocal: true,
+        telemetry: {
+          userId: profile.id,
+          userRole: profile.role,
+          clientId: app.client_id || null,
+          workflow: 'ai_audit_free_three_lens',
+        },
+      });
+      if (threeLens.modelUsed) lastModelUsed = threeLens.modelUsed;
 
-      // Optional AI quality critique via configured Prompt Dept LLM (kept concise and additive)
-      if (activeLlm && app.tailored_resume_text) {
-        try {
-          const completion = await runLlmCompletion({
-            supabase,
-            temperature: 0.1,
-            maxTokens: 280,
-            telemetry: {
-              userId: profile.id,
-              userRole: profile.role,
-              clientId: app.client_id || null,
-              workflow: 'ai_audit_scan',
-            },
-            systemPrompt:
-              'You audit tailored job applications for ApplyLoop. Identify any formatting errors, generic/un-tailored bullets, or factual/relevance issues. Return ONLY valid JSON: {"score":0-100,"flags":["..."],"summary":"..."}',
-            userPrompt: `Company: ${app.company}\nRole: ${app.position}\nJob Description excerpt:\n${String(
-              Array.isArray(app.job_details) ? app.job_details.join('\n') : app.job_details || ''
-            ).slice(0, 1400)}\n\nResume excerpt:\n${String(app.tailored_resume_text).slice(0, 2200)}`,
-          });
-          const text = String(completion?.text || '');
-          const match = text.match(/\{[\s\S]*\}/);
-          if (match) {
-            const parsed = JSON.parse(match[0]);
-            if (Number.isFinite(Number(parsed.score))) {
-              const llmScore = Math.max(0, Math.min(100, Math.round(Number(parsed.score))));
-              // Blend deterministic hard-rule score with AI score (never let LLM override hard exploit/snapshot penalties)
-              score = Math.min(score, Math.round((score * 0.65) + (llmScore * 0.35)));
-            }
-            if (Array.isArray(parsed.flags)) {
-              for (const f of parsed.flags.slice(0, 4)) {
-                const msg = String(f || '').trim();
-                if (msg) flags.push({ category: 'ai', severity: 'warning', message: msg });
-              }
-            }
-            if (parsed.summary) {
-              aiNote = String(parsed.summary).trim();
-            }
-          }
-        } catch {
-          // Keep deterministic audit results if LLM times out
-        }
+      // Persist 3-lens scores directly onto public.applications so Watchtower & all dashboards scale cleanly
+      await supabase
+        .from('applications')
+        .update({
+          ats_score: threeLens.atsScore,
+          recruiter_score: threeLens.recruiterScore,
+          hiring_manager_score: threeLens.hiringManagerScore,
+          scoring_summary: threeLens,
+          scoring_source: threeLens.scoringSource || 'deterministic',
+          scored_at: new Date().toISOString(),
+        })
+        .eq('id', app.id);
+
+      const flags = [...deterministic.flags];
+      if (!threeLens.meetsAtsThreshold) {
+        flags.unshift({
+          category: 'ats_benchmark',
+          severity: threeLens.atsScore < 75 ? 'critical' : 'warning',
+          message: `ATS Score ${threeLens.atsScore}% is below the ${ATS_BENCHMARK_THRESHOLD}% benchmark (Recruiter ${threeLens.recruiterScore}% · Hiring Manager ${threeLens.hiringManagerScore}%).${
+            threeLens.missingTopKeywords?.length
+              ? ` Missing JD keywords: ${threeLens.missingTopKeywords.slice(0, 5).join(', ')}.`
+              : ''
+          }`,
+        });
       }
 
       const uniqueMessages = [];
@@ -235,27 +235,40 @@ export default async function handler(req, res) {
         }
       }
 
+      const score = Math.min(deterministic.score, threeLens.overallScore || deterministic.score);
       const passedThreshold =
+        threeLens.meetsAtsThreshold &&
         score >= minQuality &&
         dedupedFlags.filter((f) => f.severity === 'critical').length === 0;
 
       const summaryText =
         dedupedFlags.length === 0
-          ? aiNote || 'Passed format, duplicate-resume, snapshot, timing, and link/JD checks.'
-          : `${dedupedFlags.length} issue${dedupedFlags.length === 1 ? '' : 's'} flagged${
-              aiNote ? ` — ${aiNote}` : ''
-            }`;
+          ? threeLens.summary
+          : `${dedupedFlags.length} issue${dedupedFlags.length === 1 ? '' : 's'} flagged · ATS ${threeLens.atsScore}% · Recruiter ${threeLens.recruiterScore}% · HM ${threeLens.hiringManagerScore}%`;
 
       await supabase
         .from('application_audits')
         .update({
           ai_scan_score: score,
           priority:
-            dedupedFlags.some((f) => f.severity === 'critical') ? 'high' : audit.priority || 'medium',
+            !threeLens.meetsAtsThreshold || dedupedFlags.some((f) => f.severity === 'critical')
+              ? 'high'
+              : audit.priority || 'medium',
           ai_scan_summary: {
             flags: dedupedFlags.map((f) => f.message),
             structuredFlags: dedupedFlags,
-            checks: deterministic.checks,
+            checks: {
+              ...deterministic.checks,
+              atsBenchmarkOk: threeLens.meetsAtsThreshold,
+            },
+            threeLens: {
+              atsScore: threeLens.atsScore,
+              recruiterScore: threeLens.recruiterScore,
+              hiringManagerScore: threeLens.hiringManagerScore,
+              threshold: ATS_BENCHMARK_THRESHOLD,
+              meetsAtsThreshold: threeLens.meetsAtsThreshold,
+              scoringSource: threeLens.scoringSource,
+            },
             staticResumeAllowed: deterministic.staticResumeAllowed,
             summary: summaryText,
             scannedAt: new Date().toISOString(),
@@ -273,8 +286,18 @@ export default async function handler(req, res) {
         position: app.position || '',
         appliedAt: app.applied_at || app.created_at,
         score,
+        atsScore: threeLens.atsScore,
+        recruiterScore: threeLens.recruiterScore,
+        hiringManagerScore: threeLens.hiringManagerScore,
+        meetsAtsThreshold: threeLens.meetsAtsThreshold,
+        scoringSource: threeLens.scoringSource,
+        aiVerdict: threeLens.aiVerdict || '',
+        missingTopKeywords: threeLens.missingTopKeywords || [],
         passedThreshold,
-        checks: deterministic.checks,
+        checks: {
+          ...deterministic.checks,
+          atsBenchmarkOk: threeLens.meetsAtsThreshold,
+        },
         staticResumeAllowed: deterministic.staticResumeAllowed,
         flags: dedupedFlags,
         summary: summaryText,
@@ -284,9 +307,11 @@ export default async function handler(req, res) {
     return res.status(200).json({
       scannedCount: results.length,
       flaggedCount: results.filter((r) => !r.passedThreshold).length,
+      belowAtsThresholdCount: results.filter((r) => !r.meetsAtsThreshold).length,
       minQualityThreshold: minQuality,
-      provider: activeLlm?.provider || 'applyloop-deterministic',
-      model: activeLlm?.model || 'deterministic-rules',
+      atsThreshold: ATS_BENCHMARK_THRESHOLD,
+      provider: lastModelUsed.startsWith('local_ollama:') ? 'local_ollama' : 'applyloop-deterministic',
+      model: lastModelUsed,
       results,
     });
   } catch (error) {

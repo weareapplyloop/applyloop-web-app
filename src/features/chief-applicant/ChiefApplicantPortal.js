@@ -51,6 +51,9 @@ import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePrevi
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
 import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicationsTracker';
+import OperationsWatchtowerPanel from '../../shared/components/OperationsWatchtowerPanel';
+import ThreeLensScorecard from '../../shared/components/ThreeLensScorecard';
+import { computeThreeLensScores } from '../../lib/ai/threeLensResumeScorer';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -1890,6 +1893,27 @@ function ChiefWorkshopTabInstance({
                   </button>
                 </div>
               </div>
+              {Boolean(String(tailoredResume || '').trim()) && (() => {
+                const liveBench = computeThreeLensScores({
+                  resumeText: tailoredResume,
+                  jobDescription,
+                  company,
+                  position,
+                });
+                return (
+                  <div style={{ marginBottom: 14 }}>
+                    <ThreeLensScorecard
+                      atsScore={liveBench.atsScore}
+                      recruiterScore={liveBench.recruiterScore}
+                      hiringManagerScore={liveBench.hiringManagerScore}
+                      scoringSource="deterministic"
+                      missingTopKeywords={liveBench.missingTopKeywords}
+                      improvements={liveBench.improvements}
+                    />
+                  </div>
+                );
+              })()}
+
               {previewTab === 'template' ? (
                 <ApplyLoopResumePreview
                   resumeText={tailoredResume}
@@ -2539,6 +2563,9 @@ function PerformancePage() {
           </table>
         </div>
       </section>
+      <div style={{ marginTop: 20 }}>
+        <OperationsWatchtowerPanel title="Chief Applicant Watchtower — ATS < 90, Timelines & Team Risk" />
+      </div>
       <div style={{ marginTop: 20 }}>
         <TokenObservabilityPanel compact />
       </div>

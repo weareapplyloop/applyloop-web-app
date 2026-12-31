@@ -13,6 +13,7 @@ import { createClient } from '../../lib/supabase/client';
 import { inferJobType } from '../../lib/applications/inferJobType';
 import { parseResumeTextToTemplate } from '../../lib/resumes/applyloopResumeTemplate';
 import ApplicationProofModal from './ApplicationProofModal';
+import ThreeLensScorecard from './ThreeLensScorecard';
 
 const STATUS_OPTIONS = [
   'Submitted',
@@ -277,7 +278,7 @@ export default function UnifiedApplicationsTracker({
     }
   };
 
-  const colCount = showClient ? 10 : 9;
+  const colCount = showClient ? 11 : 10;
 
   return (
     <div className={title ? 'mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden' : ''}>
@@ -356,6 +357,7 @@ export default function UnifiedApplicationsTracker({
               <th className="px-3.5 py-3.5 whitespace-nowrap">Job Title</th>
               <th className="px-3.5 py-3.5 whitespace-nowrap">Job Location</th>
               <th className="px-3.5 py-3.5 whitespace-nowrap">Job Type</th>
+              <th className="px-3.5 py-3.5 whitespace-nowrap">3-Lens Score</th>
               <th className="px-3.5 py-3.5 whitespace-nowrap">Resume</th>
               <th className="px-3.5 py-3.5 whitespace-nowrap">Snapshot</th>
               <th className="px-3.5 py-3.5 whitespace-nowrap">Status</th>
@@ -419,6 +421,14 @@ export default function UnifiedApplicationsTracker({
                     </td>
                     <td className="px-3.5 py-3.5 whitespace-nowrap">
                       {getJobTypeBadge(jobType)}
+                    </td>
+                    <td className="px-3.5 py-3.5 whitespace-nowrap">
+                      <ThreeLensScorecard
+                        compact
+                        atsScore={record.atsScore}
+                        recruiterScore={record.recruiterScore}
+                        hiringManagerScore={record.hiringManagerScore}
+                      />
                     </td>
                     <td className="px-3.5 py-3.5 whitespace-nowrap">
                       {hasResume ? (

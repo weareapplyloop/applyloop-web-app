@@ -2,16 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FiAlertOctagon,
   FiAlertTriangle,
-  FiCamera,
   FiCheckCircle,
+  FiChevronLeft,
+  FiChevronRight,
   FiClock,
   FiCreditCard,
   FiFlag,
   FiRefreshCw,
+  FiSearch,
   FiShield,
+  FiTarget,
   FiTrendingDown,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
+import ThreeLensScorecard from './ThreeLensScorecard';
 
 async function getAccessToken() {
   const supabase = createClient();
@@ -30,6 +34,7 @@ const CODE_LABELS = {
   HIGH_DECLINES: 'High Declines',
   APPLICANT_HIGH_DECLINES: 'Applicant High Declines',
   HIGH_PENDINGS: 'High Pendings',
+  BELOW_ATS_THRESHOLD: 'ATS < 90 Benchmark',
   MISSING_SNAPSHOTS: 'Missing Snapshot',
   DUPLICATE_SNAPSHOTS: 'Duplicate Snapshot',
   DUPLICATE_RESUMES: 'Identical Resume',
@@ -54,9 +59,14 @@ export default function OperationsWatchtowerPanel({
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('all'); // all | anti_exploit | timeline | renewal | quality | client_timeline
+  const [windowDays, setWindowDays] = useState(30);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('all'); // 'all' | 'critical'
+  const [page, setPage] = useState(1);
+  const [tab, setTab] = useState('all'); // all | ats_benchmark | anti_exploit | timeline | renewal | quality | client_timeline | applicants_risk
   const [escalatingId, setEscalatingId] = useState('');
   const [escalatedIds, setEscalatedIds] = useState({});
+  const PAGE_SIZE = 12;
 
   const loadWatchtower = useCallback(async () => {
     setLoading(true);
@@ -64,7 +74,7 @@ export default function OperationsWatchtowerPanel({
     try {
       const token = await getAccessToken();
       if (!token) return;
-      const res = await fetch('/api/operations/watchtower', {
+      const res = await fetch(`/api/operations/watchtower?days=${encodeURIComponent(windowDays)}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
@@ -78,11 +88,15 @@ export default function OperationsWatchtowerPanel({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [windowDays]);
 
   useEffect(() => {
     loadWatchtower();
   }, [loadWatchtower, refreshSignal]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, searchQuery, severityFilter, windowDays]);
 
   const handleEscalate = async (alert) => {
     setEscalatingId(alert.id);
@@ -118,21 +132,79 @@ export default function OperationsWatchtowerPanel({
     highRiskQuality: 0,
     antiExploitFlags: 0,
     missingSnapshotsTotal: 0,
+    belowAtsThresholdApps: 0,
+    totalScannedApps: 0,
+    atsThreshold: 90,
+    platformAvgAts: null,
+    platformAvgRecruiter: null,
+    platformAvgHiringManager: null,
   };
 
   const alerts = useMemo(() => data?.alerts || [], [data]);
   const clientTimeline = useMemo(() => data?.clientTimeline || [], [data]);
   const applicantRiskSummary = useMemo(() => data?.applicantRiskSummary || [], [data]);
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const visibleAlerts = useMemo(() => {
-    if (tab === 'all') return alerts;
     if (tab === 'client_timeline' || tab === 'applicants_risk') return [];
-    return alerts.filter((a) => a.category === tab);
-  }, [alerts, tab]);
+    return alerts.filter((a) => {
+      if (tab !== 'all' && a.category !== tab) return false;
+      if (severityFilter === 'critical' && a.severity !== 'critical') return false;
+      if (normalizedQuery) {
+        return [a.title, a.clientName, a.applicantName, a.evidence, a.code]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }
+      return true;
+    });
+  }, [alerts, tab, severityFilter, normalizedQuery]);
+
+  const filteredClientTimeline = useMemo(() => {
+    return clientTimeline.filter((c) => {
+      if (severityFilter === 'critical' && c.highestSeverity !== 'critical') return false;
+      if (normalizedQuery) {
+        return [c.clientName, c.plan, ...(c.assignedApplicants || [])]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }
+      return true;
+    });
+  }, [clientTimeline, severityFilter, normalizedQuery]);
+
+  const filteredApplicantsRisk = useMemo(() => {
+    return applicantRiskSummary.filter((a) => {
+      if (severityFilter === 'critical' && a.riskLevel !== 'critical') return false;
+      if (normalizedQuery) {
+        return [a.applicantName, ...(a.riskReasons || [])]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }
+      return true;
+    });
+  }, [applicantRiskSummary, severityFilter, normalizedQuery]);
+
+  const activeListLength =
+    tab === 'client_timeline'
+      ? filteredClientTimeline.length
+      : tab === 'applicants_risk'
+        ? filteredApplicantsRisk.length
+        : visibleAlerts.length;
+  const totalPages = Math.max(1, Math.ceil(activeListLength / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+
+  const pagedAlerts = visibleAlerts.slice(pageStart, pageStart + PAGE_SIZE);
+  const pagedClients = filteredClientTimeline.slice(pageStart, pageStart + PAGE_SIZE);
+  const pagedApplicants = filteredApplicantsRisk.slice(pageStart, pageStart + PAGE_SIZE);
 
   const counts = useMemo(
     () => ({
       all: alerts.length,
+      ats_benchmark: alerts.filter((a) => a.category === 'ats_benchmark').length,
       anti_exploit: alerts.filter((a) => a.category === 'anti_exploit').length,
       timeline: alerts.filter((a) => a.category === 'timeline').length,
       renewal: alerts.filter((a) => a.category === 'renewal').length,
@@ -160,19 +232,56 @@ export default function OperationsWatchtowerPanel({
             Live SLA timeline, 24–48h stalled clients, subscription renewals, decline/pending risks, and automated anti-gaming detection (missing/duplicate snapshots, copy-pasted resumes, rapid-fire bursts, duplicate URLs).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadWatchtower}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          <FiRefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? 'Scanning…' : 'Rescan Now'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+            {[
+              { d: 7, label: '7d' },
+              { d: 30, label: '30d' },
+              { d: 90, label: '90d' },
+              { d: 0, label: 'All' },
+            ].map((opt) => (
+              <button
+                key={opt.d}
+                type="button"
+                onClick={() => setWindowDays(opt.d)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  windowDays === opt.d
+                    ? 'bg-[#1E50C3] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={loadWatchtower}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <FiRefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? 'Scanning…' : 'Rescan Now'}
+          </button>
+        </div>
       </div>
 
-      {/* 4-Card Summary Strip (balanced, zero horizontal scroll) */}
-      <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/40 p-4 sm:grid-cols-4 sm:px-6">
+      {/* 5-Card Summary Strip (balanced, zero horizontal scroll) */}
+      <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/40 p-4 sm:grid-cols-3 lg:grid-cols-5 sm:px-6">
+        <div className={`rounded-xl border p-3.5 ${summary.belowAtsThresholdApps > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/60'}`}>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            <span>ATS &lt; 90 Apps</span>
+            <FiTarget className={`h-4 w-4 ${summary.belowAtsThresholdApps > 0 ? 'text-rose-600' : 'text-emerald-600'}`} />
+          </div>
+          <p className={`mt-2 text-2xl font-bold ${summary.belowAtsThresholdApps > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+            {loading ? '—' : summary.belowAtsThresholdApps}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {summary.platformAvgAts !== null
+              ? `Avg ATS ${summary.platformAvgAts}% · Rec ${summary.platformAvgRecruiter}% · HM ${summary.platformAvgHiringManager}%`
+              : `${summary.totalScannedApps || 0} apps scanned`}
+          </p>
+        </div>
         <div className={`rounded-xl border p-3.5 ${summary.antiExploitFlags > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/60'}`}>
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
             <span>Anti-Exploit Flags</span>
@@ -220,32 +329,60 @@ export default function OperationsWatchtowerPanel({
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3 sm:px-6">
-        {[
-          { id: 'all', label: `All Alerts (${counts.all})` },
-          { id: 'anti_exploit', label: `Anti-Exploit & Proof (${counts.anti_exploit})` },
-          { id: 'timeline', label: `Timeline & Stalled (${counts.timeline})` },
-          { id: 'renewal', label: `Renewals (${counts.renewal})` },
-          { id: 'quality', label: `Declines & Pendings (${counts.quality})` },
-          { id: 'client_timeline', label: `Client Timeline (${counts.client_timeline})` },
-          { id: 'applicants_risk', label: `Applicants Risk (${counts.applicants_risk})` },
-        ].map((item) => (
+      {/* Filter Tabs + Scale Search/Severity Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'all', label: `All Alerts (${counts.all})` },
+            { id: 'ats_benchmark', label: `ATS < 90 (${counts.ats_benchmark})` },
+            { id: 'anti_exploit', label: `Anti-Exploit & Proof (${counts.anti_exploit})` },
+            { id: 'timeline', label: `Timeline & Stalled (${counts.timeline})` },
+            { id: 'renewal', label: `Renewals (${counts.renewal})` },
+            { id: 'quality', label: `Declines & Pendings (${counts.quality})` },
+            { id: 'client_timeline', label: `Client Timeline (${counts.client_timeline})` },
+            { id: 'applicants_risk', label: `Applicants Risk (${counts.applicants_risk})` },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                tab === item.id
+                  ? item.id === 'anti_exploit' || item.id === 'ats_benchmark'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'bg-[#1E50C3] text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Filter client, applicant, company…"
+              style={{ minHeight: 34, height: 34, paddingLeft: 30, paddingRight: 12, fontSize: 12 }}
+              className="w-52 rounded-xl border border-slate-200 bg-white text-slate-700"
+            />
+          </div>
           <button
-            key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === item.id
-                ? item.id === 'anti_exploit'
-                  ? 'bg-rose-600 text-white shadow-sm'
-                  : 'bg-[#1E50C3] text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            onClick={() => setSeverityFilter((prev) => (prev === 'critical' ? 'all' : 'critical'))}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              severityFilter === 'critical'
+                ? 'border-rose-300 bg-rose-50 text-rose-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
-            {item.label}
+            {severityFilter === 'critical' ? 'Critical Only ✓' : 'Critical Only'}
           </button>
-        ))}
+        </div>
       </div>
 
       {error && (
@@ -261,13 +398,13 @@ export default function OperationsWatchtowerPanel({
             Scanning client timelines, renewals, snapshots, and submission integrity…
           </div>
         ) : tab === 'client_timeline' ? (
-          clientTimeline.length === 0 ? (
+          pagedClients.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-400">
-              No clients found yet.
+              No matching clients in this window.
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {clientTimeline.map((client) => {
+              {pagedClients.map((client) => {
                 const velocityPill =
                   client.velocityStatus === 'stalled_48h'
                     ? 'bg-rose-100 text-rose-700 border-rose-200'
@@ -347,19 +484,31 @@ export default function OperationsWatchtowerPanel({
                         </span>
                       </div>
                     </div>
+
+                    {client.avgAtsScore !== null && (
+                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-500">3-Lens Avg</span>
+                        <ThreeLensScorecard
+                          compact
+                          atsScore={client.avgAtsScore}
+                          recruiterScore={client.avgRecruiterScore}
+                          hiringManagerScore={client.avgHiringManagerScore}
+                        />
+                      </div>
+                    )}
                   </article>
                 );
               })}
             </div>
           )
         ) : tab === 'applicants_risk' ? (
-          applicantRiskSummary.length === 0 ? (
+          pagedApplicants.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-400">
-              No applicants found yet.
+              No matching applicants in this window.
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {applicantRiskSummary.map((applicant) => (
+              {pagedApplicants.map((applicant) => (
                 <article
                   key={applicant.applicantId}
                   className={`rounded-xl border p-4 ${
@@ -419,6 +568,18 @@ export default function OperationsWatchtowerPanel({
                     </div>
                   </div>
 
+                  {applicant.avgAtsScore !== null && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">3-Lens Avg</span>
+                      <ThreeLensScorecard
+                        compact
+                        atsScore={applicant.avgAtsScore}
+                        recruiterScore={applicant.avgRecruiterScore}
+                        hiringManagerScore={applicant.avgHiringManagerScore}
+                      />
+                    </div>
+                  )}
+
                   {applicant.riskReasons.length > 0 && (
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {applicant.riskReasons.map((reason) => (
@@ -435,19 +596,19 @@ export default function OperationsWatchtowerPanel({
               ))}
             </div>
           )
-        ) : visibleAlerts.length === 0 ? (
+        ) : pagedAlerts.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 py-10 text-center">
             <FiCheckCircle className="h-8 w-8 text-emerald-500" />
             <p className="mt-2 text-sm font-bold text-emerald-900">
               All clear in this category
             </p>
             <p className="mt-1 text-xs text-emerald-700">
-              No stalled clients, overdue renewals, or exploit flags detected right now.
+              No stalled clients, below-90 ATS resumes, overdue renewals, or exploit flags detected right now.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {visibleAlerts.map((alert) => {
+            {pagedAlerts.map((alert) => {
               const isCritical = alert.severity === 'critical';
               const isEscalated = Boolean(escalatedIds[alert.id]);
               return (
@@ -521,6 +682,36 @@ export default function OperationsWatchtowerPanel({
                 </article>
               );
             })}
+          </div>
+        )}
+
+        {activeListLength > PAGE_SIZE && (
+          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span>
+              Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, activeListLength)} of{' '}
+              {activeListLength} (scaled window: {windowDays > 0 ? `last ${windowDays}d` : 'all time'})
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+              >
+                <FiChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="px-2 font-semibold text-slate-700">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+              >
+                <FiChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>
