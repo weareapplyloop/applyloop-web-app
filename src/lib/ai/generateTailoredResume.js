@@ -146,6 +146,7 @@ export async function generateTailoredResumeText({
   managedPrompt = null,
   modelId = null,
   factualValidationMode = 'enforce',
+  enforceSavedTemplate = true,
   telemetry = null,
 }) {
   const activeLlm = await resolveActiveLlmConfig({ modelId });
@@ -309,11 +310,41 @@ Use one blank line between major sections.
 `.trim();
 
 
-  const instructions =
+  const baseComposedInstructions =
     composeTailoredResumeInstructions({
       legacyInstructions,
       managedPrompt,
     });
+
+  const savedTemplateRule = enforceSavedTemplate
+    ? `
+
+SAVED APPLYLOOP MASTER RESUME TEMPLATE (STRICT FORMAT REQUIREMENT)
+Format the output cleanly in plain text (NO markdown #, NO ** bold syntax, NO code fences) using these exact section headings in order:
+
+FULL NAME
+Email | Phone | LinkedIn | City, State
+
+SUMMARY
+[Concise 3-4 line executive summary tailored truthfully to the target role]
+
+TECHNICAL SKILLS
+Category Name 1: Skill A, Skill B, Skill C
+Category Name 2: Skill D, Skill E, Skill F
+
+PROFESSIONAL EXPERIENCE
+Company Name, City, State — Job Title | Start Date – End Date
+• Quantified achievement bullet starting with a strong action verb
+• Quantified achievement bullet starting with a strong action verb
+
+EDUCATION
+Institution Name, Location — Degree | Dates
+
+CERTIFICATIONS
+• Certification Name (include only if present in source resume)`
+    : '';
+
+  const instructions = `${baseComposedInstructions}${savedTemplateRule}`.trim();
 
   const improvementContext =
     mode === 'improve'
@@ -484,6 +515,8 @@ ${
     model: completion?.model || model,
 
     provider: completion?.provider || activeLlm.provider,
+
+    usage: completion?.usage || null,
 
     generatedAt:
       new Date()

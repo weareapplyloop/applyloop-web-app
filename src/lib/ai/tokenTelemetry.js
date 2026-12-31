@@ -19,7 +19,10 @@ const MODEL_PRICING_PER_MILLION = [
   { match: /gpt-oss-20b|deepseek-r1/i, input: 0.25, output: 0.35 },
 ];
 
-export function estimateTokenCostUsd({ model = '', promptTokens = 0, completionTokens = 0 }) {
+export function estimateTokenCostUsd({ provider = '', model = '', promptTokens = 0, completionTokens = 0 }) {
+  if (String(provider || '').toLowerCase() === 'local_ollama') {
+    return 0;
+  }
   const inTokens = Math.max(0, Number(promptTokens) || 0);
   const outTokens = Math.max(0, Number(completionTokens) || 0);
   const rate =
@@ -253,7 +256,7 @@ export async function recordTokenUsageAndEvaluateBudgets({
   const client = await getAdminSupabase(supabase);
   if (!client) return;
 
-  const estimatedCostUsd = estimateTokenCostUsd({ model, promptTokens, completionTokens });
+  const estimatedCostUsd = estimateTokenCostUsd({ provider, model, promptTokens, completionTokens });
 
   try {
     await client.from('ai_token_usage_logs').insert({

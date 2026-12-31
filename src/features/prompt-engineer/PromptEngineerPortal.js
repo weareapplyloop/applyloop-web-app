@@ -48,7 +48,9 @@ import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredRe
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
+import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import LlmProvidersPanel from './LlmProvidersPanel';
+import ModelBenchmarkArena from './ModelBenchmarkArena';
 import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
 import { createClient } from '../../lib/supabase/client';
 import styles from './PromptEngineerPortal.module.css';
@@ -2308,6 +2310,14 @@ function PromptTestingView() {
     setSelectedModelId,
   ] = useState('');
 
+  const [testingModeTab, setTestingModeTab] = useState('single');
+  const [testingClients, setTestingClients] = useState([]);
+  const [selectedTestClientId, setSelectedTestClientId] = useState('');
+  const [testResumeSource, setTestResumeSource] = useState('tailored');
+  const [loadingClientResume, setLoadingClientResume] = useState(false);
+  const [clientResumeNotice, setClientResumeNotice] = useState('');
+  const [outputViewMode, setOutputViewMode] = useState('template');
+
 
   const applyModelOptions = (
     modelResult
@@ -2424,6 +2434,7 @@ function PromptTestingView() {
             promptResult,
             runResult,
             modelResult,
+            clientResult,
           ] =
             await Promise.all([
               promptEngineerRequest(
@@ -2437,6 +2448,10 @@ function PromptTestingView() {
               promptEngineerRequest(
                 '/api/prompt-engineer/models'
               ),
+
+              promptEngineerRequest(
+                '/api/prompt-engineer/clients'
+              ).catch(() => ({ clients: [] })),
             ]);
 
           if (cancelled) {
@@ -2451,6 +2466,10 @@ function PromptTestingView() {
           setTestRuns(
             runResult.testRuns ||
               []
+          );
+
+          setTestingClients(
+            clientResult.clients || []
           );
 
           applyModelOptions(
@@ -3160,6 +3179,82 @@ function PromptTestingView() {
       }
     };
 
+  const handleLoadClientResumeIntoDraft = async (cid, source = testResumeSource) => {
+    if (!cid) {
+      setClientResumeNotice('');
+      return;
+    }
+    setLoadingClientResume(true);
+    setClientResumeNotice('');
+    setActionError('');
+    try {
+      const data = await promptEngineerRequest(
+        `/api/prompt-engineer/clients/${encodeURIComponent(cid)}/resume?source=${encodeURIComponent(source)}`
+      );
+      if (data.resumeText) {
+        setDraftTestInput((current) => ({
+          ...current,
+          sourceResumeText: data.resumeText,
+          clientContext: data.clientContext || current.clientContext || {},
+        }));
+        setClientResumeNotice(
+          `Loaded ${data.clientName}'s ${
+            data.sourceUsed === 'tailored'
+              ? 'Tailored Resume'
+              : data.sourceUsed === 'original_fallback'
+                ? 'Original Resume (no tailored text yet)'
+                : 'Original Resume'
+          } (${data.resumeText.length.toLocaleString()} chars).`
+        );
+      } else {
+        setClientResumeNotice(
+          `No readable resume text found for ${data.clientName}. Paste resume text manually below.`
+        );
+      }
+    } catch (err) {
+      setActionError(err?.message || 'Unable to load client resume.');
+    } finally {
+      setLoadingClientResume(false);
+    }
+  };
+
+  const testingModeSwitcher = (
+    <div style={{ display: 'flex', gap: 8, marginBottom: 18, borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+      <button
+        type="button"
+        onClick={() => setTestingModeTab('single')}
+        style={{
+          padding: '8px 15px',
+          borderRadius: 8,
+          border: 'none',
+          background: testingModeTab === 'single' ? '#eff6ff' : 'transparent',
+          color: testingModeTab === 'single' ? '#1d4ed8' : '#475569',
+          fontSize: 13.5,
+          fontWeight: testingModeTab === 'single' ? 700 : 500,
+          cursor: 'pointer',
+        }}
+      >
+        Prompt Test &amp; Deploy
+      </button>
+      <button
+        type="button"
+        onClick={() => setTestingModeTab('benchmark')}
+        style={{
+          padding: '8px 15px',
+          borderRadius: 8,
+          border: 'none',
+          background: testingModeTab === 'benchmark' ? '#eff6ff' : 'transparent',
+          color: testingModeTab === 'benchmark' ? '#1d4ed8' : '#475569',
+          fontSize: 13.5,
+          fontWeight: testingModeTab === 'benchmark' ? 700 : 500,
+          cursor: 'pointer',
+        }}
+      >
+        Multi-Model Benchmark &amp; Scoring
+      </button>
+    </div>
+  );
+
   if (isLoading) {
     return (
       <Card>
@@ -3184,20 +3279,36 @@ function PromptTestingView() {
     );
   }
 
+  if (testingModeTab === 'benchmark') {
+    return (
+      <>
+        {testingModeSwitcher}
+        <ModelBenchmarkArena
+          prompts={prompts}
+          models={models}
+          clients={testingClients}
+        />
+      </>
+    );
+  }
+
   if (
     !globalPrompt ||
     !latestVersion
   ) {
     return (
-      <Card>
-        <h2>
-          No Global Prompt
-        </h2>
+      <>
+        {testingModeSwitcher}
+        <Card>
+          <h2>
+            No Global Prompt
+          </h2>
 
-        <p>
-          Create a Global Prompt before running tests.
-        </p>
-      </Card>
+          <p>
+            Create a Global Prompt before running tests, or switch to Multi-Model Benchmark &amp; Scoring above.
+          </p>
+        </Card>
+      </>
     );
   }
 
@@ -3207,6 +3318,8 @@ function PromptTestingView() {
       'draft'
   ) {
     return (
+      <>
+      {testingModeSwitcher}
       <div
         className={
           styles.realDraftLayout
@@ -3497,13 +3610,56 @@ function PromptTestingView() {
                   </small>
                 </label>
 
+                <div className={styles.realModelField}>
+                  <span>Load Resume from Client (Tailored Resume or Original) — or Paste Below</span>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <select
+                      value={selectedTestClientId}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        setSelectedTestClientId(cid);
+                        handleLoadClientResumeIntoDraft(cid, testResumeSource);
+                      }}
+                      style={{ flex: 1, minWidth: 240 }}
+                    >
+                      <option value="">— Paste resume manually —</option>
+                      {testingClients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.fullName}
+                          {c.hasTailoredResume ? ' ★ Tailored Resume Ready' : c.hasOriginalResume ? ' (Original Resume)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedTestClientId && (
+                      <select
+                        value={testResumeSource}
+                        onChange={(e) => {
+                          const src = e.target.value;
+                          setTestResumeSource(src);
+                          handleLoadClientResumeIntoDraft(selectedTestClientId, src);
+                        }}
+                        style={{ width: 170 }}
+                      >
+                        <option value="tailored">Use Tailored Resume</option>
+                        <option value="original">Use Original Resume</option>
+                      </select>
+                    )}
+                  </div>
+                  {loadingClientResume && (
+                    <small style={{ color: '#2563eb' }}>Loading selected client&apos;s resume…</small>
+                  )}
+                  {clientResumeNotice && (
+                    <small style={{ color: '#047857', fontWeight: 600 }}>{clientResumeNotice}</small>
+                  )}
+                </div>
+
                 <label
                   className={
                     styles.realDraftLargeField
                   }
                 >
                   <span>
-                    Source Resume
+                    Source Resume (Tailored resumes strictly follow the saved ApplyLoop Master Template)
                   </span>
 
                   <textarea
@@ -3511,6 +3667,7 @@ function PromptTestingView() {
                       draftTestInput
                         .sourceResumeText
                     }
+                    placeholder="Select a Client above to pull their Tailored Resume automatically, or paste any resume text here..."
                     onChange={(
                       event
                     ) =>
@@ -3601,20 +3758,24 @@ function PromptTestingView() {
           )}
         </Card>
       </div>
+      </>
     );
   }
 
   if (!latestRun) {
     return (
-      <Card>
-        <h2>
-          No test result yet
-        </h2>
+      <>
+        {testingModeSwitcher}
+        <Card>
+          <h2>
+            No test result yet
+          </h2>
 
-        <p>
-          Version {latestVersion.versionNumber} has not produced a saved test run yet.
-        </p>
-      </Card>
+          <p>
+            Version {latestVersion.versionNumber} has not produced a saved test run yet.
+          </p>
+        </Card>
+      </>
     );
   }
 
@@ -3623,6 +3784,8 @@ function PromptTestingView() {
     {};
 
   return (
+    <>
+    {testingModeSwitcher}
     <div
       className={
         styles.realTestingLayout
@@ -3818,13 +3981,57 @@ function PromptTestingView() {
             styles.realTestOutput
           }
         >
-          <h3>
-            Generated Resume
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <h3 style={{ margin: 0 }}>
+              Generated Resume (Saved ApplyLoop Template)
+            </h3>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => setOutputViewMode('template')}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 7,
+                  border: outputViewMode === 'template' ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                  background: outputViewMode === 'template' ? '#eff6ff' : '#fff',
+                  color: outputViewMode === 'template' ? '#1d4ed8' : '#475569',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Saved Template View
+              </button>
+              <button
+                type="button"
+                onClick={() => setOutputViewMode('raw')}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 7,
+                  border: outputViewMode === 'raw' ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                  background: outputViewMode === 'raw' ? '#eff6ff' : '#fff',
+                  color: outputViewMode === 'raw' ? '#1d4ed8' : '#475569',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Raw Text
+              </button>
+            </div>
+          </div>
 
-          <pre>
-            {latestRun.generatedResumeText}
-          </pre>
+          {outputViewMode === 'template' ? (
+            <ApplyLoopResumePreview
+              resumeText={latestRun.generatedResumeText}
+              clientInfo={input.clientContext || {}}
+              title="Generated Tailored Resume"
+            />
+          ) : (
+            <pre>
+              {latestRun.generatedResumeText}
+            </pre>
+          )}
 
 
           {latestRun.factValidation?.unavailable ||
@@ -4233,6 +4440,7 @@ function PromptTestingView() {
         )}
       </Card>
     </div>
+    </>
   );
 }
 

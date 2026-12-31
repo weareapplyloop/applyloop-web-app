@@ -23,12 +23,38 @@ import {
 
 export const PROVIDER_CATALOG = [
   {
+    key: 'local_ollama',
+    label: 'Local Ollama (Free / Zero-Cost)',
+    defaultBaseUrl: 'http://127.0.0.1:11434/v1',
+    defaultModel: 'gpt-oss:20b',
+    models: ['gpt-oss:20b', 'qwen3.5:4b', 'llama3.2-vision:latest', 'qwen2.5:14b', 'llama3.1:8b'],
+    envKey: 'OLLAMA_API_KEY',
+    requiresApiKey: false,
+  },
+  {
+    key: 'huggingface',
+    label: 'Hugging Face Router (Free Tier Available)',
+    defaultBaseUrl: 'https://router.huggingface.co/v1',
+    defaultModel: 'Qwen/Qwen2.5-72B-Instruct',
+    models: [
+      'Qwen/Qwen2.5-72B-Instruct',
+      'meta-llama/Llama-3.3-70B-Instruct',
+      'Qwen/Qwen2.5-7B-Instruct',
+      'mistralai/Mistral-7B-Instruct-v0.3',
+      'openai/gpt-oss-120b:groq',
+      'openai/gpt-oss-20b:groq',
+    ],
+    envKey: 'HF_TOKEN',
+    requiresApiKey: true,
+  },
+  {
     key: 'openai',
     label: 'OpenAI',
     defaultBaseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4o-mini',
     models: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3-mini'],
     envKey: 'OPENAI_API_KEY',
+    requiresApiKey: true,
   },
   {
     key: 'anthropic',
@@ -37,6 +63,7 @@ export const PROVIDER_CATALOG = [
     defaultModel: 'claude-3-7-sonnet-latest',
     models: ['claude-3-7-sonnet-latest', 'claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest'],
     envKey: 'ANTHROPIC_API_KEY',
+    requiresApiKey: true,
   },
   {
     key: 'gemini',
@@ -45,6 +72,7 @@ export const PROVIDER_CATALOG = [
     defaultModel: 'gemini-2.5-flash',
     models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     envKey: 'GEMINI_API_KEY',
+    requiresApiKey: true,
   },
   {
     key: 'groq',
@@ -53,14 +81,7 @@ export const PROVIDER_CATALOG = [
     defaultModel: 'llama-3.3-70b-versatile',
     models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'deepseek-r1-distill-llama-70b'],
     envKey: 'GROQ_API_KEY',
-  },
-  {
-    key: 'huggingface',
-    label: 'Hugging Face Router',
-    defaultBaseUrl: 'https://router.huggingface.co/v1',
-    defaultModel: 'openai/gpt-oss-120b:groq',
-    models: ['openai/gpt-oss-120b:groq', 'openai/gpt-oss-20b:groq', 'Qwen/Qwen2.5-72B-Instruct', 'meta-llama/Llama-3.3-70B-Instruct'],
-    envKey: 'HF_TOKEN',
+    requiresApiKey: true,
   },
   {
     key: 'openrouter',
@@ -69,6 +90,7 @@ export const PROVIDER_CATALOG = [
     defaultModel: 'openai/gpt-4o-mini',
     models: ['openai/gpt-4o-mini', 'anthropic/claude-3.7-sonnet', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
     envKey: 'OPENROUTER_API_KEY',
+    requiresApiKey: true,
   },
   {
     key: 'custom',
@@ -77,8 +99,35 @@ export const PROVIDER_CATALOG = [
     defaultModel: 'custom-model',
     models: [],
     envKey: 'CUSTOM_LLM_API_KEY',
+    requiresApiKey: false,
   },
 ];
+
+/**
+ * Live-detects models installed in a local Ollama server (http://127.0.0.1:11434/api/tags).
+ */
+export async function fetchInstalledOllamaModels(baseUrl = 'http://127.0.0.1:11434/v1') {
+  try {
+    const origin = String(baseUrl || 'http://127.0.0.1:11434')
+      .replace(/\/v1\/?$/i, '')
+      .replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const res = await fetch(`${origin}/api/tags`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { reachable: false, models: [] };
+    const payload = await res.json().catch(() => ({}));
+    const models = (payload?.models || [])
+      .map((m) => ({
+        name: String(m?.name || '').trim(),
+        sizeGb: m?.size ? Number((m.size / 1e9).toFixed(1)) : null,
+      }))
+      .filter((m) => m.name);
+    return { reachable: true, models };
+  } catch {
+    return { reachable: false, models: [] };
+  }
+}
 
 function inferProviderFromModelId(modelId = '') {
   const m = String(modelId || '').trim().toLowerCase();
@@ -133,15 +182,18 @@ export async function resolveActiveLlmConfig({ supabase = null, modelId = null }
     const meta = PROVIDER_CATALOG.find((p) => p.key === key);
     if (!meta) return null;
     const db = rowMap.get(key);
-    const apiKey = String(db?.api_key || process.env[meta.envKey] || '').trim();
-    if (!apiKey) return null;
+    const requiresKey = meta.requiresApiKey !== false;
+    const rawApiKey = String(db?.api_key || process.env[meta.envKey] || '').trim();
+    if (requiresKey && !rawApiKey) return null;
+    const baseUrl = String(db?.base_url || meta.defaultBaseUrl || '').replace(/\/+$/, '');
+    if (!requiresKey && !baseUrl) return null;
     const isExplicitlyDisabled = db && db.is_enabled === false && !process.env[meta.envKey];
     if (isExplicitlyDisabled) return null;
     return {
       providerKey: key,
       displayName: db?.display_name || meta.label,
-      apiKey,
-      baseUrl: String(db?.base_url || meta.defaultBaseUrl || '').replace(/\/+$/, ''),
+      apiKey: rawApiKey || 'ollama-local',
+      baseUrl,
       model:
         (requestedProvider === key && cleanRequestedModel) ||
         db?.default_model ||
@@ -149,30 +201,48 @@ export async function resolveActiveLlmConfig({ supabase = null, modelId = null }
     };
   };
 
-  // 1. If a specific model's provider has a key configured, use it
+  // 1. If a specific model's provider is configured, use it
   if (requestedProvider) {
     const matched = buildCandidate(requestedProvider);
     if (matched) return matched;
   }
 
   // 2. Otherwise use the DB-marked default provider if configured
-  const dbDefault = dbRows.find((r) => r.is_default && r.is_enabled && r.api_key);
+  const dbDefault = dbRows.find((r) => {
+    if (!r.is_default || !r.is_enabled) return false;
+    const meta = PROVIDER_CATALOG.find((p) => p.key === r.provider_key);
+    if (!meta) return false;
+    return meta.requiresApiKey === false || Boolean(String(r.api_key || process.env[meta.envKey] || '').trim());
+  });
   if (dbDefault) {
+    const meta = PROVIDER_CATALOG.find((p) => p.key === dbDefault.provider_key);
     return {
       providerKey: dbDefault.provider_key,
       displayName: dbDefault.display_name,
-      apiKey: String(dbDefault.api_key).trim(),
-      baseUrl: String(dbDefault.base_url || '').replace(/\/+$/, ''),
+      apiKey: String(dbDefault.api_key || process.env[meta?.envKey || ''] || 'ollama-local').trim(),
+      baseUrl: String(dbDefault.base_url || meta?.defaultBaseUrl || '').replace(/\/+$/, ''),
       model: cleanRequestedModel && !requestedProvider
         ? cleanRequestedModel
         : dbDefault.default_model,
     };
   }
 
-  // 3. Otherwise pick the first enabled provider with a valid API key (DB or env)
-  for (const meta of PROVIDER_CATALOG) {
+  // 3. Otherwise pick the first enabled cloud provider with a valid API key, then local_ollama if reachable
+  for (const meta of PROVIDER_CATALOG.filter((p) => p.key !== 'local_ollama')) {
     const candidate = buildCandidate(meta.key);
     if (candidate) return candidate;
+  }
+
+  const localCandidate = buildCandidate('local_ollama');
+  if (localCandidate) {
+    const probe = await fetchInstalledOllamaModels(localCandidate.baseUrl);
+    if (probe.reachable && probe.models.length > 0) {
+      const hasDefault = probe.models.some((m) => m.name === localCandidate.model);
+      return {
+        ...localCandidate,
+        model: hasDefault ? localCandidate.model : probe.models[0].name,
+      };
+    }
   }
 
   return null;
@@ -188,14 +258,15 @@ export async function callProviderDirectly({
   temperature = 0.2,
   maxTokens = 3000,
 }) {
-  const key = String(apiKey || '').trim();
-  if (!key) {
+  const meta = PROVIDER_CATALOG.find((p) => p.key === providerKey) || PROVIDER_CATALOG[0];
+  const requiresKey = meta.requiresApiKey !== false;
+  const key = String(apiKey || '').trim() || (requiresKey ? '' : 'ollama-local');
+  if (requiresKey && !key) {
     const err = new Error(`No API key configured for ${providerKey}.`);
     err.statusCode = 400;
     throw err;
   }
 
-  const meta = PROVIDER_CATALOG.find((p) => p.key === providerKey) || PROVIDER_CATALOG[0];
   const resolvedBase = String(baseUrl || meta.defaultBaseUrl || '').replace(/\/+$/, '');
   const resolvedModel = String(model || meta.defaultModel || '').trim();
 

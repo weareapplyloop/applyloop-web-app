@@ -4,6 +4,7 @@ import {
 } from '../../../lib/auth/requirePortalProfile';
 import {
   callProviderDirectly,
+  fetchInstalledOllamaModels,
   PROVIDER_CATALOG,
 } from '../../../lib/ai/llmClient';
 
@@ -37,33 +38,68 @@ export default async function handler(req, res) {
       }
 
       const rowMap = new Map((rows || []).map((r) => [r.provider_key, r]));
+      const ollamaRow = rowMap.get('local_ollama');
+      const ollamaInfo = await fetchInstalledOllamaModels(
+        ollamaRow?.base_url || 'http://127.0.0.1:11434/v1'
+      );
 
       const providers = PROVIDER_CATALOG.map((meta) => {
         const row = rowMap.get(meta.key);
+        const isLocal = meta.key === 'local_ollama';
         const envKeyPresent = Boolean(String(process.env[meta.envKey] || '').trim());
         const dbKeyPresent = Boolean(String(row?.api_key || '').trim());
-        const enabledModels = Array.isArray(row?.enabled_models) && row.enabled_models.length > 0
-          ? row.enabled_models
-          : meta.models;
+        const installedLocalNames = isLocal ? ollamaInfo.models.map((m) => m.name) : [];
+        const baseEnabledModels =
+          Array.isArray(row?.enabled_models) && row.enabled_models.length > 0
+            ? row.enabled_models
+            : meta.models;
+        const enabledModels = isLocal
+          ? [...new Set([...installedLocalNames, ...baseEnabledModels])]
+          : baseEnabledModels;
 
         return {
           providerKey: meta.key,
           displayName: row?.display_name || meta.label,
           baseUrl: row?.base_url ?? meta.defaultBaseUrl,
-          defaultModel: row?.default_model || meta.defaultModel,
+          defaultModel:
+            row?.default_model ||
+            (isLocal && installedLocalNames[0]) ||
+            meta.defaultModel,
+          catalogModels: isLocal ? [...new Set([...installedLocalNames, ...meta.models])] : meta.models,
           enabledModels,
-          hasApiKey: dbKeyPresent || envKeyPresent,
-          apiKeySource: dbKeyPresent ? 'saved' : envKeyPresent ? 'env' : 'none',
-          maskedApiKey: dbKeyPresent ? maskKey(row.api_key) : envKeyPresent ? 'Configured in .env' : '',
-          isEnabled: Boolean(row?.is_enabled || envKeyPresent),
+          envKey: meta.envKey,
+          requiresApiKey: meta.requiresApiKey !== false,
+          hasApiKey: isLocal ? ollamaInfo.reachable : dbKeyPresent,
+          hasEnvKey: envKeyPresent,
+          apiKeySource: isLocal
+            ? ollamaInfo.reachable
+              ? 'local_runtime'
+              : 'offline'
+            : dbKeyPresent
+              ? 'saved'
+              : envKeyPresent
+                ? 'env'
+                : 'none',
+          maskedApiKey: isLocal
+            ? ollamaInfo.reachable
+              ? `Ollama running (${installedLocalNames.length} local model${installedLocalNames.length === 1 ? '' : 's'} detected)`
+              : 'Ollama not running on localhost:11434'
+            : dbKeyPresent
+              ? maskKey(row.api_key)
+              : envKeyPresent
+                ? 'Configured in .env'
+                : '',
+          isEnabled: isLocal ? row?.is_enabled !== false && ollamaInfo.reachable : Boolean(row?.is_enabled || envKeyPresent),
           isDefault: Boolean(row?.is_default),
           lastTestedAt: row?.last_tested_at || null,
           lastTestStatus: row?.last_test_status || null,
           lastTestMessage: row?.last_test_message || '',
+          localInstalledModels: isLocal ? ollamaInfo.models : [],
+          localReachable: isLocal ? ollamaInfo.reachable : null,
         };
       });
 
-      return res.status(200).json({ providers });
+      return res.status(200).json({ providers, ollama: ollamaInfo });
     }
 
     // POST: Save provider API key, base URL, default model, custom models, and active default flag
@@ -128,7 +164,10 @@ export default async function handler(req, res) {
                 : existing?.base_url ?? meta.defaultBaseUrl,
             default_model: resolvedDefaultModel,
             enabled_models: nextModels,
-            is_enabled: Boolean(isEnabled && (nextApiKey || process.env[meta.envKey])),
+            is_enabled: Boolean(
+              isEnabled &&
+                (meta.requiresApiKey === false || nextApiKey || process.env[meta.envKey])
+            ),
             is_default: Boolean(isDefault),
             updated_by: profile.id,
             updated_at: nowIso,
@@ -163,11 +202,13 @@ export default async function handler(req, res) {
       (typeof apiKey === 'string' && apiKey.trim()) ||
       existing?.api_key ||
       process.env[meta.envKey] ||
-      '';
+      (meta.requiresApiKey === false ? 'ollama-local' : '');
 
-    if (!effectiveKey) {
+    if (meta.requiresApiKey !== false && !effectiveKey) {
       throw new PortalApiError(400, `Enter an API key for ${meta.label} before testing.`);
     }
+
+    const startedAt = Date.now();
 
     const effectiveBase =
       (typeof baseUrl === 'string' && baseUrl.trim()) ||
@@ -206,6 +247,8 @@ export default async function handler(req, res) {
         provider: providerKey,
         model: result.model,
         reply: result.text,
+        sampleReply: result.text,
+        latencyMs: Date.now() - startedAt,
         message: `Connected to ${meta.label} (${result.model})!`,
       });
     } catch (testErr) {

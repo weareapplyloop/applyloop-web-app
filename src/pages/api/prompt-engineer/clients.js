@@ -48,7 +48,11 @@ export default async function handler(
       .from('clients')
       .select(`
         id,
-        user_id
+        user_id,
+        resume_path,
+        tailored_resume_path,
+        tailored_resume_url,
+        tailored_resume_text
       `)
       .order(
         'created_at',
@@ -150,6 +154,14 @@ export default async function handler(
                   profile?.full_name ||
                     'Unnamed Client'
                 ).trim(),
+
+              hasTailoredResume: Boolean(
+                String(client.tailored_resume_text || '').trim() ||
+                  client.tailored_resume_path ||
+                  client.tailored_resume_url
+              ),
+
+              hasOriginalResume: Boolean(client.resume_path),
             };
           }
         )

@@ -16,6 +16,18 @@ export const PROMPT_DOMAINS = Object.freeze([
 ]);
 
 const TAILORED_RESUME_MODELS = Object.freeze([
+  // Local Ollama (Zero-Cost Local Models)
+  { id: 'local_ollama:gpt-oss:20b', label: 'Local Ollama · gpt-oss:20b (Free Local)', provider: 'local_ollama', requestModel: 'gpt-oss:20b', freeTier: true },
+  { id: 'local_ollama:qwen3.5:4b', label: 'Local Ollama · qwen3.5:4b (Free Local · Fast)', provider: 'local_ollama', requestModel: 'qwen3.5:4b', freeTier: true },
+  { id: 'local_ollama:qwen2.5:14b', label: 'Local Ollama · qwen2.5:14b (Free Local)', provider: 'local_ollama', requestModel: 'qwen2.5:14b', freeTier: true },
+  { id: 'local_ollama:llama3.1:8b', label: 'Local Ollama · llama3.1:8b (Free Local)', provider: 'local_ollama', requestModel: 'llama3.1:8b', freeTier: true },
+  // Hugging Face Free & Serverless Router Models
+  { id: 'huggingface:Qwen/Qwen2.5-72B-Instruct', label: 'Hugging Face (Free) · Qwen 2.5 72B Instruct', provider: 'huggingface', requestModel: 'Qwen/Qwen2.5-72B-Instruct', freeTier: true },
+  { id: 'huggingface:meta-llama/Llama-3.3-70B-Instruct', label: 'Hugging Face (Free) · Llama 3.3 70B Instruct', provider: 'huggingface', requestModel: 'meta-llama/Llama-3.3-70B-Instruct', freeTier: true },
+  { id: 'huggingface:Qwen/Qwen2.5-7B-Instruct', label: 'Hugging Face (Free) · Qwen 2.5 7B Instruct', provider: 'huggingface', requestModel: 'Qwen/Qwen2.5-7B-Instruct', freeTier: true },
+  { id: 'huggingface:mistralai/Mistral-7B-Instruct-v0.3', label: 'Hugging Face (Free) · Mistral 7B v0.3', provider: 'huggingface', requestModel: 'mistralai/Mistral-7B-Instruct-v0.3', freeTier: true },
+  { id: 'openai/gpt-oss-120b', label: 'Hugging Face · GPT-OSS 120B', provider: 'huggingface', requestModel: 'openai/gpt-oss-120b:cerebras' },
+  { id: 'openai/gpt-oss-20b', label: 'Hugging Face · GPT-OSS 20B', provider: 'huggingface', requestModel: 'openai/gpt-oss-20b:groq' },
   // OpenAI
   { id: 'openai:gpt-4.1', label: 'OpenAI · GPT-4.1', provider: 'openai', requestModel: 'gpt-4.1' },
   { id: 'openai:gpt-4.1-mini', label: 'OpenAI · GPT-4.1 Mini', provider: 'openai', requestModel: 'gpt-4.1-mini' },
@@ -33,10 +45,6 @@ const TAILORED_RESUME_MODELS = Object.freeze([
   // Groq
   { id: 'groq:llama-3.3-70b-versatile', label: 'Groq · Llama 3.3 70B Versatile', provider: 'groq', requestModel: 'llama-3.3-70b-versatile' },
   { id: 'groq:deepseek-r1-distill-llama-70b', label: 'Groq · DeepSeek R1 70B', provider: 'groq', requestModel: 'deepseek-r1-distill-llama-70b' },
-  // Hugging Face Router (including backwards-compatible legacy IDs)
-  { id: 'openai/gpt-oss-120b', label: 'Hugging Face · GPT-OSS 120B', provider: 'huggingface', requestModel: 'openai/gpt-oss-120b:cerebras' },
-  { id: 'openai/gpt-oss-20b', label: 'Hugging Face · GPT-OSS 20B', provider: 'huggingface', requestModel: 'openai/gpt-oss-20b:groq' },
-  { id: 'huggingface:Qwen/Qwen2.5-72B-Instruct', label: 'Hugging Face · Qwen 2.5 72B', provider: 'huggingface', requestModel: 'Qwen/Qwen2.5-72B-Instruct' },
   // OpenRouter
   { id: 'openrouter:openai/gpt-4o-mini', label: 'OpenRouter · GPT-4o Mini', provider: 'openrouter', requestModel: 'openai/gpt-4o-mini' },
   { id: 'openrouter:anthropic/claude-3.7-sonnet', label: 'OpenRouter · Claude 3.7 Sonnet', provider: 'openrouter', requestModel: 'anthropic/claude-3.7-sonnet' },
@@ -47,6 +55,7 @@ export function listTailoredResumeModels() {
     id: model.id,
     label: model.label,
     provider: model.provider,
+    freeTier: Boolean(model.freeTier),
   }));
 }
 
@@ -54,8 +63,8 @@ export function isSupportedTailoredResumeModel(modelId) {
   const normalized = String(modelId || '').trim();
   if (!normalized) return false;
   if (TAILORED_RESUME_MODELS.some((m) => m.id === normalized)) return true;
-  // Allow custom provider-prefixed model IDs saved by Prompt Engineers (e.g. "custom:my-model", "openai:gpt-4.1-nano")
-  return /^(openai|anthropic|gemini|groq|huggingface|openrouter|custom):[a-zA-Z0-9._/:+-]{2,120}$/.test(
+  // Allow custom provider-prefixed model IDs saved by Prompt Engineers (e.g. "local_ollama:qwen2.5:32b", "huggingface:meta-llama/...")
+  return /^(local_ollama|openai|anthropic|gemini|groq|huggingface|openrouter|custom):[a-zA-Z0-9._/:+-]{2,120}$/.test(
     normalized
   );
 }

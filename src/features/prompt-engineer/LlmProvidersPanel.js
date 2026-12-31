@@ -40,6 +40,7 @@ async function apiRequest(path, options = {}) {
 }
 
 const PROVIDER_BADGE_COLORS = {
+  local_ollama: { bg: '#ecfdf5', text: '#047857', border: '#6ee7b7' },
   openai: { bg: '#ecfdf5', text: '#047857', border: '#a7f3d0' },
   anthropic: { bg: '#fff7ed', text: '#c2410c', border: '#fed7aa' },
   gemini: { bg: '#eff6ff', text: '#1d4ed8', border: '#bfdbfe' },
@@ -383,28 +384,57 @@ export default function LlmProvidersPanel() {
 
                 {/* Fields */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <FiKey size={13} /> API Key {provider.hasApiKey ? '(leave blank to keep saved key)' : ''}
-                    </span>
-                    <input
-                      type="password"
-                      value={draft.apiKey || ''}
-                      placeholder={provider.hasApiKey ? provider.maskedApiKey : `Paste ${provider.displayName} API key...`}
-                      onChange={(e) => updateDraft(provider.providerKey, 'apiKey', e.target.value)}
+                  {provider.providerKey === 'local_ollama' ? (
+                    <div
                       style={{
-                        height: 40,
-                        borderRadius: 8,
-                        border: '1px solid #cbd5e1',
-                        padding: '0 12px',
-                        fontSize: 13,
-                        color: '#0f172a',
-                        background: '#fff',
-                        width: '100%',
-                        boxSizing: 'border-box',
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: provider.localReachable ? '#ecfdf5' : '#fffbeb',
+                        border: `1px solid ${provider.localReachable ? '#a7f3d0' : '#fde68a'}`,
+                        fontSize: 12.5,
+                        color: provider.localReachable ? '#065f46' : '#92400e',
                       }}
-                    />
-                  </label>
+                    >
+                      <strong>Zero-Cost Local Runtime (No API Key Needed)</strong>
+                      <div style={{ marginTop: 4 }}>
+                        {provider.localReachable
+                          ? `Detected ${provider.localInstalledModels?.length || 0} local model(s) on this machine: ${(provider.localInstalledModels || []).map((m) => `${m.name}${m.sizeGb ? ` (${m.sizeGb}GB)` : ''}`).join(', ')}.`
+                          : 'Start Ollama locally (ollama serve) to run free zero-cost models on your machine.'}
+                      </div>
+                      <div style={{ marginTop: 5, fontSize: 11.5, opacity: 0.9 }}>
+                        Tip: Pull stronger models anytime with <code>ollama pull qwen2.5:14b</code> or <code>ollama pull qwen2.5:32b</code>.
+                      </div>
+                    </div>
+                  ) : (
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <FiKey size={13} /> API Key {provider.hasApiKey ? '(leave blank to keep saved key)' : ''}
+                      </span>
+                      <input
+                        type="password"
+                        value={draft.apiKey || ''}
+                        placeholder={
+                          provider.hasApiKey
+                            ? provider.maskedApiKey
+                            : provider.providerKey === 'huggingface'
+                              ? 'Paste free HF token (hf_...) from huggingface.co/settings/tokens'
+                              : `Paste ${provider.displayName} API key...`
+                        }
+                        onChange={(e) => updateDraft(provider.providerKey, 'apiKey', e.target.value)}
+                        style={{
+                          height: 40,
+                          borderRadius: 8,
+                          border: '1px solid #cbd5e1',
+                          padding: '0 12px',
+                          fontSize: 13,
+                          color: '#0f172a',
+                          background: '#fff',
+                          width: '100%',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </label>
+                  )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

@@ -4,7 +4,10 @@ import {
   listTailoredResumeModels,
   PROMPT_DOMAINS,
 } from '../../../lib/ai/supportedModels';
-import { PROVIDER_CATALOG } from '../../../lib/ai/llmClient';
+import {
+  fetchInstalledOllamaModels,
+  PROVIDER_CATALOG,
+} from '../../../lib/ai/llmClient';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -19,19 +22,43 @@ export default async function handler(req, res) {
 
     const { data: providerRows } = await supabase
       .from('ai_llm_providers')
-      .select('provider_key, display_name, api_key, default_model, enabled_models, is_enabled, is_default');
+      .select('provider_key, display_name, api_key, base_url, default_model, enabled_models, is_enabled, is_default');
+
+    const localRow = (providerRows || []).find((r) => r.provider_key === 'local_ollama');
+    const ollamaInfo = await fetchInstalledOllamaModels(
+      localRow?.base_url || 'http://127.0.0.1:11434/v1'
+    );
 
     const baseModels = listTailoredResumeModels();
     const seen = new Set(baseModels.map((m) => m.id));
     const configuredProviders = [];
     let activeDefaultModelId = DEFAULT_TAILORED_RESUME_MODEL_ID;
 
+    // Add every detected local Ollama model dynamically so newly pulled models appear automatically!
+    if (ollamaInfo.reachable) {
+      for (const lm of ollamaInfo.models) {
+        const fullId = `local_ollama:${lm.name}`;
+        if (!seen.has(fullId)) {
+          seen.add(fullId);
+          baseModels.unshift({
+            id: fullId,
+            label: `Local Ollama · ${lm.name} (${lm.sizeGb ? `${lm.sizeGb}GB · ` : ''}Free Local)`,
+            provider: 'local_ollama',
+            freeTier: true,
+          });
+        }
+      }
+    }
+
     for (const row of providerRows || []) {
       const meta = PROVIDER_CATALOG.find((p) => p.key === row.provider_key);
-      const hasKey = Boolean(
-        String(row.api_key || '').trim() ||
-          (meta && String(process.env[meta.envKey] || '').trim())
-      );
+      const isLocal = row.provider_key === 'local_ollama';
+      const hasKey = isLocal
+        ? ollamaInfo.reachable
+        : Boolean(
+            String(row.api_key || '').trim() ||
+              (meta && String(process.env[meta.envKey] || '').trim())
+          );
 
       if (hasKey && row.is_enabled !== false) {
         configuredProviders.push({
@@ -43,7 +70,7 @@ export default async function handler(req, res) {
       }
 
       if (row.is_default && row.is_enabled && row.default_model) {
-        activeDefaultModelId = row.default_model.includes(':')
+        activeDefaultModelId = row.default_model.includes(':') && row.provider_key !== 'local_ollama'
           ? row.default_model
           : `${row.provider_key}:${row.default_model}`;
       }
@@ -52,16 +79,30 @@ export default async function handler(req, res) {
       for (const m of extraModels) {
         const cleanM = String(m || '').trim();
         if (!cleanM) continue;
-        const fullId = cleanM.includes(':') ? cleanM : `${row.provider_key}:${cleanM}`;
+        const fullId =
+          cleanM.startsWith(`${row.provider_key}:`) || (cleanM.includes(':') && row.provider_key === 'huggingface')
+            ? cleanM
+            : `${row.provider_key}:${cleanM}`;
         if (!seen.has(fullId)) {
           seen.add(fullId);
           baseModels.push({
             id: fullId,
             label: `${row.display_name || row.provider_key} · ${cleanM}`,
             provider: row.provider_key,
+            freeTier: isLocal,
           });
         }
       }
+    }
+
+    // If no cloud default is active yet, default to the first installed local Ollama model!
+    if (
+      configuredProviders.length > 0 &&
+      !configuredProviders.some((p) => p.isDefault) &&
+      ollamaInfo.reachable &&
+      ollamaInfo.models[0]?.name
+    ) {
+      activeDefaultModelId = `local_ollama:${ollamaInfo.models[0].name}`;
     }
 
     const configuredKeySet = new Set(configuredProviders.map((p) => p.providerKey));
