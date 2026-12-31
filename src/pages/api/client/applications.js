@@ -1,6 +1,7 @@
 import { ApiError } from '../../../lib/auth/requireAdmin';
 import { requireClient } from '../../../lib/auth/requireClient';
 import { inferJobType } from '../../../lib/applications/inferJobType';
+import { formatCompanyPdfFileName } from '../../../lib/resumes/buildApplyLoopPdf';
 
 function createReference(id) {
   return `#${String(id || '')
@@ -17,11 +18,9 @@ function normalizeApplication(application, signedUrls = {}) {
       application.drive_resume_url ||
       application.resume_path
   );
-  const resolvedResumeName =
-    application.resume_name ||
-    (hasTailoredResume
-      ? `${application.company || 'Tailored'} Resume.pdf`
-      : null);
+  const resolvedResumeName = hasTailoredResume
+    ? formatCompanyPdfFileName(application.company)
+    : application.resume_name || null;
 
   const resumeFileUrl =
     signedUrls.tailoredResumePdfUrl ||

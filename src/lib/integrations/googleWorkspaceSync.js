@@ -14,8 +14,10 @@
 
 import crypto from 'node:crypto';
 import { parseResumeTextToTemplate } from '../resumes/applyloopResumeTemplate.js';
-import { buildApplyLoopDocxBuffer } from '../resumes/buildApplyLoopDocx.js';
-import { buildApplyLoopPdfBuffer } from '../resumes/buildApplyLoopPdf.js';
+import {
+  buildApplyLoopPdfBuffer,
+  formatCompanyPdfFileName,
+} from '../resumes/buildApplyLoopPdf.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -202,24 +204,23 @@ export async function syncApplicationArtifacts({
   const updates = {};
   const messages = [];
   const dateTag = new Date().toISOString().slice(0, 10);
-  const clientSlug = safeSlug(clientName, 'Client');
   const companySlug = safeSlug(application.company, 'Company');
   const roleSlug = safeSlug(application.position, 'Role');
+  const ownerFolder = application.client_user_id || client?.user_id || application.client_id;
 
   let pdfBuffer = null;
-  let pdfFileName = `${clientSlug}_${companySlug}_${roleSlug}_${dateTag}.pdf`;
-  let docxBuffer = null;
-  let docxFileName = `${clientSlug}_${companySlug}_${roleSlug}_${dateTag}.docx`;
+  const pdfFileName = formatCompanyPdfFileName(application.company);
 
-  // 1. Archive formatted ApplyLoop Master `.pdf` (primary) and `.docx` resume in Supabase Storage
+  // 1. Archive formatted ApplyLoop Master `.pdf` named `<Company_Name>.pdf` in Supabase Storage
   const cleanResume = String(tailoredResumeText || application.tailored_resume_text || '').trim();
   if (cleanResume) {
     try {
-      const parsed = parseResumeTextToTemplate(cleanResume, { fullName: clientName });
+      const safeFullName =
+        clientName && !/^client$/i.test(String(clientName).trim()) ? clientName : '';
+      const parsed = parseResumeTextToTemplate(cleanResume, { fullName: safeFullName });
 
-      // Primary: crisp vector PDF
       pdfBuffer = await buildApplyLoopPdfBuffer(parsed);
-      const pdfStoragePath = `${application.client_user_id}/applications/${application.id}/${pdfFileName}`;
+      const pdfStoragePath = `${ownerFolder}/applications/${application.id}/${pdfFileName}`;
       const { error: pdfUploadErr } = await supabase.storage
         .from('client-resumes')
         .upload(pdfStoragePath, pdfBuffer, {
@@ -229,25 +230,10 @@ export async function syncApplicationArtifacts({
       if (!pdfUploadErr) {
         updates.tailored_resume_pdf_path = pdfStoragePath;
         updates.resume_name = pdfFileName;
-        messages.push('Tailored .pdf archived in Client Resume Vault');
-      }
-
-      // Secondary: editable .docx copy
-      docxBuffer = await buildApplyLoopDocxBuffer(parsed);
-      const docxStoragePath = `${application.client_user_id}/applications/${application.id}/${docxFileName}`;
-      const { error: uploadErr } = await supabase.storage
-        .from('client-resumes')
-        .upload(docxStoragePath, docxBuffer, {
-          contentType:
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          upsert: true,
-        });
-      if (!uploadErr) {
-        updates.tailored_resume_docx_path = docxStoragePath;
-        if (!updates.resume_name) updates.resume_name = docxFileName;
+        messages.push(`Saved ${pdfFileName} in Client Resume Folder`);
       }
     } catch (err) {
-      console.error('Resume PDF/.docx archive warning:', err?.message || err);
+      console.error('Resume PDF archive warning:', err?.message || err);
     }
   }
 
@@ -263,7 +249,7 @@ export async function syncApplicationArtifacts({
     snapshotFileName =
       safeSlug(proofSnapshotName?.replace(/\.[^.]+$/, ''), `Proof_${companySlug}_${roleSlug}_${dateTag}`) +
       ext;
-    const snapPath = `${application.client_user_id}/proofs/${application.id}/${snapshotFileName}`;
+    const snapPath = `${ownerFolder}/proofs/${application.id}/${snapshotFileName}`;
     const { error: snapErr } = await supabase.storage
       .from('client-resumes')
       .upload(snapPath, proofSnapshotBuffer, {
@@ -293,18 +279,16 @@ export async function syncApplicationArtifacts({
     try {
       const accessToken = await getGoogleAccessToken();
 
-      if (resumeFolderId && (pdfBuffer || docxBuffer)) {
+      if (resumeFolderId && pdfBuffer) {
         const uploadedResume = await uploadBufferToGoogleDrive({
           accessToken,
           folderId: resumeFolderId,
-          fileName: pdfBuffer ? pdfFileName : docxFileName,
-          mimeType: pdfBuffer
-            ? 'application/pdf'
-            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          buffer: pdfBuffer || docxBuffer,
+          fileName: pdfFileName,
+          mimeType: 'application/pdf',
+          buffer: pdfBuffer,
         });
         updates.drive_resume_url = uploadedResume.webViewLink;
-        messages.push('Resume PDF uploaded to Google Drive Resume Folder');
+        messages.push(`${pdfFileName} uploaded to Google Drive Resume Folder`);
       }
 
       if (resumeFolderId && proofSnapshotBuffer) {
@@ -330,7 +314,7 @@ export async function syncApplicationArtifacts({
             application.location || '',
             application.job_url || '',
             application.status || 'Submitted',
-            updates.drive_resume_url || application.drive_resume_url || docxFileName || '',
+            updates.drive_resume_url || application.drive_resume_url || pdfFileName || '',
             updates.drive_snapshot_url || application.drive_snapshot_url || snapshotFileName || '',
             updates.proof_confirmation_note || application.proof_confirmation_note || '',
           ],

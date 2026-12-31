@@ -1,7 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseResumeTextToTemplate } from '../src/lib/resumes/applyloopResumeTemplate.js';
-import { buildApplyLoopPdfBuffer } from '../src/lib/resumes/buildApplyLoopPdf.js';
+import {
+  buildApplyLoopPdfBuffer,
+  formatCompanyPdfFileName,
+  formatSubmissionPdfFileName,
+} from '../src/lib/resumes/buildApplyLoopPdf.js';
+
+test('PDF naming helpers enforce Client_Company.pdf for downloads and Company.pdf for folder/dashboards', () => {
+  assert.equal(
+    formatSubmissionPdfFileName('Cassey Paula', 'William Vaughn'),
+    'Cassey_Paula_William_Vaughn.pdf'
+  );
+  assert.equal(formatCompanyPdfFileName('William Vaughn'), 'William_Vaughn.pdf');
+});
+
+test('parseResumeTextToTemplate ignores generic Client placeholder and keeps real resume name', () => {
+  const parsed = parseResumeTextToTemplate('CASSEY PAULA\ncasseypaula2@gmail.com\nSUMMARY\nLeader.', {
+    fullName: 'Client',
+  });
+  assert.equal(parsed.fullName, 'CASSEY PAULA');
+});
 
 test('buildApplyLoopPdfBuffer generates a valid multi-section ApplyLoop Master Template PDF', async () => {
   const sampleText = `

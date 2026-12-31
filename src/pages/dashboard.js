@@ -699,12 +699,19 @@ export default function Dashboard() {
   }, [currentPage, totalPages]);
 
 
-  const handleOpenOrDownloadResume = async (app) => {
-    if (app.resumeFileUrl && app.resumeFileUrl.toLowerCase().includes('.pdf')) {
-      window.open(app.resumeFileUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
+  const formatCompanyPdfName = (company = '') => {
+    const slug =
+      String(company || '')
+        .normalize('NFKD')
+        .replace(/[^\w\s-]+/g, '')
+        .trim()
+        .replace(/[\s-]+/g, '_')
+        .slice(0, 60) || 'Resume';
+    return `${slug}.pdf`;
+  };
 
+  const handleOpenOrDownloadResume = async (app) => {
+    const companyPdfName = formatCompanyPdfName(app.company);
     setDownloadingResumeId(app.id);
     try {
       const token = await getAccessToken();
@@ -724,7 +731,7 @@ export default function Dashboard() {
         if (!opened) {
           const link = document.createElement('a');
           link.href = blobUrl;
-          link.download = `${(app.company || 'Application').replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
+          link.download = companyPdfName;
           document.body.appendChild(link);
           link.click();
           link.remove();
@@ -1218,11 +1225,13 @@ export default function Dashboard() {
                           disabled={downloadingResumeId === app.id}
                           onClick={() => handleOpenOrDownloadResume(app)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors disabled:opacity-50"
-                          title={`Open and save tailored resume PDF for ${app.company}`}
+                          title={`Open ${formatCompanyPdfName(app.company)}`}
                         >
                           <FiFile className="text-rose-600 w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {downloadingResumeId === app.id ? 'Opening PDF…' : 'Resume.pdf'}
+                          <span className="truncate max-w-[160px]">
+                            {downloadingResumeId === app.id
+                              ? 'Opening PDF…'
+                              : formatCompanyPdfName(app.company)}
                           </span>
                           <FiExternalLink className="w-3 h-3 shrink-0" />
                         </button>

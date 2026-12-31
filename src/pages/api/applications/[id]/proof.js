@@ -73,9 +73,16 @@ export default async function handler(req, res) {
       throw new PortalApiError(404, 'Application could not be found.');
     }
 
-    // Access check: Client owns it, or Staff with role access
+    const { data: client } = await supabase
+      .from('clients')
+      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url')
+      .eq('id', application.client_id)
+      .maybeSingle();
+
+    const ownerUserId = application.client_user_id || client?.user_id || null;
+
     if (profile.role === 'user_client') {
-      if (application.client_user_id !== profile.id) {
+      if (ownerUserId !== profile.id) {
         throw new PortalApiError(403, 'You do not have access to this application.');
       }
       if (req.method !== 'GET') {
@@ -85,18 +92,13 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'You do not have access to application proofs.');
     }
 
-    const [{ data: client }, { data: clientProfile }] = await Promise.all([
-      supabase
-        .from('clients')
-        .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url')
-        .eq('id', application.client_id)
-        .maybeSingle(),
-      supabase
-        .from('profiles')
-        .select('full_name')
-        .eq('id', application.client_user_id)
-        .maybeSingle(),
-    ]);
+    const { data: clientProfile } = ownerUserId
+      ? await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', ownerUserId)
+          .maybeSingle()
+      : { data: null };
 
     const buildSignedResponse = async (appRow) => {
       let proofSnapshotUrl = '';

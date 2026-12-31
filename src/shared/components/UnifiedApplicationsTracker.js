@@ -90,6 +90,17 @@ function getJobTypeBadge(jobType) {
   return <span className="text-xs text-slate-400">—</span>;
 }
 
+function formatCompanyPdfName(company = '') {
+  const slug =
+    String(company || '')
+      .normalize('NFKD')
+      .replace(/[^\w\s-]+/g, '')
+      .trim()
+      .replace(/[\s-]+/g, '_')
+      .slice(0, 60) || 'Resume';
+  return `${slug}.pdf`;
+}
+
 function createReference(id) {
   return `#${String(id || '')
     .replace(/-/g, '')
@@ -230,11 +241,7 @@ export default function UnifiedApplicationsTracker({
 
   const handleOpenOrDownloadResume = async (event, record) => {
     event.stopPropagation();
-    const directUrl = record.resumeFileUrl || '';
-    if (directUrl && directUrl.toLowerCase().includes('.pdf')) {
-      window.open(directUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
+    const companyPdfName = formatCompanyPdfName(record.company);
     setDownloadingResumeId(record.id);
     try {
       const token = await getAccessToken();
@@ -253,9 +260,7 @@ export default function UnifiedApplicationsTracker({
         if (!opened) {
           const link = document.createElement('a');
           link.href = blobUrl;
-          link.download = `${(record.client || 'Client').replace(/[^\w.-]+/g, '_')}_${(
-            record.company || 'Application'
-          ).replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
+          link.download = companyPdfName;
           document.body.appendChild(link);
           link.click();
           link.remove();
@@ -422,11 +427,13 @@ export default function UnifiedApplicationsTracker({
                           disabled={downloadingResumeId === record.id}
                           onClick={(event) => handleOpenOrDownloadResume(event, record)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                          title="Open and save tailored resume as PDF"
+                          title={`Open ${formatCompanyPdfName(record.company)}`}
                         >
                           <FiFile className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {downloadingResumeId === record.id ? 'Opening PDF…' : 'Resume.pdf'}
+                          <span className="truncate max-w-[160px]">
+                            {downloadingResumeId === record.id
+                              ? 'Opening PDF…'
+                              : formatCompanyPdfName(record.company)}
                           </span>
                           <FiExternalLink className="h-3 w-3 shrink-0" />
                         </button>

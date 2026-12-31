@@ -4,32 +4,36 @@ import {
   FiCheckCircle,
   FiDownload,
   FiExternalLink,
-  FiEye,
   FiFileText,
-  FiFolder,
   FiLock,
-  FiX,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
-import ApplyLoopResumePreview from './ApplyLoopResumePreview';
 import ApplicationProofModal from './ApplicationProofModal';
-import { parseResumeTextToTemplate } from '../../lib/resumes/applyloopResumeTemplate';
+
+function formatCompanyPdfName(company = '') {
+  const slug =
+    String(company || '')
+      .normalize('NFKD')
+      .replace(/[^\w\s-]+/g, '')
+      .trim()
+      .replace(/[\s-]+/g, '_')
+      .slice(0, 60) || 'Resume';
+  return `${slug}.pdf`;
+}
 
 /**
- * Clean Attachment Cards for Job Application Detail views (Applicant & Client Portals):
- * 1. Tailored Resume card with Preview (ApplyLoop Master Template modal), Download .docx, and Resume Folder link.
- * 2. Submission Proof & Tracker card with View/Upload Snapshot modal and Tracking Sheet link.
+ * Clean Attachment Cards for submitted Job Application Detail views (Applicant & Client Portals):
+ * 1. Tailored Resume (Locked PDF): Open PDF + Download PDF (`<Company_Name>.pdf`).
+ * 2. Submission Confirmation Proof & Tracker card.
  */
 export default function ApplicationAttachmentsBar({
   application,
   canUploadProof = true,
 }) {
   const [proofInfo, setProofInfo] = useState(null);
-  const [resumeModalOpen, setResumeModalOpen] = useState(false);
   const [proofModalOpen, setProofModalOpen] = useState(false);
   const [openingPdf, setOpeningPdf] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const [downloadingDocx, setDownloadingDocx] = useState(false);
   const [accessToken, setAccessToken] = useState('');
 
   useEffect(() => {
@@ -69,20 +73,16 @@ export default function ApplicationAttachmentsBar({
   const hasResume = Boolean(
     resumeText ||
       proofInfo?.archivedResumePdfUrl ||
-      proofInfo?.archivedResumeDocxUrl ||
       proofInfo?.driveResumeUrl ||
       (application?.resume && application.resume !== 'N/A')
   );
 
+  const companyPdfName = formatCompanyPdfName(application?.company || proofInfo?.company);
   const trackingSheetUrl = proofInfo?.clientTrackingSheetUrl || '';
   const hasProof = Boolean(proofInfo?.hasProofSnapshot || application?.hasProofSnapshot);
 
   const handleOpenOrDownloadPdf = async (download = false) => {
     if (!application?.id) return;
-    if (!download && proofInfo?.archivedResumePdfUrl) {
-      window.open(proofInfo.archivedResumePdfUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
     if (download) setDownloadingPdf(true);
     else setOpeningPdf(true);
     try {
@@ -98,15 +98,11 @@ export default function ApplicationAttachmentsBar({
       const blob = await res.blob();
       const pdfBlob = new Blob([blob], { type: 'application/pdf' });
       const blobUrl = URL.createObjectURL(pdfBlob);
-      const fileName = `${(application?.client || proofInfo?.clientName || 'Client').replace(
-        /[^\w.-]+/g,
-        '_'
-      )}_${(application?.company || 'Application').replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
 
       if (download) {
         const a = document.createElement('a');
         a.href = blobUrl;
-        a.download = fileName;
+        a.download = companyPdfName;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -115,7 +111,7 @@ export default function ApplicationAttachmentsBar({
         if (!opened) {
           const a = document.createElement('a');
           a.href = blobUrl;
-          a.download = fileName;
+          a.download = companyPdfName;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -125,40 +121,6 @@ export default function ApplicationAttachmentsBar({
     } finally {
       if (download) setDownloadingPdf(false);
       else setOpeningPdf(false);
-    }
-  };
-
-  const handleDownloadDocx = async () => {
-    if (proofInfo?.archivedResumeDocxUrl) {
-      window.open(proofInfo.archivedResumeDocxUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (!resumeText) return;
-    setDownloadingDocx(true);
-    try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-      const templateData = parseResumeTextToTemplate(resumeText, {
-        fullName: application?.client || proofInfo?.clientName || '',
-      });
-      const fileName = `${application?.client || 'Client'}_${application?.company || 'Application'}_Resume`;
-      const res = await fetch('/api/resumes/export-docx', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ templateData, fileName }),
-      });
-      if (!res.ok) return;
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${fileName.replace(/[^\w.-]+/g, '_')}.docx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } finally {
-      setDownloadingDocx(false);
     }
   };
 
@@ -173,7 +135,7 @@ export default function ApplicationAttachmentsBar({
           marginBottom: 22,
         }}
       >
-        {/* Card 1: Tailored Resume + Resume Folder */}
+        {/* Card 1: Tailored Resume PDF (Locked) */}
         <div
           style={{
             borderRadius: 12,
@@ -193,8 +155,8 @@ export default function ApplicationAttachmentsBar({
                 width: 40,
                 height: 40,
                 borderRadius: 10,
-                background: '#eff6ff',
-                color: '#1E50C3',
+                background: '#fff1f2',
+                color: '#be123c',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -205,7 +167,17 @@ export default function ApplicationAttachmentsBar({
               <FiFileText />
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  flexWrap: 'wrap',
+                }}
+              >
                 <span>Tailored Resume</span>
                 <span
                   style={{
@@ -232,117 +204,72 @@ export default function ApplicationAttachmentsBar({
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                 }}
-                title={proofInfo?.resumeName || application?.resume || ''}
+                title={companyPdfName}
               >
-                {proofInfo?.resumeName ||
-                  (application?.resume && application.resume !== 'N/A'
-                    ? application.resume
-                    : hasResume
-                      ? `${application?.company || 'Application'} Tailored Resume (.pdf)`
-                      : 'No tailored resume attached')}
+                {hasResume ? companyPdfName : 'No tailored resume attached'}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {hasResume && (
-              <button
-                type="button"
-                disabled={openingPdf}
-                onClick={() => handleOpenOrDownloadPdf(false)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  border: 'none',
-                  background: '#1E50C3',
-                  color: '#fff',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: openingPdf ? 'not-allowed' : 'pointer',
-                }}
-              >
-                <FiFileText size={13} /> {openingPdf ? 'Opening PDF…' : 'Open PDF'} <FiExternalLink size={11} />
-              </button>
-            )}
+            {hasResume ? (
+              <>
+                <button
+                  type="button"
+                  disabled={openingPdf}
+                  onClick={() => handleOpenOrDownloadPdf(false)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '8px 14px',
+                    borderRadius: 8,
+                    border: 'none',
+                    background: '#1E50C3',
+                    color: '#fff',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: openingPdf ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <FiFileText size={13} /> {openingPdf ? 'Opening PDF…' : 'Open PDF'}{' '}
+                  <FiExternalLink size={11} />
+                </button>
 
-            {hasResume && (
-              <button
-                type="button"
-                disabled={downloadingPdf}
-                onClick={() => handleOpenOrDownloadPdf(true)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #fecdd3',
-                  background: '#fff1f2',
-                  color: '#be123c',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: downloadingPdf ? 'not-allowed' : 'pointer',
-                }}
-              >
-                <FiDownload size={13} /> {downloadingPdf ? 'Saving…' : 'Download .pdf'}
-              </button>
-            )}
-
-            {resumeText && (
-              <button
-                type="button"
-                onClick={() => setResumeModalOpen(true)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #bfdbfe',
-                  background: '#eff6ff',
-                  color: '#1d4ed8',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                <FiEye size={13} /> Preview
-              </button>
-            )}
-
-            {(proofInfo?.archivedResumeDocxUrl || resumeText) && (
-              <button
-                type="button"
-                disabled={downloadingDocx}
-                onClick={handleDownloadDocx}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  color: '#334155',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: downloadingDocx ? 'not-allowed' : 'pointer',
-                }}
-              >
-                <FiDownload size={13} /> {downloadingDocx ? 'Preparing…' : '.docx'}
-              </button>
+                <button
+                  type="button"
+                  disabled={downloadingPdf}
+                  onClick={() => handleOpenOrDownloadPdf(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '8px 14px',
+                    borderRadius: 8,
+                    border: '1px solid #fecdd3',
+                    background: '#fff1f2',
+                    color: '#be123c',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: downloadingPdf ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <FiDownload size={13} /> {downloadingPdf ? 'Saving…' : 'Download PDF'}
+                </button>
+              </>
+            ) : (
+              <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                No resume attached to this application yet.
+              </span>
             )}
           </div>
         </div>
 
-        {/* Card 2: Submission Proof Snapshot + Tracking Sheet */}
+        {/* Card 2: Submission Proof Snapshot & Tracking Sheet */}
         <div
           style={{
             borderRadius: 12,
-            border: `1px solid ${hasProof ? '#a7f3d0' : '#cbd5e1'}`,
+            border: '1px solid #cbd5e1',
             background: '#fff',
             padding: '16px 18px',
             boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
@@ -359,7 +286,7 @@ export default function ApplicationAttachmentsBar({
                 height: 40,
                 borderRadius: 10,
                 background: hasProof ? '#ecfdf5' : '#fffbeb',
-                color: hasProof ? '#059669' : '#d97706',
+                color: hasProof ? '#047857' : '#d97706',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -375,10 +302,10 @@ export default function ApplicationAttachmentsBar({
               </div>
               <div style={{ fontSize: 13, color: '#64748b', marginTop: 3 }}>
                 {hasProof
-                  ? proofInfo?.proofSnapshotName || 'Verified confirmation snapshot on file'
+                  ? proofInfo?.proofSnapshotName || 'Confirmation snapshot saved'
                   : canUploadProof
                     ? 'Upload or paste (Cmd+V) confirmation screenshot'
-                    : 'Awaiting submission confirmation snapshot'}
+                    : 'No confirmation snapshot uploaded yet'}
               </div>
             </div>
           </div>
@@ -391,18 +318,17 @@ export default function ApplicationAttachmentsBar({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '7px 12px',
+                padding: '8px 14px',
                 borderRadius: 8,
                 border: `1px solid ${hasProof ? '#a7f3d0' : '#fcd34d'}`,
                 background: hasProof ? '#ecfdf5' : '#fffbeb',
                 color: hasProof ? '#047857' : '#b45309',
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              <FiCamera size={13} />
-              {hasProof ? 'View Proof Snapshot' : canUploadProof ? '+ Upload Snapshot' : 'Check Proof'}
+              <FiCamera size={13} /> {hasProof ? 'View Snapshot' : canUploadProof ? '+ Upload Snapshot' : 'View Status'}
             </button>
 
             {trackingSheetUrl && (
@@ -414,12 +340,12 @@ export default function ApplicationAttachmentsBar({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
-                  padding: '7px 12px',
+                  padding: '8px 14px',
                   borderRadius: 8,
                   border: '1px solid #cbd5e1',
                   background: '#f8fafc',
                   color: '#1e293b',
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: 600,
                   textDecoration: 'none',
                 }}
@@ -431,69 +357,14 @@ export default function ApplicationAttachmentsBar({
         </div>
       </div>
 
-      {/* Formatted Resume Preview Modal */}
-      {resumeModalOpen && (
-        <div
-          onClick={() => setResumeModalOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1000,
-            background: 'rgba(15, 23, 42, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: 900,
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              background: '#fff',
-              borderRadius: 16,
-              padding: '20px 24px',
-              boxShadow: '0 24px 60px rgba(15,23,42,0.28)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span>Tailored Resume — {application?.company} ({application?.role || application?.position})</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 999, background: '#f1f5f9', color: '#475569', fontSize: 11.5, fontWeight: 600 }}>
-                    <FiLock size={11} /> Submitted · Read-Only
-                  </span>
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setResumeModalOpen(false)}
-                style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid #e2e8f0', background: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-              >
-                <FiX />
-              </button>
-            </div>
-            <ApplyLoopResumePreview
-              resumeText={resumeText}
-              clientInfo={{ fullName: application?.client || proofInfo?.clientName || '' }}
-              accessToken={accessToken}
-              fileNameBase={`${application?.client || 'Client'}_${application?.company || 'Application'}_Resume`}
-              editable={false}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Submission Proof Snapshot Modal */}
       {proofModalOpen && (
         <ApplicationProofModal
           applicationId={application.id}
           canUpload={canUploadProof}
           onClose={() => setProofModalOpen(false)}
-          onUpdated={(updated) => setProofInfo(updated)}
+          onUpdated={(updated) => {
+            setProofInfo((prev) => ({ ...(prev || {}), ...updated }));
+          }}
         />
       )}
     </>

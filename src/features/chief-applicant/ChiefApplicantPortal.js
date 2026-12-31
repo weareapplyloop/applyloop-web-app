@@ -1895,7 +1895,10 @@ function ChiefWorkshopTabInstance({
                   resumeText={tailoredResume}
                   clientInfo={clientInfo}
                   accessToken={accessToken}
-                  fileNameBase={`${selectedClient?.name || 'Client'}-${company || 'Tailored'}-Resume`}
+                  fileNameBase={`${selectedClient?.name || 'Client'}_${company || 'Company'}`
+                    .replace(/[^\w\s-]+/g, '')
+                    .trim()
+                    .replace(/[\s-]+/g, '_')}
                 />
               ) : (
                 <textarea

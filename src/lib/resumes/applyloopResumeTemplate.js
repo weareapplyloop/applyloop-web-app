@@ -482,8 +482,10 @@ export function parseResumeTextToTemplate(rawText, clientInfo = {}) {
       ? firstHeaderLine
       : '';
 
+  const providedName = cleanLine(clientInfo.fullName || clientInfo.name);
+  const isGenericPlaceholder = /^(client|candidate|candidate name|applicant|user)$/i.test(providedName);
   const fullName =
-    cleanLine(clientInfo.fullName || clientInfo.name) ||
+    (providedName && !isGenericPlaceholder ? providedName : '') ||
     guessedName ||
     'CANDIDATE NAME';
 

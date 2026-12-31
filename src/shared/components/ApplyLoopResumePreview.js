@@ -148,7 +148,7 @@ export default function ApplyLoopResumePreview({
     }
   };
 
-  const handleDownloadDocx = async () => {
+  const handleDownloadPdf = async () => {
     setDownloading(true);
     setDownloadError('');
     try {
@@ -161,31 +161,35 @@ export default function ApplyLoopResumePreview({
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
 
-      const res = await fetch('/api/resumes/export-docx', {
+      const cleanBase = String(fileNameBase || data.fullName || 'ApplyLoop-Resume')
+        .replace(/\.pdf$/i, '')
+        .replace(/[^\w.-]+/g, '_');
+
+      const res = await fetch('/api/resumes/export-pdf', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           templateData: data,
-          fileName: fileNameBase,
+          fileName: cleanBase,
         }),
       });
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Could not export Word document.');
+        throw new Error(err.error || 'Could not export PDF resume.');
       }
 
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${String(fileNameBase || 'ApplyLoop-Resume').replace(/[^\w.-]+/g, '_')}.docx`;
+      a.download = `${cleanBase}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setDownloadError(err?.message || 'Could not export Word document.');
+      setDownloadError(err?.message || 'Could not export PDF resume.');
     } finally {
       setDownloading(false);
     }
@@ -444,20 +448,12 @@ export default function ApplyLoopResumePreview({
             </button>
             <button
               type="button"
-              onClick={handlePrintPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <FiPrinter />
-              Print / Save PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadDocx}
+              onClick={handleDownloadPdf}
               disabled={downloading}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E50C3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1A45A7] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E50C3] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1A45A7] disabled:opacity-60"
             >
               <FiDownload />
-              {downloading ? 'Building .docx…' : 'Download .docx'}
+              {downloading ? 'Building PDF…' : 'Download PDF'}
             </button>
           </div>
         </div>
@@ -477,7 +473,7 @@ export default function ApplyLoopResumePreview({
             <div>
               <h3 className="m-0 text-sm font-bold text-slate-900">Edit Resume Content</h3>
               <p className="m-0 mt-0.5 text-xs text-slate-500">
-                Changes immediately update the ApplyLoop template preview, PDF export, and Word (.docx) download.
+                Changes immediately update the ApplyLoop template preview and PDF export.
               </p>
             </div>
             <div className="flex gap-1.5">

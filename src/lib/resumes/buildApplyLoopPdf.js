@@ -13,6 +13,36 @@ const MUTED = rgb(0.24, 0.28, 0.34);
 const LINK_BLUE = rgb(0.07, 0.33, 0.8);
 const RULE_COLOR = rgb(0.12, 0.14, 0.18);
 
+function sanitizeFileSegment(value = '', fallback = 'Resume') {
+  return (
+    String(value || '')
+      .normalize('NFKD')
+      .replace(/[^\w\s-]+/g, '')
+      .trim()
+      .replace(/[\s-]+/g, '_')
+      .slice(0, 60) || fallback
+  );
+}
+
+/**
+ * Filename used when the Applicant downloads the resume from the Workshop
+ * to submit to a company portal: e.g. `Cassey_Paula_William_Vaughn.pdf`.
+ */
+export function formatSubmissionPdfFileName(clientName = '', companyName = '') {
+  const clientPart = sanitizeFileSegment(clientName, '');
+  const companyPart = sanitizeFileSegment(companyName, '');
+  const parts = [clientPart, companyPart].filter(Boolean);
+  return `${parts.length > 0 ? parts.join('_') : 'Tailored_Resume'}.pdf`;
+}
+
+/**
+ * Filename used when saving to the Client's Resume Folder and displaying on
+ * dashboards and profiles: e.g. `William_Vaughn.pdf`.
+ */
+export function formatCompanyPdfFileName(companyName = '') {
+  return `${sanitizeFileSegment(companyName, 'Resume')}.pdf`;
+}
+
 /**
  * Sanitize Unicode characters into clean WinAnsi-safe equivalents so StandardFonts
  * (Helvetica / Helvetica-Bold) render cleanly without encoding errors.

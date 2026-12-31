@@ -7003,7 +7003,10 @@ function WorkshopPage({
                       currentLocation: selectedClient?.currentLocation || '',
                     }}
                     accessToken={workshopAccessToken}
-                    fileNameBase={`${selectedClient?.name || 'Client'}-${companyName || 'Tailored'}-Resume`}
+                    fileNameBase={`${selectedClient?.name || 'Client'}_${companyName || 'Company'}`
+                      .replace(/[^\w\s-]+/g, '')
+                      .trim()
+                      .replace(/[\s-]+/g, '_')}
                   />
                 </div>
               ) : (
