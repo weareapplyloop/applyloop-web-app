@@ -197,6 +197,59 @@ export default async function handler(req, res) {
       throw new PortalApiError(500, 'Unable to send message right now.');
     }
 
+    // Deliver instant in-app notification to the recipient (Client or Applicant)
+    try {
+      const senderLabel =
+        profile.full_name ||
+        (profile.role === 'user_client' ? 'Your Client' : 'Your Applicant');
+      const preview =
+        body.length > 140 ? `${body.slice(0, 137)}...` : body;
+
+      if (profile.role !== 'user_client') {
+        // Applicant / Staff -> Client notification (appears in Client bell + /notifications)
+        await supabase.from('client_notifications').insert({
+          client_id: clientId,
+          type: 'message',
+          title: `New message from ${senderLabel}`,
+          message: preview,
+          href: '/messages',
+        });
+      }
+
+      if (profile.role === 'user_client' || profile.id !== assignment.applicants?.user_id) {
+        // Client (or supervising staff) -> Assigned Applicant notification
+        const recipientUserId = assignment.applicants?.user_id;
+        if (recipientUserId && recipientUserId !== profile.id) {
+          const { data: recipientProfile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', recipientUserId)
+            .maybeSingle();
+
+          const recipientHref =
+            recipientProfile?.role === 'chief_applicant'
+              ? '/chief-applicant/feedback'
+              : '/applicant/feedback';
+
+          await supabase.from('user_notifications').insert({
+            user_id: recipientUserId,
+            type: 'message',
+            title: `New message from ${senderLabel}`,
+            message: preview,
+            href: recipientHref,
+            metadata: {
+              clientId,
+              applicantId,
+              messageId: inserted.id,
+              senderRole: profile.role,
+            },
+          });
+        }
+      }
+    } catch (notificationError) {
+      console.error('Direct message notification error:', notificationError);
+    }
+
     return res.status(201).json({
       message: {
         id: inserted.id,

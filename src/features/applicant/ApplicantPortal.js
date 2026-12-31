@@ -44,6 +44,7 @@ import {
   USER_ROLES,
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import WorkspaceNotificationBell from '../../shared/components/WorkspaceNotificationBell';
 import ClientDirectChatPanel from '../../shared/components/ClientDirectChatPanel';
 import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
@@ -382,11 +383,7 @@ function Avatar({
 }
 
 function NotificationButton() {
-  return (
-    <button type="button" className={styles.notification} aria-label="Notifications">
-      <FiBell />
-    </button>
-  );
+  return <WorkspaceNotificationBell />;
 }
 
 function PageHeader({
@@ -397,12 +394,10 @@ function PageHeader({
   onSearch,
   action,
   showHeading = true,
-  showNotification = true,
 }) {
   const hasActions =
     searchable ||
-    Boolean(action) ||
-    showNotification;
+    Boolean(action);
 
   if (
     !showHeading &&
@@ -447,10 +442,6 @@ function PageHeader({
           )}
 
           {action}
-
-          {showNotification && (
-            <NotificationButton />
-          )}
         </div>
       )}
     </div>
@@ -1664,7 +1655,6 @@ function ClientDetail({
               {isRefreshing ? 'Syncing…' : 'Refresh Client Info'}
             </button>
           )}
-          <NotificationButton />
         </div>
       </div>
       <ClientChangeFlagsBanner clientId={client.id} compact />
@@ -2122,28 +2112,7 @@ function PdfDocument({ name }) {
   );
 }
 
-function ApplicationDetail({ application, client, onBack }) {
-  const normalizedJobLocation = String(application.location || '').trim().toLowerCase();
-  const clientLocationSet = new Set(
-    (Array.isArray(client?.locations) ? client.locations : [])
-      .map((loc) => String(loc || '').trim().toLowerCase())
-      .filter(Boolean)
-  );
-  const workPreferencePattern =
-    /\b(remote|hybrid|on[\s-]?site|onsite|full[\s-]?time|part[\s-]?time|contract|intern|internship|temporary|temp|freelance|w2|c2c|corp[\s-]?to[\s-]?corp|permanent|relocation|sponsorship|visa)\b/i;
-
-  const displayPreferences = (application.preferences || []).filter((item) => {
-    const clean = String(item || '').trim();
-    if (!clean) return false;
-    const lower = clean.toLowerCase();
-    if (normalizedJobLocation) {
-      if (lower === normalizedJobLocation) return false;
-      if (clientLocationSet.has(lower)) return false;
-      if (!workPreferencePattern.test(clean)) return false;
-    }
-    return true;
-  });
-
+function ApplicationDetail({ application, onBack }) {
   return (
     <div className={styles.applicationDetail}>
       <div className={styles.detailHeader}>
@@ -2151,7 +2120,6 @@ function ApplicationDetail({ application, client, onBack }) {
           <h1>Job Application ({application.company})</h1>
           <p>Track your applications, monitor progress, and stay in control of your job search.</p>
         </div>
-        <NotificationButton />
       </div>
       <button
         type="button"
@@ -2167,24 +2135,6 @@ function ApplicationDetail({ application, client, onBack }) {
         <dt><FiMapPin /> Location</dt><dd>{application.location || 'Not provided'}</dd>
         <dt><FiCalendar /> Date</dt><dd>{application.date}</dd>
         <dt><FiClock /> Application Time</dt><dd>{application.applicationTime}</dd>
-        <dt><FiTarget /> Preferences</dt>
-        <dd className={styles.preferenceTags}>
-          {displayPreferences.length > 0 ? (
-            displayPreferences.map((item, index) => (
-              <span
-                key={item}
-                className={classNames(
-                  styles.preferenceTag,
-                  index === 0 ? styles.preferenceBlue : index === 1 ? styles.preferencePurple : styles.preferenceYellow
-                )}
-              >
-                {item}
-              </span>
-            ))
-          ) : (
-            <span style={{ color: '#94a3b8' }}>Not specified</span>
-          )}
-        </dd>
         <dt><FiLink /> Job Link</dt>
         <dd>
           {application.jobLink && /^https?:\/\//i.test(application.jobLink) ? (

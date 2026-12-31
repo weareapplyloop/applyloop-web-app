@@ -7,6 +7,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import WorkspaceAnnouncements from './WorkspaceAnnouncements';
+import WorkspaceNotificationBell from './WorkspaceNotificationBell';
 
 function getNavigationSection(
   item,
@@ -264,6 +265,8 @@ export default function WorkspaceShell({
 
             <div className="ml-auto flex items-center gap-3">
               {headerActions}
+
+              <WorkspaceNotificationBell />
 
               {onLogout && (
                 <button

@@ -631,26 +631,6 @@ export default function ApplicationDetailPage() {
     );
   }
 
-  const normalizedJobLocation = String(application.location || '')
-    .trim()
-    .toLowerCase();
-  const workPreferencePattern =
-    /\b(remote|hybrid|on[\s-]?site|onsite|full[\s-]?time|part[\s-]?time|contract|intern|internship|temporary|temp|freelance|w2|c2c|corp[\s-]?to[\s-]?corp|permanent|relocation|sponsorship|visa)\b/i;
-
-  const preferences = Array.isArray(
-    application.preferences
-  )
-    ? application.preferences
-        .map(normalizePreference)
-        .filter((item) => {
-          if (!item) return false;
-          if (!normalizedJobLocation) return true;
-          const lower = item.toLowerCase();
-          if (lower === normalizedJobLocation) return false;
-          return workPreferencePattern.test(item);
-        })
-    : [];
-
   const hasDocuments =
     Boolean(application.resumeName) ||
     Boolean(application.coverLetterName);
@@ -762,32 +742,6 @@ export default function ApplicationDetailPage() {
                       application.appliedAt
                     )}
                   </span>
-                </div>
-
-                <div className="flex items-start py-3 gap-6">
-                  <div className="flex items-center gap-2 w-44 text-sm text-gray-500 shrink-0">
-                    <FiStar />
-                    Preferences
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {preferences.length > 0 ? (
-                      preferences.map(
-                        (preference) => (
-                          <span
-                            key={preference}
-                            className="px-3 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-600 border border-blue-100"
-                          >
-                            {preference}
-                          </span>
-                        )
-                      )
-                    ) : (
-                      <span className="text-sm text-gray-400">
-                        N/A
-                      </span>
-                    )}
-                  </div>
                 </div>
 
                 <div className="flex items-start py-3 gap-6">

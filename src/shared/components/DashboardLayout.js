@@ -486,9 +486,11 @@ export default function DashboardLayout({
 
     let cancelled = false;
 
-    const loadNotifications = async () => {
-      setIsLoadingNotifications(true);
-      setNotificationsError('');
+    const loadNotifications = async (silent = false) => {
+      if (!silent) {
+        setIsLoadingNotifications(true);
+        setNotificationsError('');
+      }
 
       try {
         const accessToken =
@@ -527,23 +529,39 @@ export default function DashboardLayout({
           );
         }
       } catch (error) {
-        if (!cancelled) {
+        if (!cancelled && !silent) {
           setNotificationsError(
             error.message ||
               'Notifications could not be loaded.'
           );
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !silent) {
           setIsLoadingNotifications(false);
         }
       }
     };
 
-    loadNotifications();
+    loadNotifications(false);
+
+    const interval = setInterval(() => {
+      loadNotifications(true);
+    }, 15000);
+
+    const handleFocus = () => {
+      loadNotifications(true);
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
+    }
 
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
+      }
     };
   }, [
     router.isReady,
