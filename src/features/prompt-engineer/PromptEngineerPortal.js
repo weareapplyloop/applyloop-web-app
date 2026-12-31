@@ -4670,13 +4670,17 @@ function ClientDetailPage({ clientId }) {
 function PerformancePage() {
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
+        setLoadError('');
         const data = await promptEngineerRequest('/api/prompt-engineer/analytics');
         if (active) setAnalytics(data);
+      } catch (err) {
+        if (active) setLoadError(err?.message || 'Unable to load prompt analytics.');
       } finally {
         if (active) setLoading(false);
       }
@@ -4690,6 +4694,9 @@ function PerformancePage() {
   return (
     <>
       <PageHeading title="Performance Analytics" showCopy={false} />
+      {loadError && (
+        <Card><p style={{ margin: 0, color: '#dc2626', fontSize: 13 }}>{loadError}</p></Card>
+      )}
       <div className={styles.statsGrid}>{[
         { value: String(summary.totalTemplates ?? 0), label: 'TOTAL PROMPTS', change: `${summary.totalVersions ?? 0} versions`, tone: 'green', icon: FiFileText },
         { value: `${summary.acceptanceRate ?? 0}%`, label: 'ACCEPTANCE RATE', change: 'Reviewed test runs', tone: 'blue', icon: FiCheckCircle },

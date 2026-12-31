@@ -23,20 +23,20 @@ export default async function handler(req, res) {
     ] = await Promise.all([
       supabase
         .from('ai_prompt_templates')
-        .select('id, name, scope, workflow, client_id, composition, created_at')
+        .select('id, name, scope, workflow, client_id, domain_key, domain_label, composition, created_at')
         .order('created_at', { ascending: false }),
       supabase
         .from('ai_prompt_versions')
-        .select('id, template_id, version_number, status, model_id, created_at, updated_at')
+        .select('id, template_id, version_number, status, created_at')
         .order('created_at', { ascending: false }),
       supabase
         .from('ai_prompt_deployments')
-        .select('id, template_id, version_id, is_active, deployed_at')
+        .select('id, template_id, version_id, model, deployed_at, deactivated_at')
         .order('deployed_at', { ascending: false }),
       supabase
         .from('ai_prompt_test_runs')
-        .select('id, template_id, version_id, status, review_decision, model_id, created_at')
-        .order('created_at', { ascending: false })
+        .select('id, template_id, version_id, model, provider, review_status, tested_at')
+        .order('tested_at', { ascending: false })
         .limit(200),
     ]);
 
@@ -50,9 +50,9 @@ export default async function handler(req, res) {
     const deploymentList = deployments || [];
     const runList = testRuns || [];
 
-    const activeDeployments = deploymentList.filter((d) => d.is_active);
-    const acceptedRuns = runList.filter((r) => r.review_decision === 'accepted');
-    const rejectedRuns = runList.filter((r) => r.review_decision === 'rejected');
+    const activeDeployments = deploymentList.filter((d) => !d.deactivated_at);
+    const acceptedRuns = runList.filter((r) => r.review_status === 'accepted');
+    const rejectedRuns = runList.filter((r) => r.review_status === 'rejected');
     const reviewedCount = acceptedRuns.length + rejectedRuns.length;
     const acceptanceRate =
       reviewedCount > 0 ? Math.round((acceptedRuns.length / reviewedCount) * 100) : 0;
@@ -62,23 +62,25 @@ export default async function handler(req, res) {
     runList.forEach((run) => {
       const current = runsByTemplate.get(run.template_id) || { total: 0, accepted: 0 };
       current.total += 1;
-      if (run.review_decision === 'accepted') current.accepted += 1;
+      if (run.review_status === 'accepted') current.accepted += 1;
       runsByTemplate.set(run.template_id, current);
     });
 
     const topPrompts = templateList
       .map((tpl) => {
         const stats = runsByTemplate.get(tpl.id) || { total: 0, accepted: 0 };
-        const isDeployed = activeDeployments.some((d) => d.template_id === tpl.id);
+        const activeDep = activeDeployments.find((d) => d.template_id === tpl.id);
         return {
           id: tpl.id,
           name: tpl.name,
           scope: tpl.scope,
+          domainLabel: tpl.domain_label || '',
           workflow: tpl.workflow,
+          modelId: activeDep?.model || '',
           totalRuns: stats.total,
           acceptedRuns: stats.accepted,
           successRate: stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0,
-          isDeployed,
+          isDeployed: Boolean(activeDep),
         };
       })
       .sort((a, b) => b.totalRuns - a.totalRuns || b.successRate - a.successRate)
@@ -88,15 +90,17 @@ export default async function handler(req, res) {
       id: run.id,
       templateName: templateMap.get(run.template_id)?.name || 'Prompt Template',
       scope: templateMap.get(run.template_id)?.scope || 'global',
-      modelId: run.model_id || 'default',
-      status: run.review_decision || run.status || 'completed',
-      createdAt: run.created_at,
+      modelId: run.model || 'default',
+      provider: run.provider || '',
+      status: run.review_status || 'pending',
+      createdAt: run.tested_at,
     }));
 
     return res.status(200).json({
       summary: {
         totalTemplates: templateList.length,
         globalTemplates: templateList.filter((t) => t.scope === 'global').length,
+        domainTemplates: templateList.filter((t) => t.scope === 'domain').length,
         clientTemplates: templateList.filter((t) => t.scope === 'client').length,
         totalVersions: versionList.length,
         activeDeployments: activeDeployments.length,
