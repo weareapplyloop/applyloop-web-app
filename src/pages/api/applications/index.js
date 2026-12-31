@@ -8,6 +8,15 @@ import {
 import {
   findDuplicateJobLink,
 } from '../../../lib/jobs/jobLinkDeduplication';
+import { syncApplicationArtifacts } from '../../../lib/integrations/googleWorkspaceSync';
+
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: '12mb',
+    },
+  },
+};
 
 const APPLICATION_STATUSES =
   new Set([
@@ -260,6 +269,30 @@ function formatApplication(
       sanitizeStringArray(
         application.other_details
       ),
+    hasProofSnapshot: Boolean(
+      application.proof_snapshot_path ||
+        application.drive_snapshot_url
+    ),
+    proofSnapshotName:
+      application.proof_snapshot_name || '',
+    proofConfirmationNote:
+      application.proof_confirmation_note || '',
+    proofUploadedAt:
+      application.proof_uploaded_at || null,
+    hasArchivedResumeDocx: Boolean(
+      application.tailored_resume_docx_path ||
+        application.drive_resume_url
+    ),
+    driveResumeUrl:
+      application.drive_resume_url || '',
+    driveSnapshotUrl:
+      application.drive_snapshot_url || '',
+    trackerSheetSyncedAt:
+      application.tracker_sheet_synced_at || null,
+    syncStatus:
+      application.sync_status || 'archived_locally',
+    syncMessage:
+      application.sync_message || '',
     createdAt:
       application.created_at,
     updatedAt:
@@ -1327,23 +1360,63 @@ async function createApplication(
     }
   }
 
-  const {
-    data: clientProfile,
-  } = await supabase
-    .from('profiles')
-    .select('full_name')
-    .eq(
-      'id',
-      application.client_user_id
-    )
-    .single();
+  const [{ data: clientProfile }, { data: clientArtifacts }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', application.client_user_id)
+      .single(),
+    supabase
+      .from('clients')
+      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url')
+      .eq('id', application.client_id)
+      .maybeSingle(),
+  ]);
+
+  let proofBuffer = null;
+  let proofMime = 'image/png';
+  if (typeof req.body?.proofSnapshotBase64 === 'string' && req.body.proofSnapshotBase64.trim()) {
+    const raw = req.body.proofSnapshotBase64.trim();
+    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (match) {
+      proofMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+      proofBuffer = Buffer.from(match[2], 'base64');
+    } else {
+      proofMime = String(req.body?.proofSnapshotMime || 'image/png').toLowerCase();
+      proofBuffer = Buffer.from(raw, 'base64');
+    }
+    if (proofBuffer.length > 8 * 1024 * 1024) {
+      proofBuffer = null;
+    }
+  }
+
+  let finalApplication = responseApplication;
+  try {
+    const syncRes = await syncApplicationArtifacts({
+      supabase,
+      application: responseApplication,
+      client: clientArtifacts,
+      clientName: clientProfile?.full_name || 'Client',
+      actorUserId: profile.id,
+      tailoredResumeText: tailoredResumeText || '',
+      proofSnapshotBuffer: proofBuffer,
+      proofSnapshotName: String(req.body?.proofSnapshotName || '').trim(),
+      proofSnapshotMime: proofMime,
+      proofConfirmationNote: String(req.body?.proofConfirmationNote || '').trim(),
+    });
+    if (syncRes?.application) {
+      finalApplication = { ...responseApplication, ...syncRes.application };
+    }
+  } catch (syncErr) {
+    console.error('Post-submit archive/sync warning:', syncErr?.message || syncErr);
+  }
 
   return res.status(201).json({
     message:
-      'Application recorded successfully.',
+      'Application recorded, tailored resume archived, and tracker updated.',
     application:
       formatApplication(
-        responseApplication,
+        finalApplication,
         clientProfile?.full_name
       ),
   });

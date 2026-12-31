@@ -50,6 +50,7 @@ import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
+import ApplicationProofModal from '../../shared/components/ApplicationProofModal';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -472,6 +473,8 @@ function ApplicationTable({
   readOnly = false,
 }) {
   const [page, setPage] = useState(1);
+  const [proofModalAppId, setProofModalAppId] = useState('');
+  const [localProofFlags, setLocalProofFlags] = useState({});
   const pageSize = 8;
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -506,13 +509,14 @@ function ApplicationTable({
       <div className={styles.tableWrap}>
         <table className={styles.applicationTable}>
           <colgroup>
-            <col style={{ width: '14%' }} />
             <col style={{ width: '12%' }} />
-            <col style={{ width: '18%' }} />
-            <col style={{ width: '15%' }} />
             <col style={{ width: '11%' }} />
-            <col style={{ width: '17%' }} />
-            <col style={{ width: '13%' }} />
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '14%' }} />
           </colgroup>
           <thead>
             <tr>
@@ -523,10 +527,14 @@ function ApplicationTable({
               <th>Date</th>
               <th>Status</th>
               <th>Link Source</th>
+              <th>Proof &amp; Resume</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((record) => (
+            {rows.map((record) => {
+              const hasProof = Boolean(record.hasProofSnapshot || localProofFlags[record.id]?.hasProof);
+              const isSyncedGoogle = (localProofFlags[record.id]?.syncStatus || record.syncStatus) === 'synced_google';
+              return (
               <tr key={record.id} onClick={() => onOpen(record)}>
                 <td>{record.client}</td>
                 <td>{record.company}</td>
@@ -566,14 +574,56 @@ function ApplicationTable({
                     </button>
                   </div>
                 </td>
+                <td>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setProofModalAppId(record.id);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '5px 10px',
+                      borderRadius: 999,
+                      border: `1px solid ${hasProof ? '#a7f3d0' : '#fcd34d'}`,
+                      background: hasProof ? '#ecfdf5' : '#fffbeb',
+                      color: hasProof ? '#047857' : '#b45309',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {hasProof ? (isSyncedGoogle ? 'Proof & Drive ✓' : 'Proof ✓') : '+ Snapshot'}
+                  </button>
+                </td>
               </tr>
-            ))}
+              );
+            })}
             {!rows.length && (
-              <tr><td colSpan={7} style={{ height: 120, textAlign: 'center', color: '#8b919a' }}>No client application records match this view.</td></tr>
+              <tr><td colSpan={8} style={{ height: 120, textAlign: 'center', color: '#8b919a' }}>No client application records match this view.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+      {proofModalAppId && (
+        <ApplicationProofModal
+          applicationId={proofModalAppId}
+          canUpload={!readOnly}
+          onClose={() => setProofModalAppId('')}
+          onUpdated={(updated) => {
+            setLocalProofFlags((prev) => ({
+              ...prev,
+              [proofModalAppId]: {
+                hasProof: Boolean(updated?.hasProofSnapshot),
+                syncStatus: updated?.syncStatus || 'archived_locally',
+              },
+            }));
+          }}
+        />
+      )}
       <div className={styles.pagination}>
         <button type="button" disabled={safePage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><FiChevronLeft /></button>
         {visiblePages.map((item) => typeof item === 'number'
@@ -2485,6 +2535,11 @@ function WorkshopPage({
     resumeReviewed,
     setResumeReviewed,
   ] = useState(false);
+
+  const [proofSnapshotDataUrl, setProofSnapshotDataUrl] = useState('');
+  const [proofSnapshotName, setProofSnapshotName] = useState('');
+  const [proofSnapshotMime, setProofSnapshotMime] = useState('image/png');
+  const [proofConfirmationNote, setProofConfirmationNote] = useState('');
 
   const [
     activeJobRequestId,
@@ -5471,12 +5526,22 @@ function WorkshopPage({
           jobDescription,
           completedJobRequestId,
           tailoredResume,
-          activeDraftId
+          activeDraftId,
+          {
+            proofSnapshotBase64: proofSnapshotDataUrl || undefined,
+            proofSnapshotName: proofSnapshotName || undefined,
+            proofSnapshotMime: proofSnapshotMime || undefined,
+            proofConfirmationNote: proofConfirmationNote || undefined,
+          }
         );
 
       if (!recorded) {
         return;
       }
+
+      setProofSnapshotDataUrl('');
+      setProofSnapshotName('');
+      setProofConfirmationNote('');
 
       if (activeDraftId) {
         setApplicationDrafts((current) =>
@@ -6753,11 +6818,67 @@ function WorkshopPage({
 
             {resumeReviewed &&
               tailoredResumeIsCurrent && (
-              <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-emerald-700">
-                <FiCheckCircle />
-                Final Review
-                complete — Mark as
-                Applied is ready.
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800">
+                  <FiCheckCircle />
+                  Final Review complete — attach your Submission Confirmation Snapshot (optional or add later from Tracker), then click Mark as Applied.
+                </div>
+                <div
+                  className="mt-3 grid gap-3 sm:grid-cols-2"
+                  onPaste={(event) => {
+                    const items = event.clipboardData?.items || [];
+                    for (const item of items) {
+                      if (item.type && item.type.startsWith('image/')) {
+                        const file = item.getAsFile();
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            setProofSnapshotDataUrl(String(reader.result || ''));
+                            setProofSnapshotName(file.name || `confirmation-${Date.now()}.png`);
+                            setProofSnapshotMime(file.type || 'image/png');
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                        break;
+                      }
+                    }
+                  }}
+                >
+                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-700">
+                    <span>Confirmation Screenshot (PNG/JPG/WEBP — or click &amp; paste Cmd+V)</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          setProofSnapshotDataUrl(String(reader.result || ''));
+                          setProofSnapshotName(file.name || 'confirmation.png');
+                          setProofSnapshotMime(file.type || 'image/png');
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    {proofSnapshotName && (
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        Attached: {proofSnapshotName} (will archive in Client Resume Folder &amp; Tracker)
+                      </span>
+                    )}
+                  </label>
+                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-700">
+                    <span>Confirmation Email Ref / Note (Optional)</span>
+                    <input
+                      type="text"
+                      value={proofConfirmationNote}
+                      onChange={(e) => setProofConfirmationNote(e.target.value)}
+                      placeholder="e.g. Confirmation #WD-2941 received via email"
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
+                    />
+                  </label>
+                </div>
               </div>
             )}
 
@@ -9447,7 +9568,8 @@ export default function ApplicantPortal() {
       jobDescription,
       jobRequestId = '',
       tailoredResumeText = '',
-      draftId = ''
+      draftId = '',
+      proofPayload = null
     ) => {
       const company =
         String(
@@ -9605,6 +9727,14 @@ export default function ApplicantPortal() {
                       ''
                   ).trim() ||
                   undefined,
+                proofSnapshotBase64:
+                  proofPayload?.proofSnapshotBase64 || undefined,
+                proofSnapshotName:
+                  proofPayload?.proofSnapshotName || undefined,
+                proofSnapshotMime:
+                  proofPayload?.proofSnapshotMime || undefined,
+                proofConfirmationNote:
+                  proofPayload?.proofConfirmationNote || undefined,
               }),
             }
           );
