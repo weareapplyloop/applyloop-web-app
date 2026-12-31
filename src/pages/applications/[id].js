@@ -17,7 +17,6 @@ import {
 
 import DashboardLayout from '../../shared/components/DashboardLayout';
 import ApproveModal from '../../shared/components/ApproveModal';
-import ClientWorkRating from '../../shared/components/ClientWorkRating';
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
 import FormattedJobDescriptionCard from '../../shared/components/FormattedJobDescriptionCard';
 import { createClient } from '../../lib/supabase/client';
@@ -773,41 +772,6 @@ export default function ApplicationDetailPage() {
                 application={application}
                 canUploadProof={false}
               />
-
-              {!isClientPreview && (
-                <ClientWorkRating
-                  compact
-                  endpoint={`/api/client/applications/${application.id}/rating`}
-                  title="Rate Application Quality"
-                  initialRating={
-                    application.clientRating ||
-                    0
-                  }
-                  initialNote={
-                    application.clientRatingNote ||
-                    ''
-                  }
-                  onSaved={(
-                    savedRating
-                  ) =>
-                    setApplication(
-                      (
-                        current
-                      ) => ({
-                        ...current,
-                        clientRating:
-                          savedRating.value,
-                        clientRatingNote:
-                          savedRating.note ||
-                          '',
-                        clientRatingUpdatedAt:
-                          savedRating.updatedAt ||
-                          null,
-                      })
-                    )
-                  }
-                />
-              )}
 
               <FormattedJobDescriptionCard
                 jobDetails={application.jobDetails || []}
