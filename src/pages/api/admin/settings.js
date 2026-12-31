@@ -36,7 +36,7 @@ export default async function handler(req, res) {
         {
           name: 'Multi-Provider LLM Engine',
           detail: activeLlm
-            ? `Active: ${activeLlm.provider} · ${activeLlm.model} (Workshop, Tailored Resumes, Audits & Prompt Testing)`
+            ? `Active: ${activeLlm.displayName || activeLlm.providerKey} · ${activeLlm.model} (Workshop, Tailored Resumes, Audits & Prompt Testing)`
             : 'Configure OpenAI, Claude, Gemini, Groq, HF, or OpenRouter in Prompt System / Models & APIs',
           status: activeLlm ? 'Connected' : 'Not Configured',
         },

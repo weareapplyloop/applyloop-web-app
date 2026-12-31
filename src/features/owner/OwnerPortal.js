@@ -6015,25 +6015,51 @@ function SubscriptionRevenuePage() {
           />
         </Card>
         <Card>
-          <PanelTitle>Stripe Billing Integration</PanelTitle>
-          <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
+            <PanelTitle>Stripe Billing Integration</PanelTitle>
+            <StatusBadge value={data?.stripeStatus === 'configured' ? 'Connected' : 'Placeholder'} />
+          </div>
+          <p style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.6, marginBottom: 16 }}>
             Stripe checkout is currently in <strong>{data?.stripeStatus === 'configured' ? 'Configured' : 'Placeholder'}</strong> mode.
             All active client subscriptions, 3-day grace periods, and manual renewal confirmations are tracked live in Supabase below.
           </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', background: '#f8fafc' }}>
+              <small style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#64748b' }}>Grace Period</small>
+              <strong style={{ display: 'block', marginTop: 4, fontSize: 16, color: '#0f172a' }}>3 Days</strong>
+            </div>
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', background: '#f8fafc' }}>
+              <small style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#64748b' }}>Active / Paused</small>
+              <strong style={{ display: 'block', marginTop: 4, fontSize: 16, color: '#0f172a' }}>
+                {summary.activeSubscriptions ?? 0} / {summary.pausedSubscriptions ?? 0}
+              </strong>
+            </div>
+          </div>
         </Card>
       </div>
       <div className={styles.planGrid}>
         {planBreakdown.map((plan) => (
           <Card key={plan.plan} className={styles.planCard}>
-            <h3>{plan.label}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h3>{plan.label}</h3>
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: '#64748b', background: '#f1f5f9', padding: '3px 9px', borderRadius: 999 }}>
+                {plan.activeSubscribers} active
+              </span>
+            </div>
             <div className={styles.planPrice}>
               ${plan.price}
               <span>{plan.plan === 'quarterly' ? '/quarter' : '/month'}</span>
             </div>
-            <p className={styles.planMeta}>Active Clients</p>
-            <strong className={styles.planClients}>{plan.activeSubscribers}</strong>
-            <p className={styles.planMeta}>Normalized MRR</p>
-            <strong className={styles.planRevenue}>{formatUsd(plan.monthlyRevenueCents)}</strong>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 14, paddingTop: 14, borderTop: '1px solid #edf2f7' }}>
+              <div>
+                <p className={styles.planMeta} style={{ margin: 0 }}>Active Clients</p>
+                <strong className={styles.planClients}>{plan.activeSubscribers}</strong>
+              </div>
+              <div>
+                <p className={styles.planMeta} style={{ margin: 0 }}>Normalized MRR</p>
+                <strong className={styles.planRevenue}>{formatUsd(plan.monthlyRevenueCents)}</strong>
+              </div>
+            </div>
           </Card>
         ))}
       </div>
@@ -6047,9 +6073,9 @@ function SubscriptionRevenuePage() {
             <tbody>
               {subscriptions.map((sub) => (
                 <tr key={sub.id}>
-                  <td><strong>{sub.clientName}</strong><small style={{ display: 'block', color: '#64748b' }}>{sub.clientEmail}</small></td>
-                  <td>{sub.plan}</td>
-                  <td>{formatUsd(sub.priceCents)}</td>
+                  <td><strong>{sub.clientName}</strong><small style={{ display: 'block', color: '#64748b', fontSize: 12, marginTop: 2 }}>{sub.clientEmail}</small></td>
+                  <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{sub.plan}</td>
+                  <td className={styles.boldText}>{formatUsd(sub.priceCents)}</td>
                   <td><StatusBadge value={sub.status} /></td>
                   <td>{sub.currentPeriodEnd || '—'}</td>
                 </tr>

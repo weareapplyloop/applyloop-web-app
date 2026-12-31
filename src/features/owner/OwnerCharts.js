@@ -34,7 +34,7 @@ export function AxisLineChart({
 
   return (
     <div className={styles.axisChartWrap}>
-      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="none" role="img">
+      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="xMidYMid meet" role="img">
         {ticks.map((tick) => {
           const y = top + (height - top - bottom) - (tick / maxY) * (height - top - bottom);
           return (
@@ -77,7 +77,7 @@ export function AxisMultiLineChart({
 
   return (
     <div className={styles.axisChartWrap}>
-      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="none" role="img">
+      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="xMidYMid meet" role="img">
         {ticks.map((tick) => {
           const y = top + (height - top - bottom) - (tick / maxY) * (height - top - bottom);
           return (
@@ -132,7 +132,7 @@ export function AxisBarChart({
 
   return (
     <div className={styles.axisChartWrap}>
-      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="none" role="img">
+      <svg viewBox={`0 0 ${width} ${height}`} className={styles.axisChartSvg} preserveAspectRatio="xMidYMid meet" role="img">
         {ticks.map((tick) => {
           const y = top + plotHeight - (tick / maxY) * plotHeight;
           return (

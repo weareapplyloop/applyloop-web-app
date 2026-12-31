@@ -2459,3 +2459,440 @@
     align-items: stretch;
   }
 }
+
+/* ==========================================================================
+   Owner Portal Modern Executive Polish (overrides legacy 9px/10px V5 block)
+   ========================================================================== */
+.pageHeader {
+  margin: 0 0 18px;
+}
+
+.pageHeaderActionsOnly {
+  margin: 0 0 14px;
+}
+
+.statsGridEight,
+.statsGridFour,
+.statsGridFiveMini,
+.dashboardMain,
+.splitCharts,
+.planGrid,
+.chiefGrid,
+.healthGrid,
+.surface > .card,
+.promptCategoryGrid,
+.workflowBanner,
+.promptTableCard,
+.promptTestingGrid,
+.draftPromptCard,
+.safeDeployment,
+.analyticsMetricGrid,
+.analyticsTwoColumn,
+.issueMetricGrid,
+.criticalBanner,
+.issueListCard,
+.settingsSection,
+.settingsColumns,
+.clientDetailsPageHead,
+.clientDetailMetricGrid {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.statsGridFour,
+.statsGridEight,
+.statsGridFiveMini {
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.statCard {
+  min-height: 118px;
+  border-radius: 14px;
+  padding: 20px 22px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.statLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.statValue {
+  margin-top: 14px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.statNote {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.card {
+  border-radius: 14px;
+  padding: 22px 24px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.dashboardAnalyticsHeader h2,
+.panelTitle h2,
+.operationalHead h2,
+.feedHeader h2,
+.placeholderCard h2,
+.sectionTitle,
+.settingsSectionHead h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.settingsSectionHead p {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.settingsSectionIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+/* Crisp 4-column plan grid with balanced compact cards (no huge empty voids) */
+.planGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.planCard {
+  min-height: 0;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.planCard h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.planPrice {
+  margin-top: 10px;
+  font-size: 26px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.planPrice span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.planMeta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.planClients,
+.planRevenue {
+  margin-top: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* Crisp unstretched SVG charts */
+.axisChartWrap {
+  margin-top: 12px;
+}
+
+.axisChartSvg {
+  width: 100%;
+  height: auto;
+  max-height: 250px;
+  display: block;
+}
+
+.axisTickText {
+  font-size: 12px;
+  fill: #64748b;
+  font-family: inherit;
+}
+
+.chartLegend,
+.legendRow {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #475569;
+}
+
+/* Fix User Roles & Active Accounts cards (compact badge + right-aligned count) */
+.rolesGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.roleCard {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 15px 16px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.roleCard:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+}
+
+.roleCard > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roleCard > div > span:first-child {
+  flex: 0 0 auto;
+}
+
+.roleCard > div > span:last-child {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  background: #f1f5f9;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.roleCard p {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.45;
+  margin: 10px 0 0;
+}
+
+/* Fix Platform Configuration inputs (no double outer borders!) */
+.configStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.configStack > label {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.configStack > label > strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.configStack > label input,
+.configStack > label select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.configStack > label input:hover,
+.configStack > label select:hover {
+  border-color: #94a3b8;
+}
+
+.configStack > label input:focus,
+.configStack > label select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+/* Fix API & Integrations and Manual Status rows */
+.integrationRow,
+.backupRow {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  background: #ffffff;
+}
+
+.integrationRow:last-child,
+.backupRow:last-child {
+  margin-bottom: 0;
+}
+
+.integrationRow strong,
+.backupRow strong,
+.notificationRow strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.integrationRow small,
+.backupRow small,
+.notificationRow small {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.45;
+  margin-top: 3px;
+}
+
+/* Fix tables, badges, and buttons across Owner pages */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+}
+
+.table thead th {
+  padding: 11px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.table tbody td {
+  padding: 14px;
+  font-size: 13px;
+  color: #1e293b;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.table tbody tr:hover {
+  background: #fafcff;
+}
+
+.nameCell,
+.boldText {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/* Remove weird glossy white streak animation on primary buttons */
+.button,
+.pageHeaderActions .button {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.button_primary {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #2563eb;
+}
+
+.button_primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.button_secondary {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.button_secondary:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.shineText,
+.shineTextDark {
+  animation: none;
+  background: none;
+  background-image: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: currentColor;
+  color: inherit;
+}
+
+.rateTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.rateRow {
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.pendingTotal {
+  margin-top: 16px;
+  font-size: 15px;
+}
+
+@media (max-width: 1200px) {
+  .planGrid,
+  .rolesGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .planGrid,
+  .rolesGrid,
+  .splitCharts,
+  .settingsColumns {
+    grid-template-columns: 1fr;
+  }
+}
