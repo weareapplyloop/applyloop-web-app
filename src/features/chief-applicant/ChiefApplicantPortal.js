@@ -49,6 +49,14 @@ import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
+import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
+import {
+  canOpenNewTab,
+  canSelectClientProfile,
+  DEFAULT_MAX_CONCURRENT_PROFILES,
+  DEFAULT_MAX_OPEN_TABS,
+  getActiveProfileIds,
+} from '../../lib/workshop/workshopTabs';
 import {
   WorkshopMatchAndDecompPanel,
   WorkshopNitPickyAuditPanel,
@@ -1364,7 +1372,193 @@ function ClientsPage() {
 
 function WorkshopPage() {
   const [clients, setClients] = useState([]);
-  const [selected, setSelected] = useState('');
+  const [accessToken, setAccessToken] = useState('');
+  const [maxProfiles, setMaxProfiles] = useState(DEFAULT_MAX_CONCURRENT_PROFILES);
+  const [maxTabs, setMaxTabs] = useState(DEFAULT_MAX_OPEN_TABS);
+  const [tabs, setTabs] = useState([
+    {
+      id: 'chief-ws-1',
+      initialClientId: '',
+      clientId: '',
+      clientName: '',
+      company: '',
+      position: '',
+      isBusy: false,
+      statusLabel: '',
+    },
+  ]);
+  const [activeTabId, setActiveTabId] = useState('chief-ws-1');
+  const [tabNotice, setTabNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getChiefAccessToken();
+        if (active) setAccessToken(token);
+        const [clientsRes, cfgRes] = await Promise.all([
+          fetch('/api/chief-applicant/clients', {
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch('/api/workshop/config', {
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+        const data = await clientsRes.json().catch(() => ({}));
+        const cfg = await cfgRes.json().catch(() => null);
+        if (active && clientsRes.ok) setClients(data.clients || []);
+        if (active && cfgRes.ok && cfg) {
+          if (cfg.maxConcurrentProfiles) setMaxProfiles(cfg.maxConcurrentProfiles);
+          if (cfg.maxOpenTabs) setMaxTabs(cfg.maxOpenTabs);
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const activeProfileIds = useMemo(() => getActiveProfileIds(tabs), [tabs]);
+
+  const handleTabMetaChange = (tabId, meta) => {
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        if (
+          t.clientId === meta.clientId &&
+          t.clientName === meta.clientName &&
+          t.company === meta.company &&
+          t.position === meta.position &&
+          t.isBusy === meta.isBusy &&
+          t.statusLabel === meta.statusLabel
+        ) {
+          return t;
+        }
+        return { ...t, ...meta };
+      })
+    );
+  };
+
+  const handleNewSameProfileTab = (clientId, clientName = '') => {
+    const check = canOpenNewTab({ tabs, sameProfileClientId: clientId, maxProfiles, maxTabs });
+    if (!check.allowed) {
+      setTabNotice(check.reason);
+      return;
+    }
+    const nextId = `chief-ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setTabNotice('');
+    setTabs((prev) => [
+      ...prev,
+      {
+        id: nextId,
+        initialClientId: clientId,
+        clientId,
+        clientName,
+        company: '',
+        position: '',
+        isBusy: false,
+        statusLabel: 'New',
+      },
+    ]);
+    setActiveTabId(nextId);
+  };
+
+  const handleNewProfileTab = () => {
+    const check = canOpenNewTab({ tabs, sameProfileClientId: '', maxProfiles, maxTabs });
+    if (!check.allowed) {
+      setTabNotice(check.reason);
+      return;
+    }
+    const nextId = `chief-ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setTabNotice(
+      activeProfileIds.length >= maxProfiles
+        ? `You already have ${maxProfiles}/${maxProfiles} distinct profiles open. Pick an already-open profile or close a profile tab first.`
+        : ''
+    );
+    setTabs((prev) => [
+      ...prev,
+      {
+        id: nextId,
+        initialClientId: '',
+        clientId: '',
+        clientName: '',
+        company: '',
+        position: '',
+        isBusy: false,
+        statusLabel: '',
+      },
+    ]);
+    setActiveTabId(nextId);
+  };
+
+  const handleCloseTab = (tabId) => {
+    setTabNotice('');
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev;
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const next = prev.filter((t) => t.id !== tabId);
+      if (activeTabId === tabId) {
+        const fallback = next[Math.max(0, idx - 1)] || next[0];
+        if (fallback) setActiveTabId(fallback.id);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <>
+      <PageHeader />
+      <WorkshopTabBar
+        tabs={tabs}
+        activeTabId={activeTabId}
+        maxProfiles={maxProfiles}
+        maxTabs={maxTabs}
+        tabNotice={tabNotice}
+        onSelectTab={(id) => setActiveTabId(id)}
+        onCloseTab={handleCloseTab}
+        onNewSameProfileTab={handleNewSameProfileTab}
+        onNewProfileTab={handleNewProfileTab}
+        onDismissNotice={() => setTabNotice('')}
+      />
+      {tabs.map((tab) => (
+        <div key={tab.id} style={{ display: tab.id === activeTabId ? 'block' : 'none' }}>
+          <ChiefWorkshopTabInstance
+            clients={clients}
+            accessToken={accessToken}
+            initialClientId={tab.initialClientId}
+            activeProfileIds={activeProfileIds}
+            maxProfiles={maxProfiles}
+            canSelectClient={(candidateClientId) => {
+              const res = canSelectClientProfile({
+                tabs,
+                tabId: tab.id,
+                candidateClientId,
+                maxProfiles,
+              });
+              if (!res.allowed) setTabNotice(res.reason);
+              else setTabNotice('');
+              return res;
+            }}
+            onTabMetaChange={(meta) => handleTabMetaChange(tab.id, meta)}
+          />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function ChiefWorkshopTabInstance({
+  clients,
+  accessToken: parentAccessToken,
+  initialClientId = '',
+  activeProfileIds = [],
+  maxProfiles = DEFAULT_MAX_CONCURRENT_PROFILES,
+  canSelectClient = null,
+  onTabMetaChange = null,
+}) {
+  const [selected, setSelected] = useState(initialClientId || '');
   const [company, setCompany] = useState('');
   const [position, setPosition] = useState('');
   const [location, setLocation] = useState('');
@@ -1379,27 +1573,12 @@ function WorkshopPage() {
   const [atsAudit, setAtsAudit] = useState(null);
   const [isAuditing, setIsAuditing] = useState(false);
   const [clientInfo, setClientInfo] = useState({});
-  const [accessToken, setAccessToken] = useState('');
+  const [accessToken, setAccessToken] = useState(parentAccessToken || '');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const token = await getChiefAccessToken();
-        if (active) setAccessToken(token);
-        const res = await fetch('/api/chief-applicant/clients', {
-          cache: 'no-store',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (active && res.ok) setClients(data.clients || []);
-      } catch {
-        // ignore
-      }
-    })();
-    return () => { active = false; };
-  }, []);
+    if (parentAccessToken) setAccessToken(parentAccessToken);
+  }, [parentAccessToken]);
 
   const selectedClient = clients.find((c) => c.id === selected) || null;
 
@@ -1517,9 +1696,34 @@ function WorkshopPage() {
     }
   };
 
+  const isBusy = Boolean(isAnalyzing || isGenerating || isAuditing);
+  const statusLabel = isGenerating
+    ? 'Generating…'
+    : isAuditing
+      ? 'Auditing…'
+      : isAnalyzing
+        ? 'Analyzing…'
+        : tailoredResume
+          ? 'Ready'
+          : company || position
+            ? 'Draft'
+            : '';
+
+  useEffect(() => {
+    if (typeof onTabMetaChange !== 'function') return;
+    onTabMetaChange({
+      clientId: selected,
+      clientName: selectedClient?.name || '',
+      company,
+      position,
+      isBusy,
+      statusLabel,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, selectedClient?.name, company, position, isBusy, statusLabel]);
+
   return (
     <>
-      <PageHeader />
       <section className={styles.selectClientPanel}>
         <label className={styles.field}>
           <strong>Select Client</strong>
@@ -1527,7 +1731,15 @@ function WorkshopPage() {
           <select
             value={selected}
             onChange={(event) => {
-              setSelected(event.target.value);
+              const nextId = event.target.value;
+              if (nextId && typeof canSelectClient === 'function') {
+                const check = canSelectClient(nextId);
+                if (!check.allowed) {
+                  setError(check.reason || `Maximum of ${maxProfiles} concurrent client profiles reached.`);
+                  return;
+                }
+              }
+              setSelected(nextId);
               setAnalysis(null);
               setTailoredResume('');
               setAtsAudit(null);
@@ -1535,11 +1747,18 @@ function WorkshopPage() {
             }}
           >
             <option value="">Select a client</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.plan}){c.assignedToSelf ? ' — Assigned to Me' : ''}
-              </option>
-            ))}
+            {clients.map((c) => {
+              const blockedByCap =
+                activeProfileIds.length >= maxProfiles &&
+                !activeProfileIds.includes(c.id) &&
+                c.id !== selected;
+              return (
+                <option key={c.id} value={c.id} disabled={blockedByCap}>
+                  {c.name} ({c.plan}){c.assignedToSelf ? ' — Assigned to Me' : ''}
+                  {blockedByCap ? ` (Max ${maxProfiles} profiles open)` : ''}
+                </option>
+              );
+            })}
           </select>
         </label>
         <DeployedPromptBadge

@@ -60,6 +60,7 @@ export default async function handler(req, res) {
           support_email: 'support@applyloop.com',
           default_daily_applicant_target: 10,
           grace_period_days: 3,
+          max_concurrent_workshop_profiles: 3,
           maintenance_mode: false,
           stripe_enabled: false,
         },
@@ -81,6 +82,10 @@ export default async function handler(req, res) {
             Number(body.default_daily_applicant_target ?? 10)
           ),
           grace_period_days: Math.max(0, Number(body.grace_period_days ?? 3)),
+          max_concurrent_workshop_profiles: Math.min(
+            10,
+            Math.max(1, Math.round(Number(body.max_concurrent_workshop_profiles ?? 3)))
+          ),
           maintenance_mode: Boolean(body.maintenance_mode),
           stripe_enabled: Boolean(body.stripe_enabled),
           updated_by: profile.id,

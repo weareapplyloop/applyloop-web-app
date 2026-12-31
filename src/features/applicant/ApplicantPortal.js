@@ -49,6 +49,14 @@ import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBann
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
+import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
+import {
+  canOpenNewTab,
+  canSelectClientProfile,
+  DEFAULT_MAX_CONCURRENT_PROFILES,
+  DEFAULT_MAX_OPEN_TABS,
+  getActiveProfileIds,
+} from '../../lib/workshop/workshopTabs';
 import {
   WorkshopMatchAndDecompPanel,
   WorkshopNitPickyAuditPanel,
@@ -2216,17 +2224,207 @@ function ScoreCard({ label, value, note, state, icon: Icon }) {
   );
 }
 
+function ApplicantWorkshopWorkspace(props) {
+  const [maxProfiles, setMaxProfiles] = useState(DEFAULT_MAX_CONCURRENT_PROFILES);
+  const [maxTabs, setMaxTabs] = useState(DEFAULT_MAX_OPEN_TABS);
+  const [tabs, setTabs] = useState([
+    {
+      id: 'ws-tab-1',
+      initialClientId: '',
+      clientId: '',
+      clientName: '',
+      company: '',
+      position: '',
+      isBusy: false,
+      statusLabel: '',
+    },
+  ]);
+  const [activeTabId, setActiveTabId] = useState('ws-tab-1');
+  const [tabNotice, setTabNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getApplicantAccessToken();
+        const res = await fetch('/api/workshop/config', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        const cfg = await res.json().catch(() => null);
+        if (active && res.ok && cfg) {
+          if (cfg.maxConcurrentProfiles) setMaxProfiles(cfg.maxConcurrentProfiles);
+          if (cfg.maxOpenTabs) setMaxTabs(cfg.maxOpenTabs);
+        }
+      } catch {
+        // use defaults
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeProfileIds = useMemo(() => getActiveProfileIds(tabs), [tabs]);
+
+  const handleTabMetaChange = (tabId, meta) => {
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        if (
+          t.clientId === meta.clientId &&
+          t.clientName === meta.clientName &&
+          t.company === meta.company &&
+          t.position === meta.position &&
+          t.isBusy === meta.isBusy &&
+          t.statusLabel === meta.statusLabel
+        ) {
+          return t;
+        }
+        return { ...t, ...meta };
+      })
+    );
+  };
+
+  const handleNewSameProfileTab = (clientId, clientName = '') => {
+    const check = canOpenNewTab({
+      tabs,
+      sameProfileClientId: clientId,
+      maxProfiles,
+      maxTabs,
+    });
+    if (!check.allowed) {
+      setTabNotice(check.reason);
+      return;
+    }
+    const nextId = `ws-tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setTabNotice('');
+    setTabs((prev) => [
+      ...prev,
+      {
+        id: nextId,
+        initialClientId: clientId,
+        clientId,
+        clientName,
+        company: '',
+        position: '',
+        isBusy: false,
+        statusLabel: 'New',
+      },
+    ]);
+    setActiveTabId(nextId);
+  };
+
+  const handleNewProfileTab = () => {
+    const check = canOpenNewTab({
+      tabs,
+      sameProfileClientId: '',
+      maxProfiles,
+      maxTabs,
+    });
+    if (!check.allowed) {
+      setTabNotice(check.reason);
+      return;
+    }
+    const nextId = `ws-tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setTabNotice(
+      activeProfileIds.length >= maxProfiles
+        ? `You already have ${maxProfiles}/${maxProfiles} distinct profiles open. Pick one of your already-open profiles or close an existing profile tab.`
+        : ''
+    );
+    setTabs((prev) => [
+      ...prev,
+      {
+        id: nextId,
+        initialClientId: '',
+        clientId: '',
+        clientName: '',
+        company: '',
+        position: '',
+        isBusy: false,
+        statusLabel: '',
+      },
+    ]);
+    setActiveTabId(nextId);
+  };
+
+  const handleCloseTab = (tabId) => {
+    setTabNotice('');
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev;
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const next = prev.filter((t) => t.id !== tabId);
+      if (activeTabId === tabId) {
+        const fallback = next[Math.max(0, idx - 1)] || next[0];
+        if (fallback) setActiveTabId(fallback.id);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div>
+      <WorkshopTabBar
+        tabs={tabs}
+        activeTabId={activeTabId}
+        maxProfiles={maxProfiles}
+        maxTabs={maxTabs}
+        tabNotice={tabNotice}
+        onSelectTab={(id) => setActiveTabId(id)}
+        onCloseTab={handleCloseTab}
+        onNewSameProfileTab={handleNewSameProfileTab}
+        onNewProfileTab={handleNewProfileTab}
+        onDismissNotice={() => setTabNotice('')}
+      />
+      {tabs.map((tab, idx) => (
+        <div
+          key={tab.id}
+          style={{ display: tab.id === activeTabId ? 'block' : 'none' }}
+        >
+          <WorkshopPage
+            {...props}
+            initialClientId={tab.initialClientId}
+            isPrimaryTab={idx === 0}
+            activeProfileIds={activeProfileIds}
+            maxProfiles={maxProfiles}
+            canSelectClient={(candidateClientId) => {
+              const res = canSelectClientProfile({
+                tabs,
+                tabId: tab.id,
+                candidateClientId,
+                maxProfiles,
+              });
+              if (!res.allowed) setTabNotice(res.reason);
+              else setTabNotice('');
+              return res;
+            }}
+            onTabMetaChange={(meta) => handleTabMetaChange(tab.id, meta)}
+            onOpenNewSameProfileTab={handleNewSameProfileTab}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WorkshopPage({
   clients,
   onRecordApplication,
   onUpdateJobRequest,
   isPreview = false,
   isRecordingApplication = false,
+  initialClientId = '',
+  isPrimaryTab = true,
+  canSelectClient = null,
+  activeProfileIds = [],
+  maxProfiles = DEFAULT_MAX_CONCURRENT_PROFILES,
+  onTabMetaChange = null,
+  onOpenNewSameProfileTab = null,
 }) {
   const router = useRouter();
 
   const [selectedClientId, setSelectedClientId] =
-    useState('');
+    useState(initialClientId || '');
   const [companyName, setCompanyName] =
     useState('');
   const [position, setPosition] =
@@ -2433,6 +2631,7 @@ function WorkshopPage({
 
   useEffect(() => {
     if (
+      !isPrimaryTab ||
       !router.isReady ||
       isPreview
     ) {
@@ -3983,6 +4182,14 @@ function WorkshopPage({
       const nextClientId =
         event.target.value;
 
+      if (nextClientId && typeof canSelectClient === 'function') {
+        const check = canSelectClient(nextClientId);
+        if (!check.allowed) {
+          setDraftError(check.reason || `Maximum of ${maxProfiles} concurrent client profiles reached.`);
+          return;
+        }
+      }
+
       if (
         nextClientId !==
           selectedClientId &&
@@ -5490,6 +5697,39 @@ function WorkshopPage({
   ];
 
 
+  const isTabBusy = Boolean(
+    activeResumeGenerating ||
+      resumeAnalysisRunning ||
+      isRunningFitAnalysis ||
+      isAnalyzingWorkshop ||
+      atsAuditRunning
+  );
+
+  const tabStatusLabel = activeResumeGenerating
+    ? 'Generating…'
+    : atsAuditRunning
+      ? 'Auditing…'
+      : resumeAnalysisRunning || isRunningFitAnalysis || isAnalyzingWorkshop
+        ? 'Analyzing…'
+        : canMarkApplied
+          ? 'Ready'
+          : companyName || position
+            ? 'Draft'
+            : '';
+
+  useEffect(() => {
+    if (typeof onTabMetaChange !== 'function') return;
+    onTabMetaChange({
+      clientId: selectedClientId,
+      clientName: selectedClient?.name || '',
+      company: companyName,
+      position,
+      isBusy: isTabBusy,
+      statusLabel: tabStatusLabel,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClientId, selectedClient?.name, companyName, position, isTabBusy, tabStatusLabel]);
+
   return (
     <>
       <PageHeader
@@ -5561,9 +5801,13 @@ function WorkshopPage({
 
               <button
                 type="button"
-                onClick={
-                  startNewApplication
-                }
+                onClick={() => {
+                  if (selectedClientId && typeof onOpenNewSameProfileTab === 'function') {
+                    onOpenNewSameProfileTab(selectedClientId, selectedClient?.name || '');
+                  } else {
+                    startNewApplication();
+                  }
+                }}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1A45A7]"
               >
                 <FiPlus />
@@ -5782,20 +6026,26 @@ function WorkshopPage({
             </option>
 
             {activeClients.map(
-              (client) => (
-                <option
-                  key={
-                    client.id
-                  }
-                  value={
-                    client.id
-                  }
-                >
-                  {
-                    client.name
-                  }
-                </option>
-              )
+              (client) => {
+                const blockedByCap =
+                  activeProfileIds.length >= maxProfiles &&
+                  !activeProfileIds.includes(client.id) &&
+                  client.id !== selectedClientId;
+                return (
+                  <option
+                    key={
+                      client.id
+                    }
+                    value={
+                      client.id
+                    }
+                    disabled={blockedByCap}
+                  >
+                    {client.name}
+                    {blockedByCap ? ` (Max ${maxProfiles} profiles open)` : ''}
+                  </option>
+                );
+              }
             )}
           </select>
 
@@ -9535,7 +9785,7 @@ export default function ApplicantPortal() {
     );
   } else if (section === 'workshop') {
     page = (
-      <WorkshopPage
+      <ApplicantWorkshopWorkspace
         clients={assignedClients}
         onRecordApplication={
           recordApplication

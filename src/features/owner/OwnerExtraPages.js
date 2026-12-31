@@ -454,6 +454,22 @@ export function SettingsPage() {
                   onChange={(e) => setForm((f) => ({ ...f, grace_period_days: Number(e.target.value) }))}
                 />
               </label>
+              <label>
+                <strong>Max Concurrent Client Profiles in Workshop</strong>
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={form.max_concurrent_workshop_profiles ?? 3}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      max_concurrent_workshop_profiles: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
+                    }))
+                  }
+                />
+              </label>
             </div>
           )}
           {canEdit ? (
