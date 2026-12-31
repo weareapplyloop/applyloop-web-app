@@ -48,6 +48,7 @@ import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBa
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
+import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import {
   WorkshopMatchAndDecompPanel,
   WorkshopNitPickyAuditPanel,
@@ -1703,6 +1704,11 @@ function ClientDetail({
             </p>
           </div>
         </div>
+        <DeployedPromptBadge
+          clientId={client.id}
+          clientName={client.name}
+          compact
+        />
       </section>
       <section className={styles.formSection}>
         <h3>Personal Information</h3>
@@ -5792,6 +5798,11 @@ function WorkshopPage({
               )
             )}
           </select>
+
+          <DeployedPromptBadge
+            clientId={selectedClientId}
+            clientName={selectedClient?.name || ''}
+          />
         </div>
 
         {selectedClient && (

@@ -48,6 +48,7 @@ import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBann
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
+import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import {
   WorkshopMatchAndDecompPanel,
   WorkshopNitPickyAuditPanel,
@@ -1541,6 +1542,10 @@ function WorkshopPage() {
             ))}
           </select>
         </label>
+        <DeployedPromptBadge
+          clientId={selected}
+          clientName={selectedClient?.name || ''}
+        />
         {selectedClient && (
           <div className={styles.clientCard}>
             <Avatar size="large" />
