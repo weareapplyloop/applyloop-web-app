@@ -27,6 +27,7 @@ import {
 import {
   resolveTailoredResumePrompt,
 } from '../../../../../lib/ai/resolveTailoredResumePrompt';
+import { resolveActiveLlmConfig } from '../../../../../lib/ai/llmClient';
 
 
 function parseList(value) {
@@ -518,9 +519,9 @@ export default async function handler(
     }
 
 
-    const model =
-      process.env.HF_MODEL ||
-      'openai/gpt-oss-120b:groq';
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
+    const model = activeLlm?.model || 'applyloop-template-engine';
+    const provider = activeLlm?.provider || 'applyloop';
 
 
     const requestFingerprint =
@@ -583,8 +584,7 @@ export default async function handler(
         status:
           'running',
 
-        provider:
-          'huggingface',
+        provider,
 
         model,
 
@@ -704,6 +704,9 @@ export default async function handler(
         supabase,
         clientId:
           draft.client_id,
+        clientIndustry: clientContext.targetIndustries,
+        clientSpecialization: clientContext.specialization,
+        targetRoles: clientContext.targetRoles,
       });
 
 

@@ -810,3 +810,452 @@
     min-width: 0;
   }
 }
+
+/* ==========================================================================
+   Prompt Engineer UI Polish: Tabs, Dropdowns, 3-Tier Prompts & Profile CSS
+   ========================================================================== */
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 20px;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  color: #475569;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  border: 0;
+  border-bottom: 2.5px solid transparent;
+  border-radius: 8px 8px 0 0;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.tab:hover {
+  color: #1e40af;
+  background: #f8fafc;
+}
+
+.tab:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.tab:focus-visible {
+  background: #eff6ff;
+}
+
+.tabActive {
+  color: #1d4ed8;
+  border-bottom-color: #2563eb;
+  background: #eff6ff;
+  font-weight: 600;
+}
+
+.hierarchyBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.hierarchyStep {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.domainPromptContext {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  padding: 9px 12px;
+}
+
+.domainPromptContext strong {
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.domainPromptContext span {
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.promptCard {
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.promptCard:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.promptDescription {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.promptMetrics span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.promptMetrics strong {
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.updatedText {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+/* Polished Dropdowns & Form Controls */
+.realModelField select,
+.clientPromptField select,
+.promptSwitcherSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 42px;
+  min-height: 42px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 15px;
+  padding: 0 38px 0 13px;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.realModelField select:hover,
+.clientPromptField select:hover,
+.promptSwitcherSelect:hover {
+  border-color: #94a3b8;
+}
+
+.realModelField select:focus,
+.clientPromptField select:focus,
+.promptSwitcherSelect:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.promptSwitcherSelect {
+  height: 36px;
+  min-height: 36px;
+  max-width: 300px;
+  font-size: 12.5px;
+}
+
+.clientPromptField input {
+  height: 42px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 0 13px;
+  font-size: 13px;
+  color: #0f172a;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clientPromptField input:focus,
+.clientPromptInstructions textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.realModelField > span,
+.clientPromptField > span,
+.clientPromptInstructions > div > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.realModelField small,
+.clientPromptField small {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Profile & Settings Redesign */
+.settingsContainer {
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profileIdentityCard {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 20px 24px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.profileAvatarBadge {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.profileIdentityMeta {
+  flex: 1;
+  min-width: 0;
+}
+
+.profileIdentityMeta h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.profileIdentityMeta p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.profileRolePill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settingsCard {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 24px 28px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.settingsCardHeader {
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.settingsCardHeader h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.settingsCardHeader p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.settingsNotice {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settingsForm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+.securityFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+.inputLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.inputLabel > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.inputLabel > input {
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  padding: 0 13px;
+  font-size: 13.5px;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inputLabel > input:hover {
+  border-color: #94a3b8;
+}
+
+.inputLabel > input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.readOnlyInput {
+  background: #f8fafc !important;
+  color: #64748b !important;
+  cursor: not-allowed;
+}
+
+.settingsCardFooter {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.saveSmall {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+
+.notificationList > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 0;
+}
+
+.notificationList strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.notificationList small {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.toggle {
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  border: 0;
+  padding: 0;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s ease;
+}
+
+.toggle span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  transition: transform 0.2s ease;
+}
+
+.toggleOn {
+  background: #2563eb;
+}
+
+.toggleOn span {
+  left: 3px;
+  transform: translateX(20px);
+}
+
+@media (max-width: 780px) {
+  .settingsForm,
+  .securityFields {
+    grid-template-columns: 1fr;
+  }
+
+  .profileIdentityCard {
+    flex-wrap: wrap;
+  }
+
+  .settingsCard {
+    padding: 18px 16px;
+  }
+}

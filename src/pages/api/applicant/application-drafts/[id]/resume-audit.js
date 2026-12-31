@@ -16,6 +16,7 @@ import {
   preserveAtsAuditHistory,
 } from '../../../../../lib/applicants/atsAuditHistory';
 import { runDeterministicNitPickyAudit } from '../../../../../lib/ai/workshopIntelligence';
+import { resolveActiveLlmConfig, runLlmCompletion } from '../../../../../lib/ai/llmClient';
 
 
 function getDraftId(req) {
@@ -537,9 +538,9 @@ export default async function handler(
     }
 
 
-    const model =
-      process.env.HF_MODEL ||
-      'openai/gpt-oss-120b:groq';
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
+    const model = activeLlm?.model || 'applyloop-local-engine';
+    const provider = activeLlm?.provider || 'applyloop';
 
 
     const fingerprint =
@@ -589,8 +590,7 @@ export default async function handler(
         status:
           'running',
 
-        provider:
-          'huggingface',
+        provider,
 
         model,
 
@@ -767,7 +767,7 @@ Perform the ATS Readiness Audit and return the required JSON.
 
     let rawAudit;
 
-    if (!process.env.HF_TOKEN) {
+    if (!activeLlm) {
       rawAudit = runDeterministicNitPickyAudit({
         company: draft.company,
         position: draft.position,
@@ -775,70 +775,22 @@ Perform the ATS Readiness Audit and return the required JSON.
         tailoredResumeText: draft.tailored_resume_text,
       });
     } else {
-      const hfResponse =
-        await fetch(
-          'https://router.huggingface.co/v1/responses',
-          {
-            method:
-              'POST',
+      const completion = await runLlmCompletion({
+        supabase,
+        systemPrompt: instructions,
+        userPrompt: input,
+        temperature: 0.2,
+        maxTokens: 4000,
+      });
 
-            headers: {
-              Authorization:
-                `Bearer ${process.env.HF_TOKEN}`,
-
-              'Content-Type':
-                'application/json',
-            },
-
-            body:
-              JSON.stringify({
-                model,
-
-                instructions,
-
-                input,
-
-                max_output_tokens:
-                  4000,
-
-                reasoning: {
-                  effort:
-                    'low',
-                },
-              }),
-          }
-        );
-
-
-      const payload =
-        await hfResponse
-          .json()
-          .catch(
-            () => ({})
-          );
-
-
-      if (
-        !hfResponse.ok ||
-        payload?.error ||
-        payload?.status ===
-          'failed'
-      ) {
+      if (!completion?.text) {
         throw new PortalApiError(
           502,
-          payload?.error
-            ?.message ||
-            'ATS Readiness Audit could not be completed right now.'
+          'ATS Readiness Audit could not be completed right now.'
         );
       }
 
-
-      rawAudit =
-        parseGeneratedJson(
-          extractResponseText(
-            payload
-          )
-        );
+      rawAudit = parseGeneratedJson(completion.text);
     }
 
 

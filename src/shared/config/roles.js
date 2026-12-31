@@ -13,6 +13,7 @@ import {
   FiBriefcase,
   FiCreditCard,
   FiMessageSquare,
+  FiCpu,
 } from 'react-icons/fi';
 
 export const USER_ROLES = {
@@ -92,6 +93,7 @@ export const ROLE_NAVIGATION = {
   [USER_ROLES.PROMPT_ENGINEER]: withBase('prompt-engineer', [
     { label: 'Dashboard', href: '', icon: FiHome },
     { label: 'Prompt Library', href: 'prompt-library', icon: FiFileText },
+    { label: 'Models & APIs', href: 'models', icon: FiCpu },
     { label: 'Testing', href: 'testing', icon: FiClipboard },
     { label: 'Clients', href: 'clients', icon: FiUsers },
     { label: 'Performance Analytics', href: 'performance', icon: FiBarChart2 },
@@ -219,7 +221,8 @@ export const ROLE_PAGE_META = {
   },
   [USER_ROLES.PROMPT_ENGINEER]: {
     dashboard: ['Dashboard', 'Monitor prompt activity, usage, testing, and performance.'],
-    'prompt-library': ['Prompt Library', 'Manage and organize ApplyLoop prompt templates.'],
+    'prompt-library': ['Prompt Library', 'Manage Global, Domain, and Client prompt templates.'],
+    models: ['Models & LLM APIs', 'Configure OpenAI, Anthropic, Gemini, Groq, Hugging Face, OpenRouter, and custom LLM providers.'],
     testing: ['Testing', 'Run and compare prompt and document tests before deployment.'],
     clients: ['Clients', 'Manage Client-specific prompt libraries and usage.'],
     performance: ['Performance Analytics', 'Review prompt success, usage, and quality trends.'],

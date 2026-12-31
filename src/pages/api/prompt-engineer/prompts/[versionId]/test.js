@@ -242,7 +242,9 @@ export default async function handler(
         workflow,
         scope,
         composition,
-        client_id
+        client_id,
+        domain_key,
+        domain_label
       `)
       .eq(
         'id',
@@ -292,20 +294,32 @@ export default async function handler(
       versionId: version.id,
       versionNumber: version.version_number,
       promptText: version.prompt_text,
+      domainKey: template.domain_key || null,
+      domainLabel: template.domain_label || null,
+      composition: template.composition || 'extend',
     };
 
     const managedPrompt =
       template.scope === 'client'
         ? {
-            composition: template.composition_mode || 'extend',
+            composition: template.composition || 'extend',
             globalPrompt: null,
+            domainPrompt: null,
             clientSpecificPrompt: versionPromptPayload,
           }
-        : {
-            composition: 'replace',
-            globalPrompt: versionPromptPayload,
-            clientSpecificPrompt: null,
-          };
+        : template.scope === 'domain'
+          ? {
+              composition: template.composition || 'extend',
+              globalPrompt: null,
+              domainPrompt: versionPromptPayload,
+              clientSpecificPrompt: null,
+            }
+          : {
+              composition: 'replace',
+              globalPrompt: versionPromptPayload,
+              domainPrompt: null,
+              clientSpecificPrompt: null,
+            };
 
     const generated =
       await generateTailoredResumeText({

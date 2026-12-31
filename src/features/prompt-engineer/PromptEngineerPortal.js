@@ -12,11 +12,14 @@ import {
   FiChevronDown,
   FiClock,
   FiCopy,
+  FiCpu,
   FiEdit3,
   FiEye,
   FiFileText,
   FiFilter,
+  FiGlobe,
   FiLayers,
+  FiLock,
   FiPaperclip,
   FiPlay,
   FiPlus,
@@ -44,6 +47,8 @@ import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import LlmProvidersPanel from './LlmProvidersPanel';
+import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
 import { createClient } from '../../lib/supabase/client';
 import styles from './PromptEngineerPortal.module.css';
 
@@ -424,6 +429,18 @@ function LibraryTabs({ active }) {
       </Link>
 
       <Link
+        href="/prompt-engineer/prompt-library/domain"
+        className={cx(
+          styles.tab,
+          active === 'domain' &&
+            styles.tabActive
+        )}
+      >
+        <FiGlobe />
+        Domain Prompts
+      </Link>
+
+      <Link
         href="/prompt-engineer/prompt-library/client"
         className={cx(
           styles.tab,
@@ -592,6 +609,28 @@ function PromptCard({ prompt }) {
       </div>
 
       {prompt.scope ===
+        'domain' && (
+        <div
+          className={
+            styles.domainPromptContext
+          }
+        >
+          <strong>
+            {prompt.domainLabel ||
+              prompt.domainKey ||
+              'Domain'}
+          </strong>
+
+          <span>
+            {prompt.composition ===
+            'replace'
+              ? 'Replaces Global Prompt'
+              : 'Extends Global Prompt'}
+          </span>
+        </div>
+      )}
+
+      {prompt.scope ===
         'client' && (
         <div
           className={
@@ -632,10 +671,11 @@ function PromptCard({ prompt }) {
           </span>
 
           <strong>
-            {prompt.scope ===
-            'client'
+            {prompt.scope === 'client'
               ? 'Client'
-              : 'Global'}
+              : prompt.scope === 'domain'
+                ? 'Domain'
+                : 'Global'}
           </strong>
         </div>
 
@@ -672,7 +712,7 @@ function PromptLibraryPage({
   segments,
 }) {
   const activeTab =
-    ['global', 'client'].includes(
+    ['global', 'domain', 'client'].includes(
       segments[1]
     )
       ? segments[1]
@@ -736,6 +776,28 @@ function PromptLibraryPage({
     showClientPromptForm,
     setShowClientPromptForm,
   ] = useState(false);
+
+  const [
+    showDomainPromptForm,
+    setShowDomainPromptForm,
+  ] = useState(false);
+
+  const [
+    isCreatingDomainPrompt,
+    setIsCreatingDomainPrompt,
+  ] = useState(false);
+
+  const [
+    domainPromptForm,
+    setDomainPromptForm,
+  ] = useState({
+    domainPreset: PROMPT_DOMAINS[0]?.key || 'software_engineering',
+    customDomainLabel: '',
+    composition: 'extend',
+    name: '',
+    description: '',
+    promptText: '',
+  });
 
   const [
     isCreatingClientPrompt,
@@ -1008,6 +1070,99 @@ function PromptLibraryPage({
     }
   };
 
+  const existingDomainKeys = new Set(
+    prompts
+      .filter((p) => p.scope === 'domain' && p.domainKey)
+      .map((p) => String(p.domainKey).toLowerCase())
+  );
+
+  const openDomainPromptForm = () => {
+    setCreateError('');
+    setCreateMessage('');
+    const firstAvailable =
+      PROMPT_DOMAINS.find((d) => !existingDomainKeys.has(d.key))?.key || 'custom';
+    setDomainPromptForm({
+      domainPreset: firstAvailable,
+      customDomainLabel: '',
+      composition: 'extend',
+      name: '',
+      description: '',
+      promptText: '',
+    });
+    setShowDomainPromptForm(true);
+  };
+
+  const closeDomainPromptForm = () => {
+    if (isCreatingDomainPrompt) return;
+    setCreateError('');
+    setShowDomainPromptForm(false);
+  };
+
+  const updateDomainPromptForm = (field, value) => {
+    setDomainPromptForm((current) => ({ ...current, [field]: value }));
+  };
+
+  const createDomainPrompt = async () => {
+    if (isCreatingDomainPrompt) return;
+
+    const isCustom = domainPromptForm.domainPreset === 'custom';
+    const presetObj = PROMPT_DOMAINS.find((d) => d.key === domainPromptForm.domainPreset);
+    const domainLabel = isCustom
+      ? domainPromptForm.customDomainLabel.trim()
+      : presetObj?.label || domainPromptForm.domainPreset;
+    const domainKey = isCustom
+      ? domainLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+      : domainPromptForm.domainPreset;
+
+    const name = domainPromptForm.name.trim();
+    const promptText = domainPromptForm.promptText;
+
+    if (!domainKey || !domainLabel) {
+      setCreateError('Select or enter a target domain.');
+      return;
+    }
+    if (!name) {
+      setCreateError('Prompt name is required.');
+      return;
+    }
+    if (!promptText.trim()) {
+      setCreateError('Domain prompt instructions are required.');
+      return;
+    }
+
+    setIsCreatingDomainPrompt(true);
+    setCreateError('');
+    setCreateMessage('');
+
+    try {
+      const result = await promptEngineerRequest('/api/prompt-engineer/prompts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scope: 'domain',
+          domainKey,
+          domainLabel,
+          composition: domainPromptForm.composition,
+          name,
+          description: domainPromptForm.description.trim(),
+          promptText,
+        }),
+      });
+
+      if (!result?.prompt?.id) {
+        throw new Error('The Domain Prompt was created but its response could not be verified.');
+      }
+
+      setPrompts((current) => [result.prompt, ...current]);
+      setShowDomainPromptForm(false);
+      setCreateMessage(`Domain prompt for "${domainLabel}" created as Version 1 Draft.`);
+    } catch (createFailure) {
+      setCreateError(createFailure?.message || 'The Domain prompt could not be created.');
+    } finally {
+      setIsCreatingDomainPrompt(false);
+    }
+  };
+
   const openClientPromptForm =
     () => {
       setCreateError('');
@@ -1223,6 +1378,8 @@ function PromptLibraryPage({
           prompt.description,
           prompt.workflow,
           prompt.composition,
+          prompt.domainLabel,
+          prompt.domainKey,
           clientNameById.get(
             prompt.clientId
           ),
@@ -1243,27 +1400,35 @@ function PromptLibraryPage({
   const emptyTitle =
     normalizedSearch
       ? 'No matching prompts'
-      : activeTab === 'client'
-        ? 'No client prompts yet'
-        : 'No Global Prompt found';
+      : activeTab === 'domain'
+        ? 'No domain prompts yet'
+        : activeTab === 'client'
+          ? 'No client prompts yet'
+          : 'No Global Prompt found';
 
   const emptyMessage =
     normalizedSearch
       ? 'Try another search term to find the prompt you need.'
-      : activeTab === 'client'
-        ? 'Create a Client-specific prompt to extend or replace the Global Prompt for one Client.'
-        : 'Create the Global Internal Prompt before using managed prompt generation.';
+      : activeTab === 'domain'
+        ? 'Create industry or role-domain prompts (e.g. Cybersecurity, Software Engineering, Healthcare) that automatically layer over the Global Prompt.'
+        : activeTab === 'client'
+          ? 'Create a Client-specific prompt to extend or replace the Global Prompt for one Client.'
+          : 'Create the Global Internal Prompt before using managed prompt generation.';
 
 
   return (
     <>
       <PageHeading
         title="Prompt Library"
-        subtitle="Manage the internal prompts used by ApplyLoop AI workflows."
+        subtitle="Manage the 3-tier internal prompts (Global → Domain → Client) used by ApplyLoop AI workflows."
         showCopy={false}
         actions={
-          activeTab === 'client' ? (
-            <PrimaryButton onClick={openClientPromptForm}>
+          activeTab === 'domain' ? (
+            <PrimaryButton icon={FiPlus} onClick={openDomainPromptForm}>
+              New Domain Prompt
+            </PrimaryButton>
+          ) : activeTab === 'client' ? (
+            <PrimaryButton icon={FiPlus} onClick={openClientPromptForm}>
               New Client Prompt
             </PrimaryButton>
           ) : !isLoading && !error && !globalPromptExists ? (
@@ -1277,6 +1442,124 @@ function PromptLibraryPage({
       <LibraryTabs
         active={activeTab}
       />
+
+      <div className={styles.hierarchyBanner}>
+        <span><strong>Prompt Composition Order:</strong></span>
+        <span className={styles.hierarchyStep}>1. Global Base</span>
+        <span>→</span>
+        <span className={styles.hierarchyStep}>2. Domain Layer (auto-matched to client industry)</span>
+        <span>→</span>
+        <span className={styles.hierarchyStep}>3. Client Override</span>
+      </div>
+
+
+      {activeTab === 'domain' && showDomainPromptForm && (
+        <Card className={styles.clientPromptCreateCard}>
+          <div className={styles.clientPromptCreateHeader}>
+            <div>
+              <h2>New Domain Prompt</h2>
+              <p>
+                Create tailored-resume instructions for a specific industry or role domain (automatically applied to clients in that domain).
+              </p>
+            </div>
+            <span>Version 1 Draft</span>
+          </div>
+
+          <div className={styles.clientPromptCreateGrid}>
+            <label className={styles.clientPromptField}>
+              <span>Target Domain</span>
+              <select
+                value={domainPromptForm.domainPreset}
+                onChange={(event) => updateDomainPromptForm('domainPreset', event.target.value)}
+              >
+                {PROMPT_DOMAINS.map((domain) => (
+                  <option
+                    key={domain.key}
+                    value={domain.key}
+                    disabled={existingDomainKeys.has(domain.key)}
+                  >
+                    {domain.label}
+                    {existingDomainKeys.has(domain.key) ? ' (Already created)' : ''}
+                  </option>
+                ))}
+                <option value="custom">+ Custom Domain...</option>
+              </select>
+              <small>Matched against each client&apos;s industry, specialization, and target roles.</small>
+            </label>
+
+            <label className={styles.clientPromptField}>
+              <span>Relationship to Global Prompt</span>
+              <select
+                value={domainPromptForm.composition}
+                onChange={(event) => updateDomainPromptForm('composition', event.target.value)}
+              >
+                <option value="extend">Extend Global Prompt</option>
+                <option value="replace">Replace Global Prompt</option>
+              </select>
+              <small>Extend layers domain rules on top of the Global Prompt. Replace uses only this Domain prompt.</small>
+            </label>
+
+            {domainPromptForm.domainPreset === 'custom' && (
+              <label className={styles.clientPromptField}>
+                <span>Custom Domain Name</span>
+                <input
+                  value={domainPromptForm.customDomainLabel}
+                  maxLength={80}
+                  placeholder="Example: Supply Chain & Logistics"
+                  onChange={(event) => updateDomainPromptForm('customDomainLabel', event.target.value)}
+                />
+              </label>
+            )}
+
+            <label className={styles.clientPromptField}>
+              <span>Prompt Name</span>
+              <input
+                value={domainPromptForm.name}
+                maxLength={120}
+                placeholder="Example: Cybersecurity & SOC Resume Specialist"
+                onChange={(event) => updateDomainPromptForm('name', event.target.value)}
+              />
+            </label>
+
+            <label className={styles.clientPromptField}>
+              <span>Description</span>
+              <input
+                value={domainPromptForm.description}
+                maxLength={1000}
+                placeholder="Emphasize SIEM, incident response, compliance frameworks..."
+                onChange={(event) => updateDomainPromptForm('description', event.target.value)}
+              />
+            </label>
+          </div>
+
+          <label className={styles.clientPromptInstructions}>
+            <div>
+              <span>Domain-Specific Instructions</span>
+              <small>{domainPromptForm.promptText.length.toLocaleString()} / 200,000</small>
+            </div>
+            <textarea
+              value={domainPromptForm.promptText}
+              maxLength={200000}
+              spellCheck={false}
+              placeholder="Enter domain-specific tailoring rules, terminology guidelines, and formatting priorities..."
+              onChange={(event) => updateDomainPromptForm('promptText', event.target.value)}
+            />
+          </label>
+
+          {createError && (
+            <div className={styles.realErrorNotice} role="alert">
+              {createError}
+            </div>
+          )}
+
+          <div className={styles.clientPromptCreateActions}>
+            <SecondaryButton onClick={closeDomainPromptForm}>Cancel</SecondaryButton>
+            <PrimaryButton onClick={createDomainPrompt} disabled={isCreatingDomainPrompt}>
+              {isCreatingDomainPrompt ? 'Creating…' : 'Create Domain Draft'}
+            </PrimaryButton>
+          </div>
+        </Card>
+      )}
 
 
       {activeTab === 'global' && showGlobalPromptForm && !globalPromptExists && (
@@ -1734,6 +2017,15 @@ function PromptLibraryPage({
               </div>
             )}
 
+          {activeTab === 'domain' &&
+            !showDomainPromptForm && (
+              <div className={styles.clientPromptEmptyAction}>
+                <PrimaryButton icon={FiPlus} onClick={openDomainPromptForm}>
+                  Create Domain Prompt
+                </PrimaryButton>
+              </div>
+            )}
+
           {activeTab ===
             'client' &&
             !showClientPromptForm &&
@@ -2186,14 +2478,20 @@ function PromptTestingView() {
     };
   }, []);
 
+  const [
+    selectedPromptId,
+    setSelectedPromptId,
+  ] = useState('');
+
+  const testablePrompts = prompts.filter(
+    (prompt) => prompt.workflow === 'tailored_resume'
+  );
+
   const globalPrompt =
-    prompts.find(
-      (prompt) =>
-        prompt.scope ===
-          'global' &&
-        prompt.workflow ===
-          'tailored_resume'
-    ) || null;
+    testablePrompts.find((prompt) => prompt.id === selectedPromptId) ||
+    testablePrompts.find((prompt) => prompt.scope === 'global') ||
+    testablePrompts[0] ||
+    null;
 
   const latestVersion =
     globalPrompt?.latestVersion ||
@@ -2925,13 +3223,32 @@ function PromptTestingView() {
               </h2>
 
               <p>
+                {globalPrompt.scope === 'domain'
+                  ? `Domain Prompt (${globalPrompt.domainLabel || globalPrompt.domainKey}) · `
+                  : globalPrompt.scope === 'client'
+                    ? 'Client Prompt · '
+                    : 'Global Prompt · '}
                 Version {latestVersion.versionNumber}
               </p>
             </div>
 
-            <StatusBadge
-              value="Draft"
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {testablePrompts.length > 1 && (
+                <select
+                  className={styles.promptSwitcherSelect}
+                  value={globalPrompt.id}
+                  onChange={(e) => setSelectedPromptId(e.target.value)}
+                  aria-label="Select prompt to test"
+                >
+                  {testablePrompts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.scope === 'domain' ? `Domain: ${p.domainLabel || p.domainKey}` : p.scope.toUpperCase()}] {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <StatusBadge value="Draft" />
+            </div>
           </div>
 
           <div
@@ -3165,14 +3482,17 @@ function PromptTestingView() {
                             model.id
                           }
                         >
-                          {model.label}
+                          {model.label}{model.configured ? ' ✓ Configured' : ' (Needs API Key)'}
                         </option>
                       )
                     )}
                   </select>
 
                   <small>
-                    Choose which supported AI model runs this prompt test.
+                    Choose which LLM runs this prompt test. Manage API keys and add custom models in{' '}
+                    <Link href="/prompt-engineer/models" style={{ color: '#2563eb', fontWeight: 600 }}>
+                      Models &amp; APIs
+                    </Link>.
                   </small>
                 </label>
 
@@ -3654,14 +3974,17 @@ function PromptTestingView() {
                     model.id
                   }
                 >
-                  {model.label}
+                  {model.label}{model.configured ? ' ✓ Configured' : ' (Needs API Key)'}
                 </option>
               )
             )}
           </select>
 
           <small>
-            Testing and deployment use the model selected here.
+            Testing and deployment use the model selected here. Configure keys in{' '}
+            <Link href="/prompt-engineer/models" style={{ color: '#2563eb', fontWeight: 600 }}>
+              Models &amp; APIs
+            </Link>.
           </small>
         </label>
 
@@ -4234,41 +4557,113 @@ function SettingsPage() {
     await updateProfile({ emailNotifications: next });
   };
 
+  const initials = String(fullName || user?.name || user?.email || 'PE')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'PE';
+
   return (
     <>
       <PageHeading title="Profile & Settings" showCopy={false} />
       <div className={styles.settingsContainer}>
-        <h2>Personal Information</h2>
-        {profileNotice && <p style={{ color: '#1f56c6', fontSize: 13, fontWeight: 600 }}>{profileNotice}</p>}
-        <div className={styles.settingsForm}>
-          <div className={styles.fullField}>
-            <label className={styles.inputLabel}><span>Full Name</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
+        <section className={styles.profileIdentityCard}>
+          <div className={styles.profileAvatarBadge}>{initials}</div>
+          <div className={styles.profileIdentityMeta}>
+            <h2>{fullName || user?.name || 'Prompt Engineer'}</h2>
+            <p>{user?.email || 'prompt-engineer@applyloop.com'}</p>
           </div>
-          <div className={styles.fullField}>
-            <label className={styles.inputLabel}><span>Designation</span><input value="Prompt Engineer" readOnly /></label>
+          <span className={styles.profileRolePill}>Prompt Engineer</span>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <div className={styles.settingsCardHeader}>
+            <h2>Personal Information</h2>
+            <p>Keep your contact details and timezone up to date.</p>
           </div>
-          <label className={styles.inputLabel}><span>Email Address</span><input value={user?.email || ''} readOnly /></label>
-          <label className={styles.inputLabel}><span>Phone Number</span><input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-          <label className={styles.inputLabel}><span>Country</span><input value={country} onChange={(e) => setCountry(e.target.value)} /></label>
-          <label className={styles.inputLabel}><span>Timezone</span><input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
-        </div>
-        <PrimaryButton className={styles.saveSmall} onClick={handleSaveProfile}>Save Changes</PrimaryButton>
-        <h2 className={styles.settingsSectionTitle}>Security</h2>
-        {passwordNotice && <p style={{ color: '#1f56c6', fontSize: 13, fontWeight: 600 }}>{passwordNotice}</p>}
-        <div className={styles.securityFields}>
-          <label className={styles.inputLabel}><span>Current Password</span><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></label>
-          <label className={styles.inputLabel}><span>New Password</span><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></label>
-          <label className={styles.inputLabel}><span>Confirm New Password</span><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
-        </div>
-        <PrimaryButton className={styles.saveSmall} onClick={handleSavePassword}>Update Password</PrimaryButton>
-        <h2 className={styles.settingsSectionTitle}>Notification Preferences</h2>
-        <div className={styles.notificationList}>
-          <div>
-            <span><strong>Email Notifications</strong><small>Receive prompt test and deployment updates via email</small></span>
-            <Toggle on={emailNotifications} onClick={handleToggleEmail} />
+          {profileNotice && (
+            <div className={styles.settingsNotice}>{profileNotice}</div>
+          )}
+          <div className={styles.settingsForm}>
+            <label className={styles.inputLabel}>
+              <span>Full Name</span>
+              <input value={fullName} placeholder="Enter your full name" onChange={(e) => setFullName(e.target.value)} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Designation</span>
+              <input value="Prompt Engineer" readOnly className={styles.readOnlyInput} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Email Address</span>
+              <input value={user?.email || ''} readOnly className={styles.readOnlyInput} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Phone Number</span>
+              <input value={phone} placeholder="+1 (555) 000-0000" onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Country</span>
+              <input value={country} placeholder="e.g. United States" onChange={(e) => setCountry(e.target.value)} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Timezone</span>
+              <input value={timezone} placeholder="e.g. America/New_York" onChange={(e) => setTimezone(e.target.value)} />
+            </label>
           </div>
-        </div>
-        <div style={{ marginTop: 24 }}>
+          <div className={styles.settingsCardFooter}>
+            <PrimaryButton icon={FiSave} className={styles.saveSmall} onClick={handleSaveProfile}>
+              Save Changes
+            </PrimaryButton>
+          </div>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <div className={styles.settingsCardHeader}>
+            <h2>Security</h2>
+            <p>Update your password to keep your Prompt Engineer workspace secure.</p>
+          </div>
+          {passwordNotice && (
+            <div className={styles.settingsNotice}>{passwordNotice}</div>
+          )}
+          <div className={styles.securityFields}>
+            <label className={styles.inputLabel}>
+              <span>Current Password</span>
+              <input type="password" placeholder="Enter current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>New Password</span>
+              <input type="password" placeholder="Enter new password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            </label>
+            <label className={styles.inputLabel}>
+              <span>Confirm New Password</span>
+              <input type="password" placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+            </label>
+          </div>
+          <div className={styles.settingsCardFooter}>
+            <PrimaryButton icon={FiLock} className={styles.saveSmall} onClick={handleSavePassword}>
+              Update Password
+            </PrimaryButton>
+          </div>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <div className={styles.settingsCardHeader}>
+            <h2>Notification Preferences</h2>
+            <p>Control how you receive prompt testing and deployment alerts.</p>
+          </div>
+          <div className={styles.notificationList}>
+            <div>
+              <span>
+                <strong>Email Notifications</strong>
+                <small>Receive prompt test and deployment updates via email</small>
+              </span>
+              <Toggle on={emailNotifications} onClick={handleToggleEmail} />
+            </div>
+          </div>
+        </section>
+
+        <div style={{ marginTop: 8 }}>
           <OrgChartPanel />
         </div>
       </div>
@@ -4370,6 +4765,10 @@ export default function PromptEngineerPortal() {
         segments={segments}
       />
     );
+  } else if (
+    segments[0] === 'models'
+  ) {
+    page = <LlmProvidersPanel />;
   } else if (
     segments[0] === 'testing'
   ) {

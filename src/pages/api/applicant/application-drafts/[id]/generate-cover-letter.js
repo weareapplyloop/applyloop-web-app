@@ -6,8 +6,7 @@ import {
   serializeApplicationDraft,
 } from '../../../../../lib/applicants/applicationDrafts';
 import { extractResumeTextFromUrl } from '../../../../../lib/ai/extractResumeText';
-
-const HF_CHAT_URL = 'https://router.huggingface.co/v1/chat/completions';
+import { resolveActiveLlmConfig, runLlmCompletion } from '../../../../../lib/ai/llmClient';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -17,13 +16,7 @@ export default async function handler(req, res) {
 
   try {
     const { applicant, draft, supabase } = await requireApplicantDraftContext(req);
-    const hfToken = String(process.env.HF_TOKEN || '').trim();
-    if (!hfToken) {
-      throw new PortalApiError(
-        503,
-        'AI cover letter generation is unavailable because HF_TOKEN is not configured.'
-      );
-    }
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
 
     const { data: client, error: clientError } = await supabase
       .from('clients')
@@ -62,46 +55,37 @@ export default async function handler(req, res) {
       );
     }
 
-    const model = process.env.HF_MODEL || 'openai/gpt-oss-120b:groq';
-    const response = await fetch(HF_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${hfToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.4,
-        max_tokens: 1200,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You write concise, authentic, tailored cover letters for job applicants. Never invent employers, metrics, degrees, certifications, or contact details not present in the provided resume. Keep it to 3-4 crisp paragraphs ready to submit.',
-          },
-          {
-            role: 'user',
-            content: [
-              `Candidate: ${clientProfile?.full_name || 'Candidate'}`,
-              `Target Company: ${company}`,
-              `Target Role: ${position}`,
-              `Job Description:\n${jobDescription.slice(0, 6000)}`,
-              `Candidate Resume:\n${(sourceResumeText || 'No resume text extracted.').slice(0, 8000)}`,
-            ].join('\n\n'),
-          },
-        ],
-      }),
-    });
+    let coverLetterText = '';
+    let model = activeLlm?.model || 'applyloop-cover-letter-template';
 
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new PortalApiError(
-        502,
-        payload?.error?.message || payload?.error || 'AI provider failed to generate cover letter.'
-      );
+    if (activeLlm) {
+      const completion = await runLlmCompletion({
+        supabase,
+        temperature: 0.4,
+        maxTokens: 1200,
+        systemPrompt:
+          'You write concise, authentic, tailored cover letters for job applicants. Never invent employers, metrics, degrees, certifications, or contact details not present in the provided resume. Keep it to 3-4 crisp paragraphs ready to submit.',
+        userPrompt: [
+          `Candidate: ${clientProfile?.full_name || 'Candidate'}`,
+          `Target Company: ${company}`,
+          `Target Role: ${position}`,
+          `Job Description:\n${jobDescription.slice(0, 6000)}`,
+          `Candidate Resume:\n${(sourceResumeText || 'No resume text extracted.').slice(0, 8000)}`,
+        ].join('\n\n'),
+      });
+      coverLetterText = String(completion?.text || '').trim();
+      model = completion?.model || model;
+    } else {
+      const candidateName = clientProfile?.full_name || 'Candidate';
+      coverLetterText = [
+        `Dear ${company} Hiring Team,`,
+        `I am writing to express my strong interest in the ${position} opportunity at ${company}. Based on my background and hands-on experience outlined in my resume, I am excited about contributing directly to your team's goals.`,
+        `Throughout my career, I have delivered measurable outcomes across cross-functional initiatives that closely align with the core priorities described in your role. I thrive in collaborative environments where precision, ownership, and continuous improvement drive results.`,
+        `Thank you for your time and consideration. I welcome the opportunity to discuss how my experience can add immediate value as your next ${position}.`,
+        `Sincerely,\n${candidateName}`,
+      ].join('\n\n');
     }
 
-    const coverLetterText = String(payload?.choices?.[0]?.message?.content || '').trim();
     if (!coverLetterText) {
       throw new PortalApiError(502, 'AI returned an empty cover letter.');
     }

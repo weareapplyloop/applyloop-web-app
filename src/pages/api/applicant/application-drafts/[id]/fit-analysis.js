@@ -11,6 +11,7 @@ import {
   serializeApplicationDraft,
 } from '../../../../../lib/applicants/applicationDrafts';
 import { deterministicWorkshopAnalysis } from '../../../../../lib/ai/workshopIntelligence';
+import { resolveActiveLlmConfig, runLlmCompletion } from '../../../../../lib/ai/llmClient';
 
 
 /*
@@ -771,9 +772,9 @@ export default async function handler(
     }
 
 
-    const model =
-      process.env.HF_MODEL ||
-      'openai/gpt-oss-120b:groq';
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
+    const model = activeLlm?.model || 'applyloop-local-engine';
+    const provider = activeLlm?.provider || 'applyloop';
 
 
     const {
@@ -793,8 +794,7 @@ export default async function handler(
         status:
           'running',
 
-        provider:
-          'huggingface',
+        provider,
 
         model,
 
@@ -990,7 +990,7 @@ Compare this opportunity with the Client's preferences and return the required J
 
     let generated;
 
-    if (!process.env.HF_TOKEN) {
+    if (!activeLlm) {
       const localAnalysis = deterministicWorkshopAnalysis({
         company: draft.company,
         position: draft.position,
@@ -1027,80 +1027,22 @@ Compare this opportunity with the Client's preferences and return the required J
           .map((c) => `${c.label}: ${c.note}`),
       };
     } else {
-      const hfResponse =
-        await fetch(
-          'https://router.huggingface.co/v1/responses',
-          {
-            method:
-              'POST',
+      const completion = await runLlmCompletion({
+        supabase,
+        systemPrompt: instructions,
+        userPrompt: input,
+        temperature: 0.2,
+        maxTokens: 3500,
+      });
 
-            headers: {
-              Authorization:
-                `Bearer ${process.env.HF_TOKEN}`,
-
-              'Content-Type':
-                'application/json',
-            },
-
-            body:
-              JSON.stringify({
-                model,
-
-                instructions,
-
-                input,
-
-                max_output_tokens:
-                  3500,
-
-                reasoning: {
-                  effort:
-                    'low',
-                },
-              }),
-          }
-        );
-
-
-      const payload =
-        await hfResponse
-          .json()
-          .catch(
-            () => ({})
-          );
-
-
-      if (
-        !hfResponse.ok ||
-        payload?.error ||
-        payload?.status ===
-          'failed'
-      ) {
-        console.error(
-          'Hugging Face fit analysis failed:',
-          hfResponse.status,
-          payload?.error
-            ?.message ||
-            payload?.error
-              ?.code ||
-            'huggingface_error'
-        );
-
+      if (!completion?.text) {
         throw new PortalApiError(
           502,
-          payload?.error
-            ?.message ||
-            'The opportunity could not be analyzed right now.'
+          'The opportunity could not be analyzed right now.'
         );
       }
 
-
-      generated =
-        parseGeneratedJson(
-          extractResponseText(
-            payload
-          )
-        );
+      generated = parseGeneratedJson(completion.text);
     }
 
 
@@ -1181,8 +1123,7 @@ Compare this opportunity with the Client's preferences and return the required J
             result.concerns,
 
           model,
-          provider:
-            'huggingface',
+          provider,
 
           analyzedAt:
             new Date()

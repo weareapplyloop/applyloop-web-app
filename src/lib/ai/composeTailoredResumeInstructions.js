@@ -67,6 +67,11 @@ export function composeTailoredResumeInstructions({
       managedPrompt.globalPrompt
     );
 
+  const domainPromptText =
+    getPromptText(
+      managedPrompt.domainPrompt
+    );
+
   const clientSpecificPromptText =
     getPromptText(
       managedPrompt.clientSpecificPrompt
@@ -80,6 +85,7 @@ export function composeTailoredResumeInstructions({
   ) {
     composedInstructions = (
       clientSpecificPromptText ||
+      domainPromptText ||
       globalPromptText ||
       legacyInstructions
     );
@@ -91,10 +97,17 @@ export function composeTailoredResumeInstructions({
       globalPromptText ||
       legacyInstructions;
 
-    composedInstructions =
-      clientSpecificPromptText
-        ? `${baseInstructions}\n\nCLIENT-SPECIFIC INTERNAL INSTRUCTIONS:\n${clientSpecificPromptText}`
-        : baseInstructions;
+    const layers = [baseInstructions];
+
+    if (domainPromptText) {
+      layers.push(`DOMAIN-SPECIFIC INTERNAL INSTRUCTIONS:\n${domainPromptText}`);
+    }
+
+    if (clientSpecificPromptText) {
+      layers.push(`CLIENT-SPECIFIC INTERNAL INSTRUCTIONS:\n${clientSpecificPromptText}`);
+    }
+
+    composedInstructions = layers.join('\n\n');
   } else {
     throw new Error(
       'Unsupported managed prompt composition.'

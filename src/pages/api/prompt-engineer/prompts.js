@@ -41,6 +41,20 @@ function normalizeCreatePromptBody(body) {
       ? source.clientId.trim()
       : '';
 
+  const rawDomainKey =
+    typeof source.domainKey === 'string'
+      ? source.domainKey
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+      : '';
+
+  const rawDomainLabel =
+    typeof source.domainLabel === 'string'
+      ? source.domainLabel.trim().slice(0, 100)
+      : '';
+
   const rawComposition =
     typeof source.composition === 'string'
       ? source.composition
@@ -86,20 +100,43 @@ function normalizeCreatePromptBody(body) {
   if (
     ![
       'global',
+      'domain',
       'client',
     ].includes(scope)
   ) {
     throw new PortalApiError(
       400,
-      'Prompt scope must be global or client.'
+      'Prompt scope must be global, domain, or client.'
     );
   }
 
-  let clientId =
-    null;
+  let clientId = null;
+  let domainKey = null;
+  let domainLabel = null;
+  let composition = 'replace';
 
-  let composition =
-    'replace';
+  if (scope === 'domain') {
+    if (!rawDomainKey) {
+      throw new PortalApiError(
+        400,
+        'Select or enter a Domain for a Domain Prompt.'
+      );
+    }
+    domainKey = rawDomainKey;
+    domainLabel =
+      rawDomainLabel ||
+      rawDomainKey
+        .split('_')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+        .join(' ');
+    composition = rawComposition || 'extend';
+    if (!['extend', 'replace'].includes(composition)) {
+      throw new PortalApiError(
+        400,
+        'Domain prompt composition must be extend or replace.'
+      );
+    }
+  }
 
   if (scope === 'client') {
     if (!rawClientId) {
@@ -157,15 +194,12 @@ function normalizeCreatePromptBody(body) {
 
   return {
     name,
-
     description,
-
     promptText,
-
     scope,
-
     clientId,
-
+    domainKey,
+    domainLabel,
     composition,
   };
 }
@@ -187,6 +221,8 @@ async function listPrompts(
       workflow,
       scope,
       client_id,
+      domain_key,
+      domain_label,
       composition,
       created_at
     `)
@@ -359,6 +395,12 @@ async function listPrompts(
           clientId:
             template.client_id,
 
+          domainKey:
+            template.domain_key || null,
+
+          domainLabel:
+            template.domain_label || null,
+
           composition:
             template.composition,
 
@@ -424,6 +466,8 @@ async function createPrompt({
     promptText,
     scope,
     clientId,
+    domainKey,
+    domainLabel,
     composition,
   } = normalizeCreatePromptBody(
     req.body
@@ -494,6 +538,12 @@ async function createPrompt({
         'client_id',
         clientId
       );
+  } else if (scope === 'domain') {
+    existingQuery =
+      existingQuery.eq(
+        'domain_key',
+        domainKey
+      );
   }
 
   const {
@@ -520,7 +570,9 @@ async function createPrompt({
       error:
         scope === 'client'
           ? 'A tailored-resume prompt already exists for this Client.'
-          : 'The Global Internal Prompt already exists.',
+          : scope === 'domain'
+            ? `A Domain Prompt already exists for "${domainLabel}".`
+            : 'The Global Internal Prompt already exists.',
     });
   }
 
@@ -531,22 +583,14 @@ async function createPrompt({
     .from('ai_prompt_templates')
     .insert({
       name,
-
-      description:
-        description || '',
-
-      workflow:
-        'tailored_resume',
-
+      description: description || '',
+      workflow: 'tailored_resume',
       scope,
-
-      client_id:
-        clientId,
-
+      client_id: clientId,
+      domain_key: domainKey,
+      domain_label: domainLabel,
       composition,
-
-      created_by:
-        profile.id,
+      created_by: profile.id,
     })
     .select(`
       id,
@@ -555,6 +599,8 @@ async function createPrompt({
       workflow,
       scope,
       client_id,
+      domain_key,
+      domain_label,
       composition,
       created_at
     `)

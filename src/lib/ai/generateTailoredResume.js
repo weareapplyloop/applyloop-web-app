@@ -14,6 +14,10 @@ import {
   parseResumeTextToTemplate,
 } from '../resumes/applyloopResumeTemplate';
 import { deterministicWorkshopAnalysis } from './workshopIntelligence';
+import {
+  resolveActiveLlmConfig,
+  runLlmCompletion,
+} from './llmClient';
 
 function extractResponseText(
   payload
@@ -143,7 +147,9 @@ export async function generateTailoredResumeText({
   modelId = null,
   factualValidationMode = 'enforce',
 }) {
-  if (!process.env.HF_TOKEN) {
+  const activeLlm = await resolveActiveLlmConfig({ modelId });
+
+  if (!activeLlm) {
     // Deterministic truthful tailoring into ApplyLoop's exact Master Resume Template
     // (preserves 100% factual accuracy while surfacing JD-aligned skills & bullets first)
     const baseText =
@@ -402,184 +408,55 @@ ${
 
   const selectedModel =
     resolveTailoredResumeModel(
-      modelId
+      modelId || (activeLlm ? `${activeLlm.provider}:${activeLlm.model}` : null)
     );
 
-  /*
-   * Keep Prompt Engineer-facing model identity
-   * separate from internal provider routing.
-   */
   const model =
     selectedModel.id;
 
-  const requestModel =
-    selectedModel.requestModel;
+  const targetModelForLlm =
+    modelId
+      ? selectedModel.requestModel || modelId
+      : `${activeLlm.provider}:${activeLlm.model}`;
 
-
-  /*
-   * Safe provider diagnostics.
-   *
-   * Never log prompt contents, resume contents,
-   * job descriptions, tokens, or authorization
-   * headers.
-   */
   console.log(
     'Tailored resume AI request:',
     {
       model,
+      provider: activeLlm.provider,
       instructionChars:
         instructions.length,
       inputChars:
         input.length,
       maxOutputTokens:
         7000,
-      reasoningEffort:
-        'medium',
-      wireApi:
-        'chat-completions',
     }
   );
 
-  const response =
-    await fetch(
-      'https://router.huggingface.co/v1/chat/completions',
-      {
-        method:
-          'POST',
-
-        headers: {
-          Authorization:
-            `Bearer ${process.env.HF_TOKEN}`,
-
-          'Content-Type':
-            'application/json',
-        },
-
-        body:
-          JSON.stringify({
-            model:
-              requestModel,
-
-            messages: [
-              {
-                role:
-                  'system',
-
-                content:
-                  instructions,
-              },
-
-              {
-                role:
-                  'user',
-
-                content:
-                  input,
-              },
-            ],
-
-            max_tokens:
-              7000,
-
-            reasoning_effort:
-              'medium',
-          }),
-      }
+  let completion;
+  try {
+    completion = await runLlmCompletion({
+      modelId: targetModelForLlm,
+      systemPrompt: instructions,
+      userPrompt: input,
+      temperature: 0.25,
+      maxTokens: 7000,
+    });
+  } catch (err) {
+    console.error('Tailored resume AI provider failure:', {
+      model,
+      provider: activeLlm.provider,
+      message: err?.message || 'Unknown provider error',
+    });
+    const error = new Error(
+      err?.message || 'The tailored resume could not be generated right now.'
     );
-
-
-  const payload =
-    await response
-      .json()
-      .catch(
-        () => ({})
-      );
-
-
-  console.log(
-    'Tailored resume AI response metadata:',
-    {
-      status:
-        response.status,
-
-      finishReason:
-        payload?.choices?.[0]
-          ?.finish_reason ||
-        null,
-
-      promptTokens:
-        payload?.usage
-          ?.prompt_tokens ??
-        null,
-
-      completionTokens:
-        payload?.usage
-          ?.completion_tokens ??
-        null,
-
-      reasoningTokens:
-        payload?.usage
-          ?.completion_tokens_details
-          ?.reasoning_tokens ??
-        null,
-
-      totalTokens:
-        payload?.usage
-          ?.total_tokens ??
-        null,
-    }
-  );
-
-  if (
-    !response.ok ||
-    payload?.error ||
-    payload?.status ===
-      'failed'
-  ) {
-    const message =
-      payload?.error
-        ?.message ||
-      payload?.error ||
-      payload?.message ||
-      'The tailored resume could not be generated right now.';
-
-    console.error(
-      'Tailored resume AI provider failure:',
-      {
-        status:
-          response.status,
-        statusText:
-          response.statusText,
-        model,
-        providerMessage:
-          typeof message ===
-          'string'
-            ? message
-            : 'Unknown provider error',
-      }
-    );
-
-    const error =
-      new Error(
-        typeof message ===
-        'string'
-          ? message
-          : 'The tailored resume could not be generated right now.'
-      );
-
     error.statusCode = 502;
-
     throw error;
   }
 
-
   const resumeText =
-    cleanGeneratedResume(
-      extractResponseText(
-        payload
-      )
-    );
-
+    cleanGeneratedResume(completion?.text || '');
 
   if (!resumeText) {
     const error =
@@ -592,7 +469,6 @@ ${
     throw error;
   }
 
-
   const factValidation = applyGeneratedResumeFactsPolicy({
     sourceResumeText,
     generatedResumeText: resumeText,
@@ -603,10 +479,9 @@ ${
     resumeText,
     factValidation,
 
-    model,
+    model: completion?.model || model,
 
-    provider:
-      'huggingface',
+    provider: completion?.provider || activeLlm.provider,
 
     generatedAt:
       new Date()

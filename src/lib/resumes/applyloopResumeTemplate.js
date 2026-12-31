@@ -434,9 +434,9 @@ export function formatTemplateDataToPlainText(rawData = {}) {
 }
 
 /**
- * Optionally uses Hugging Face LLM (when HF_TOKEN is configured) to clean and format
- * an uploaded resume strictly into ApplyLoop's Master Template JSON without inventing facts,
- * with automatic fallback to the deterministic parser.
+ * Optionally uses the active configured LLM provider (from Models & APIs or env)
+ * to clean and format an uploaded resume strictly into ApplyLoop's Master Template JSON
+ * without inventing facts, with automatic fallback to the deterministic parser.
  */
 export async function structureResumeWithTemplate({
   rawText,
@@ -445,7 +445,7 @@ export async function structureResumeWithTemplate({
 }) {
   const fallback = parseResumeTextToTemplate(rawText, clientInfo);
 
-  if (!process.env.HF_TOKEN || !String(rawText || '').trim()) {
+  if (!String(rawText || '').trim()) {
     return {
       templateData: fallback,
       plainText: formatTemplateDataToPlainText(fallback),
@@ -454,7 +454,7 @@ export async function structureResumeWithTemplate({
   }
 
   try {
-    const model = process.env.HF_MODEL || 'openai/gpt-oss-120b:groq';
+    const { runLlmCompletion } = await import('../ai/llmClient.js');
     const systemPrompt = `You format an existing candidate resume into ApplyLoop's Master Resume Template JSON.
 STRICT RULES:
 - Preserve ALL factual employers, titles, dates, education, certifications, metrics, and skills from the SOURCE RESUME.
@@ -485,44 +485,38 @@ ${targetNotes ? `\nADMIN TAILORING NOTES:\n${targetNotes}` : ''}
 SOURCE RESUME:
 ${String(rawText || '').slice(0, 20000)}`;
 
-    const response = await fetch('https://router.huggingface.co/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.HF_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.15,
-        max_tokens: 3500,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
+    const llmResult = await runLlmCompletion({
+      systemPrompt,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 3500,
     });
 
-    const payload = await response.json().catch(() => ({}));
-    const text = String(payload?.choices?.[0]?.message?.content || '').trim();
-    const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (response.ok && start !== -1 && end !== -1) {
-      const parsed = JSON.parse(cleaned.slice(start, end + 1));
-      const normalized = normalizeTemplateData({
-        ...fallback,
-        ...parsed,
-        fullName: parsed.fullName || fallback.fullName,
-        email: parsed.email || fallback.email,
-        phone: parsed.phone || fallback.phone,
-        linkedin: parsed.linkedin || fallback.linkedin,
-      });
-      return {
-        templateData: normalized,
-        plainText: formatTemplateDataToPlainText(normalized),
-        mode: 'ai_template',
-        model,
-      };
+    if (llmResult?.text) {
+      const cleaned = String(llmResult.text || '')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const start = cleaned.indexOf('{');
+      const end = cleaned.lastIndexOf('}');
+      if (start !== -1 && end !== -1) {
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        const normalized = normalizeTemplateData({
+          ...fallback,
+          ...parsed,
+          fullName: parsed.fullName || fallback.fullName,
+          email: parsed.email || fallback.email,
+          phone: parsed.phone || fallback.phone,
+          linkedin: parsed.linkedin || fallback.linkedin,
+        });
+        return {
+          templateData: normalized,
+          plainText: formatTemplateDataToPlainText(normalized),
+          mode: 'ai_template',
+          provider: llmResult.provider,
+          model: llmResult.model,
+        };
+      }
     }
   } catch (err) {
     console.warn('AI template structuring fallback triggered:', err?.message || err);

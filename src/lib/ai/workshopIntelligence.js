@@ -11,6 +11,8 @@
  * to a fast, deterministic NLP analyzer so the workflow always runs reliably.
  */
 
+import { runLlmCompletion } from './llmClient.js';
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'will', 'you', 'your',
   'our', 'have', 'has', 'had', 'not', 'but', 'all', 'any', 'can', 'who', 'what', 'when',
@@ -412,26 +414,13 @@ export function deterministicWorkshopAnalysis({
 export async function analyzeWorkshopMatchAndJD(params) {
   const base = deterministicWorkshopAnalysis(params);
 
-  if (!process.env.HF_TOKEN || String(params.jobDescription || '').trim().length < 60) {
+  if (String(params.jobDescription || '').trim().length < 60) {
     return { ...base, mode: 'instant_analyzer' };
   }
 
   try {
-    const model = process.env.HF_MODEL || 'openai/gpt-oss-120b:groq';
-    const response = await fetch('https://router.huggingface.co/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.HF_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: 2200,
-        messages: [
-          {
-            role: 'system',
-            content: `You are ApplyLoop's concise Job Match & Job Description Decomposition engine.
+    const llmResult = await runLlmCompletion({
+      systemPrompt: `You are ApplyLoop's concise Job Match & Job Description Decomposition engine.
 Decompose the Job Description, extract and rank the top 12-16 most important keywords/skills by hiring impact, and compute concise scores.
 Return ONLY valid JSON:
 {
@@ -447,24 +436,22 @@ Return ONLY valid JSON:
     { "rank": 1, "keyword": "Exact term", "category": "Core Skill|Tool/Tech|Domain|Compliance/Standard|Leadership|Qualification", "priority": "Critical|High|Supporting", "inResume": true }
   ]
 }`,
-          },
-          {
-            role: 'user',
-            content: `ROLE: ${params.position || 'Not stated'} at ${params.company || 'Not stated'} (${params.location || 'Not stated'})
+      userPrompt: `ROLE: ${params.position || 'Not stated'} at ${params.company || 'Not stated'} (${params.location || 'Not stated'})
 CLIENT PREFERENCES: Roles=${(params.clientProfile?.targetRoles || []).slice(0, 8).join(', ')}; WorkMode=${params.clientProfile?.workType || ''}; Sponsorship=${params.clientProfile?.sponsorship || ''}; Salary=${params.clientProfile?.salaryExpectation || ''}
 JOB DESCRIPTION:\n${String(params.jobDescription || '').slice(0, 9000)}
 CLIENT RESUME:\n${String(params.resumeText || '').slice(0, 9000)}`,
-          },
-        ],
-      }),
+      temperature: 0.1,
+      maxTokens: 2200,
     });
 
-    const payload = await response.json().catch(() => ({}));
-    const content = String(payload?.choices?.[0]?.message?.content || '').trim();
-    const cleaned = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    if (!llmResult?.text) {
+      return { ...base, mode: 'instant_analyzer' };
+    }
+
+    const cleaned = String(llmResult.text || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
-    if (response.ok && start !== -1 && end !== -1) {
+    if (start !== -1 && end !== -1) {
       const parsed = JSON.parse(cleaned.slice(start, end + 1));
       const rankedKeywords = Array.isArray(parsed.rankedKeywords) && parsed.rankedKeywords.length > 0
         ? parsed.rankedKeywords.slice(0, 18).map((k, idx) => ({
@@ -482,7 +469,8 @@ CLIENT RESUME:\n${String(params.resumeText || '').slice(0, 9000)}`,
 
       return {
         mode: 'llm_analyzer',
-        model,
+        provider: llmResult.provider,
+        model: llmResult.model,
         matchSummary: {
           jobMatchScore: clamp(parsed.jobMatchScore, base.matchSummary.jobMatchScore),
           jdMatchScore: clamp(parsed.jdMatchScore, base.matchSummary.jdMatchScore),

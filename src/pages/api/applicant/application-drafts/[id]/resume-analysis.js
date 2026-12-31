@@ -20,6 +20,7 @@ import {
   extractResumeTextFromUrl,
 } from '../../../../../lib/ai/extractResumeText';
 import { deterministicWorkshopAnalysis } from '../../../../../lib/ai/workshopIntelligence';
+import { resolveActiveLlmConfig, runLlmCompletion } from '../../../../../lib/ai/llmClient';
 
 
 function getDraftId(req) {
@@ -493,9 +494,9 @@ export default async function handler(
     }
 
 
-    const model =
-      process.env.HF_MODEL ||
-      'openai/gpt-oss-120b:groq';
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
+    const model = activeLlm?.model || 'applyloop-local-engine';
+    const provider = activeLlm?.provider || 'applyloop';
 
 
     const fingerprint =
@@ -544,8 +545,7 @@ export default async function handler(
         status:
           'running',
 
-        provider:
-          'huggingface',
+        provider,
 
         model,
 
@@ -759,7 +759,7 @@ Analyze the tailored resume using the required JSON structure.
 
     let rawAnalysis;
 
-    if (!process.env.HF_TOKEN) {
+    if (!activeLlm) {
       const local = deterministicWorkshopAnalysis({
         company: draft.company,
         position: draft.position,
@@ -771,76 +771,29 @@ Analyze the tailored resume using the required JSON structure.
       const missing = (local.jdDecomposition.rankedKeywords || []).filter((k) => !k.inResume).map((k) => k.keyword);
       rawAnalysis = {
         summary: local.matchSummary.verdict,
-        strengths: matched.slice(0, 6).map((k) => `Demonstrates supported keyword: ${k}`),
-        gaps: missing.slice(0, 6).map((k) => `JD requests "${k}" — verify if client has truthful evidence to include`),
-        evidenceNotes: ['Tailored resume verified against client source resume without inventing unsupported experience.'],
+        strongMatches: matched.slice(0, 6).map((k) => `Demonstrates supported keyword: ${k}`),
+        missingOrWeakEvidence: missing.slice(0, 6).map((k) => `JD requests "${k}" — verify if client has truthful evidence to include`),
+        keywordCoverage: { matched: matched.slice(0, 14), missingImportant: missing.slice(0, 10) },
+        evidenceRisks: [],
         recommendations: missing.slice(0, 4).map((k) => `Surface truthful experience relevant to ${k} if present in source history.`),
       };
     } else {
-      const hfResponse =
-        await fetch(
-          'https://router.huggingface.co/v1/responses',
-          {
-            method:
-              'POST',
+      const completion = await runLlmCompletion({
+        supabase,
+        systemPrompt: instructions,
+        userPrompt: input,
+        temperature: 0.2,
+        maxTokens: 4000,
+      });
 
-            headers: {
-              Authorization:
-                `Bearer ${process.env.HF_TOKEN}`,
-
-              'Content-Type':
-                'application/json',
-            },
-
-            body:
-              JSON.stringify({
-                model,
-
-                instructions,
-
-                input,
-
-                max_output_tokens:
-                  4000,
-
-                reasoning: {
-                  effort:
-                    'low',
-                },
-              }),
-          }
-        );
-
-
-      const payload =
-        await hfResponse
-          .json()
-          .catch(
-            () => ({})
-          );
-
-
-      if (
-        !hfResponse.ok ||
-        payload?.error ||
-        payload?.status ===
-          'failed'
-      ) {
+      if (!completion?.text) {
         throw new PortalApiError(
           502,
-          payload?.error
-            ?.message ||
-            'Resume Analysis could not be completed right now.'
+          'Resume Analysis could not be completed right now.'
         );
       }
 
-
-      rawAnalysis =
-        parseGeneratedJson(
-          extractResponseText(
-            payload
-          )
-        );
+      rawAnalysis = parseGeneratedJson(completion.text);
     }
 
 

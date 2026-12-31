@@ -1,0 +1,347 @@
+/**
+ * Unified Multi-Provider LLM Client for ApplyLoop.
+ *
+ * Supports:
+ * - OpenAI (Chat Completions)
+ * - Anthropic Claude (Messages API)
+ * - Google Gemini (generateContent API)
+ * - Groq (OpenAI-compatible)
+ * - Hugging Face Router (OpenAI-compatible)
+ * - OpenRouter (OpenAI-compatible)
+ * - Custom OpenAI-compatible endpoints
+ *
+ * Resolves credentials from `public.ai_llm_providers` first, then falls back to
+ * environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+ * `GROQ_API_KEY`, `HF_TOKEN`, `OPENROUTER_API_KEY`).
+ */
+
+export const PROVIDER_CATALOG = [
+  {
+    key: 'openai',
+    label: 'OpenAI',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    models: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3-mini'],
+    envKey: 'OPENAI_API_KEY',
+  },
+  {
+    key: 'anthropic',
+    label: 'Anthropic Claude',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-3-7-sonnet-latest',
+    models: ['claude-3-7-sonnet-latest', 'claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest'],
+    envKey: 'ANTHROPIC_API_KEY',
+  },
+  {
+    key: 'gemini',
+    label: 'Google Gemini',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    defaultModel: 'gemini-2.5-flash',
+    models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+    envKey: 'GEMINI_API_KEY',
+  },
+  {
+    key: 'groq',
+    label: 'Groq',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+    models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'deepseek-r1-distill-llama-70b'],
+    envKey: 'GROQ_API_KEY',
+  },
+  {
+    key: 'huggingface',
+    label: 'Hugging Face Router',
+    defaultBaseUrl: 'https://router.huggingface.co/v1',
+    defaultModel: 'openai/gpt-oss-120b:groq',
+    models: ['openai/gpt-oss-120b:groq', 'openai/gpt-oss-20b:groq', 'Qwen/Qwen2.5-72B-Instruct', 'meta-llama/Llama-3.3-70B-Instruct'],
+    envKey: 'HF_TOKEN',
+  },
+  {
+    key: 'openrouter',
+    label: 'OpenRouter',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+    models: ['openai/gpt-4o-mini', 'anthropic/claude-3.7-sonnet', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
+    envKey: 'OPENROUTER_API_KEY',
+  },
+  {
+    key: 'custom',
+    label: 'Custom OpenAI-Compatible API',
+    defaultBaseUrl: '',
+    defaultModel: 'custom-model',
+    models: [],
+    envKey: 'CUSTOM_LLM_API_KEY',
+  },
+];
+
+function inferProviderFromModelId(modelId = '') {
+  const m = String(modelId || '').trim().toLowerCase();
+  if (!m) return null;
+  if (m.includes(':')) {
+    const prefix = m.split(':')[0];
+    if (PROVIDER_CATALOG.some((p) => p.key === prefix)) return prefix;
+    // e.g. openai/gpt-oss-120b:groq -> huggingface router
+    return 'huggingface';
+  }
+  if (m.startsWith('claude')) return 'anthropic';
+  if (m.startsWith('gemini')) return 'gemini';
+  if (m.startsWith('gpt-4') || m.startsWith('o1') || m.startsWith('o3') || m.startsWith('o4')) return 'openai';
+  if (m.startsWith('llama-') || m.startsWith('deepseek-')) return 'groq';
+  return null;
+}
+
+function stripProviderPrefix(modelId = '') {
+  const raw = String(modelId || '').trim();
+  const idx = raw.indexOf(':');
+  if (idx > 0) {
+    const prefix = raw.slice(0, idx).toLowerCase();
+    if (PROVIDER_CATALOG.some((p) => p.key === prefix)) {
+      return raw.slice(idx + 1).trim();
+    }
+  }
+  return raw;
+}
+
+export async function resolveActiveLlmConfig({ supabase = null, modelId = null } = {}) {
+  let dbRows = [];
+  try {
+    let client = supabase;
+    if (!client) {
+      const mod = await import('../supabase/server.js');
+      client = mod.createAdminClient();
+    }
+    const { data } = await client
+      .from('ai_llm_providers')
+      .select('provider_key, display_name, api_key, base_url, default_model, enabled_models, is_enabled, is_default')
+      .order('is_default', { ascending: false });
+    dbRows = data || [];
+  } catch {
+    dbRows = [];
+  }
+
+  const rowMap = new Map(dbRows.map((r) => [r.provider_key, r]));
+  const requestedProvider = inferProviderFromModelId(modelId);
+  const cleanRequestedModel = stripProviderPrefix(modelId);
+
+  const buildCandidate = (key) => {
+    const meta = PROVIDER_CATALOG.find((p) => p.key === key);
+    if (!meta) return null;
+    const db = rowMap.get(key);
+    const apiKey = String(db?.api_key || process.env[meta.envKey] || '').trim();
+    if (!apiKey) return null;
+    const isExplicitlyDisabled = db && db.is_enabled === false && !process.env[meta.envKey];
+    if (isExplicitlyDisabled) return null;
+    return {
+      providerKey: key,
+      displayName: db?.display_name || meta.label,
+      apiKey,
+      baseUrl: String(db?.base_url || meta.defaultBaseUrl || '').replace(/\/+$/, ''),
+      model:
+        (requestedProvider === key && cleanRequestedModel) ||
+        db?.default_model ||
+        meta.defaultModel,
+    };
+  };
+
+  // 1. If a specific model's provider has a key configured, use it
+  if (requestedProvider) {
+    const matched = buildCandidate(requestedProvider);
+    if (matched) return matched;
+  }
+
+  // 2. Otherwise use the DB-marked default provider if configured
+  const dbDefault = dbRows.find((r) => r.is_default && r.is_enabled && r.api_key);
+  if (dbDefault) {
+    return {
+      providerKey: dbDefault.provider_key,
+      displayName: dbDefault.display_name,
+      apiKey: String(dbDefault.api_key).trim(),
+      baseUrl: String(dbDefault.base_url || '').replace(/\/+$/, ''),
+      model: cleanRequestedModel && !requestedProvider
+        ? cleanRequestedModel
+        : dbDefault.default_model,
+    };
+  }
+
+  // 3. Otherwise pick the first enabled provider with a valid API key (DB or env)
+  for (const meta of PROVIDER_CATALOG) {
+    const candidate = buildCandidate(meta.key);
+    if (candidate) return candidate;
+  }
+
+  return null;
+}
+
+export async function callProviderDirectly({
+  providerKey,
+  apiKey,
+  baseUrl = '',
+  model,
+  systemPrompt = '',
+  userPrompt = '',
+  temperature = 0.2,
+  maxTokens = 3000,
+}) {
+  const key = String(apiKey || '').trim();
+  if (!key) {
+    const err = new Error(`No API key configured for ${providerKey}.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const meta = PROVIDER_CATALOG.find((p) => p.key === providerKey) || PROVIDER_CATALOG[0];
+  const resolvedBase = String(baseUrl || meta.defaultBaseUrl || '').replace(/\/+$/, '');
+  const resolvedModel = String(model || meta.defaultModel || '').trim();
+
+  // Anthropic Messages API
+  if (providerKey === 'anthropic') {
+    const res = await fetch(`${resolvedBase || 'https://api.anthropic.com/v1'}/messages`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: resolvedModel,
+        max_tokens: maxTokens,
+        temperature,
+        ...(systemPrompt ? { system: systemPrompt } : {}),
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(payload?.error?.message || `Anthropic API error (${res.status}).`);
+      err.statusCode = res.status >= 400 && res.status < 500 ? 400 : 502;
+      throw err;
+    }
+    const text = (payload?.content || [])
+      .filter((b) => b?.type === 'text')
+      .map((b) => b.text)
+      .join('\n')
+      .trim();
+    return { text, model: payload?.model || resolvedModel, provider: 'anthropic' };
+  }
+
+  // Google Gemini generateContent API
+  if (providerKey === 'gemini') {
+    const endpoint = `${resolvedBase || 'https://generativelanguage.googleapis.com/v1beta'}/models/${encodeURIComponent(
+      resolvedModel
+    )}:generateContent?key=${encodeURIComponent(key)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(systemPrompt
+          ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+          : {}),
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature,
+          maxOutputTokens: maxTokens,
+        },
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(payload?.error?.message || `Gemini API error (${res.status}).`);
+      err.statusCode = res.status >= 400 && res.status < 500 ? 400 : 502;
+      throw err;
+    }
+    const text = (payload?.candidates?.[0]?.content?.parts || [])
+      .map((p) => p?.text || '')
+      .join('\n')
+      .trim();
+    return { text, model: resolvedModel, provider: 'gemini' };
+  }
+
+  // OpenAI / Groq / Hugging Face Router / OpenRouter / Custom OpenAI-Compatible Chat Completions
+  if (!resolvedBase) {
+    const err = new Error('Base URL is required for custom API providers.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const endpoint = resolvedBase.endsWith('/chat/completions')
+    ? resolvedBase
+    : `${resolvedBase}/chat/completions`;
+
+  const headers = {
+    Authorization: `Bearer ${key}`,
+    'Content-Type': 'application/json',
+  };
+  if (providerKey === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://applyloop.app';
+    headers['X-Title'] = 'ApplyLoop';
+  }
+
+  const messages = [];
+  if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+  messages.push({ role: 'user', content: userPrompt });
+
+  const body = {
+    model: resolvedModel,
+    messages,
+    max_tokens: maxTokens,
+  };
+  // OpenAI reasoning models (o1/o3) reject custom temperature
+  if (!/^o[134]/i.test(resolvedModel)) {
+    body.temperature = temperature;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(
+      payload?.error?.message ||
+        (typeof payload?.error === 'string' ? payload.error : '') ||
+        `${meta.label} API error (${res.status}).`
+    );
+    err.statusCode = res.status >= 400 && res.status < 500 ? 400 : 502;
+    throw err;
+  }
+
+  const chatContent = payload?.choices?.[0]?.message?.content;
+  const text = Array.isArray(chatContent)
+    ? chatContent.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\n').trim()
+    : String(chatContent || '').trim();
+
+  return {
+    text,
+    model: payload?.model || resolvedModel,
+    provider: providerKey,
+  };
+}
+
+/**
+ * Runs a completion using the configured active LLM provider (from DB or env).
+ * Returns null if no provider API key is configured anywhere so callers can cleanly fall back.
+ */
+export async function runLlmCompletion({
+  supabase = null,
+  modelId = null,
+  systemPrompt = '',
+  userPrompt = '',
+  temperature = 0.2,
+  maxTokens = 3000,
+}) {
+  const config = await resolveActiveLlmConfig({ supabase, modelId });
+  if (!config) return null;
+
+  return callProviderDirectly({
+    providerKey: config.providerKey,
+    apiKey: config.apiKey,
+    baseUrl: config.baseUrl,
+    model: config.model,
+    systemPrompt,
+    userPrompt,
+    temperature,
+    maxTokens,
+  });
+}

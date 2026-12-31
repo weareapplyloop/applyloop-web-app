@@ -22,6 +22,7 @@ import {
 import { createClient } from '../../lib/supabase/client';
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import LlmProvidersPanel from '../prompt-engineer/LlmProvidersPanel';
 import { AxisLineChart } from './OwnerCharts';
 import styles from './OwnerPortal.module.css';
 
@@ -130,11 +131,14 @@ export function PromptSystemPage() {
         <div>
           <h3>Managed Prompt Governance</h3>
           <p>
-            <strong>1. Draft:</strong> Prompt Engineers author global or client templates →{' '}
+            <strong>1. Draft:</strong> Prompt Engineers author Global, Domain, or Client templates →{' '}
             <strong>2. Test:</strong> Run live resume generation with factual-integrity verification →{' '}
             <strong>3. Approve &amp; Deploy:</strong> Push approved versions to production.
           </p>
         </div>
+      </div>
+      <div style={{ marginBottom: 20 }}>
+        <LlmProvidersPanel />
       </div>
       <Card className={styles.promptTableCard}>
         <h2 className={styles.sectionTitle}>Managed Prompt Templates</h2>
