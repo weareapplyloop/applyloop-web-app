@@ -65,7 +65,7 @@ function getApplicationOrigin(
   return {
     origin: 'shared',
     originLabel:
-      'Shared Opportunity',
+      'Shared Job Link',
   };
 }
 
@@ -381,6 +381,10 @@ export default async function handler(
         )
       );
 
+    const applicationsById = new Map(
+      applications.map((app) => [app.id, app])
+    );
+
     const jobRequestsById =
       new Map(
         jobRequests.map(
@@ -512,8 +516,18 @@ export default async function handler(
             ageHours >= 48
           ) {
             attentionReason =
-              'In review for 48+ hours without conversion.';
+              'In review for 48+ hours without an application submitted.';
           }
+
+          const linkedApp = opportunity.converted_application_id
+            ? applicationsById.get(opportunity.converted_application_id)
+            : null;
+
+          const resolvedApplicant = targetedApplicant
+            ? getProfileName(profilesById, targetedApplicant.user_id, 'Applicant')
+            : linkedApp?.created_by
+              ? getProfileName(profilesById, linkedApp.created_by, 'Applicant')
+              : 'Client queue';
 
           return {
             id:
@@ -536,19 +550,14 @@ export default async function handler(
                     'Client'
                   )
                 : 'Client',
-            applicant:
-              targetedApplicant
-                ? getProfileName(
-                    profilesById,
-                    targetedApplicant.user_id,
-                    'Applicant'
-                  )
-                : 'Client queue',
+            applicant: resolvedApplicant,
             company:
               opportunity.job_company ||
+              linkedApp?.company ||
               '',
             position:
               opportunity.job_position ||
+              linkedApp?.position ||
               '',
             location:
               opportunity.job_location ||

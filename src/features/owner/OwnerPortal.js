@@ -4339,13 +4339,13 @@ function formatOperationsAge(value) {
 }
 
 function formatOpportunityStatus(value) {
-  return String(value || 'unknown')
+  const clean = String(value || 'unknown').toLowerCase();
+  if (clean === 'converted' || clean === 'completed') return 'Applied';
+  if (clean === 'in_review') return 'In Review';
+  if (clean === 'new' || clean === 'pending') return 'Queued';
+  return clean
     .replace(/_/g, ' ')
-    .replace(
-      /\b\w/g,
-      (letter) =>
-        letter.toUpperCase()
-    );
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function OperationsOpportunityTable({
@@ -4371,11 +4371,11 @@ function OperationsOpportunityTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="w-full">
       <table className={styles.table}>
         <thead>
           <tr>
-            <th>CLIENT / ROLE</th>
+            <th>CLIENT / JOB LINK</th>
             <th>APPLICANT / QUEUE</th>
             <th>STATUS</th>
             <th>SOURCE</th>
@@ -4389,21 +4389,38 @@ function OperationsOpportunityTable({
 
         <tbody>
           {opportunities.map(
-            (opportunity) => (
+            (opportunity) => {
+              const roleSummary =
+                opportunity.company || opportunity.position
+                  ? `${opportunity.company || 'Company'}${
+                      opportunity.position ? ` — ${opportunity.position}` : ''
+                    }`
+                  : opportunity.jobUrl
+                    ? opportunity.jobUrl.replace(/^https?:\/\/(?:www\.)?/i, '').slice(0, 64)
+                    : 'Shared Job Link';
+
+              return (
               <tr key={opportunity.id}>
                 <td>
-                  <div className="min-w-[220px]">
+                  <div>
                     <strong className="block text-sm text-slate-900">
                       {opportunity.client}
                     </strong>
 
-                    <span className="mt-1 block text-xs text-slate-500">
-                      {opportunity.company ||
-                        'Opportunity'}
-                      {' — '}
-                      {opportunity.position ||
-                        'Role not specified'}
-                    </span>
+                    {opportunity.jobUrl ? (
+                      <a
+                        href={opportunity.jobUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 block break-all text-xs text-blue-600 hover:underline"
+                      >
+                        {roleSummary}
+                      </a>
+                    ) : (
+                      <span className="mt-1 block text-xs text-slate-500">
+                        {roleSummary}
+                      </span>
+                    )}
                   </div>
                 </td>
 
@@ -4437,7 +4454,7 @@ function OperationsOpportunityTable({
                 <td>
                   <span className="text-sm font-medium text-slate-700">
                     {opportunity.originLabel ||
-                      'Shared Opportunity'}
+                      'Shared Job Link'}
                   </span>
                 </td>
 
@@ -4449,14 +4466,15 @@ function OperationsOpportunityTable({
 
                 {showAttention ? (
                   <td>
-                    <span className="block min-w-[230px] text-sm font-medium text-amber-700">
+                    <span className="block text-sm font-medium text-amber-700">
                       {opportunity.attentionReason ||
-                        'Review this opportunity.'}
+                        'Review this job link.'}
                     </span>
                   </td>
                 ) : null}
               </tr>
-            )
+              );
+            }
           )}
         </tbody>
       </table>
@@ -4718,26 +4736,26 @@ function OwnerAnalyticsReportsPage() {
         <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div>
             <h2 className="text-lg font-bold text-slate-950">
-              Opportunity Health
+              Job Link Pipeline
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
-              Platform-wide movement from shared opportunities into recorded applications.
+              Platform-wide movement from submitted job links into recorded applications.
             </p>
           </div>
 
           <div className="mt-6 space-y-4">
             {[
               [
-                'Total Opportunities',
+                'Total Job Links',
                 summary.totalOpportunities,
               ],
               [
-                'Converted Opportunities',
+                'Applied Job Links',
                 summary.convertedOpportunities,
               ],
               [
-                'Open Opportunities',
+                'Pending Job Links',
                 summary.openOpportunities,
               ],
               [
@@ -4768,7 +4786,7 @@ function OwnerAnalyticsReportsPage() {
 
           <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
-              Opportunity Conversion
+              Job Link Completion
             </p>
 
             <div className="mt-2 flex items-end justify-between gap-4">
@@ -4783,8 +4801,7 @@ function OwnerAnalyticsReportsPage() {
               </strong>
 
               <span className="text-right text-xs text-blue-700">
-                Linked Applications /
-                Opportunities
+                Applied / Total Job Links
               </span>
             </div>
           </div>
@@ -5265,7 +5282,7 @@ function ApplicationOperationsPage() {
 
       <div className="mb-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4 xl:grid-cols-7">
         <OperationsStatusCard
-          label="OPPORTUNITIES"
+          label="JOB LINKS"
           value={
             isLoading
               ? '—'
@@ -5421,7 +5438,7 @@ function ApplicationOperationsPage() {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               )}
             >
-              Opportunities (
+              Job Links (
               {summary.totalOpportunities ||
                 0}
               )
@@ -5492,8 +5509,8 @@ function ApplicationOperationsPage() {
                     ? 'Search applications by Client, Applicant, company, role, or status'
                     : activeTab ===
                         'attention'
-                      ? 'Search opportunities needing attention'
-                      : 'Search opportunities by Client, Applicant, role, source, or status'
+                      ? 'Search stalled job links needing attention'
+                      : 'Search job links by Client, Applicant, role, source, or status'
               }
               className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-12 pr-4 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
             />
@@ -5530,7 +5547,7 @@ function ApplicationOperationsPage() {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="w-full">
               <table
                 className={
                   styles.table
@@ -5556,7 +5573,7 @@ function ApplicationOperationsPage() {
                         }
                       >
                         <td>
-                          <div className="min-w-[210px]">
+                          <div>
                             <strong className="block text-sm text-slate-900">
                               {
                                 application.client
@@ -5593,7 +5610,7 @@ function ApplicationOperationsPage() {
                           <span className="text-sm font-medium text-slate-700">
                             {application.originLabel ||
                               (application.jobRequestId
-                                ? 'Shared Opportunity'
+                                ? 'Shared Job Link'
                                 : 'Applicant Sourced')}
                           </span>
                         </td>
@@ -5634,8 +5651,8 @@ function ApplicationOperationsPage() {
             opportunities={
               attentionOpportunities
             }
-            emptyTitle="No opportunities need attention"
-            emptyText="New and in-review opportunities will appear here when they cross the monitoring thresholds."
+            emptyTitle="No job links need attention"
+            emptyText="Pending and in-review job links will appear here when they stay open past SLA thresholds."
             showAttention
           />
         ) : activeTab ===
@@ -5644,8 +5661,8 @@ function ApplicationOperationsPage() {
             opportunities={
               visibleOpportunities
             }
-            emptyTitle="No matching opportunities"
-            emptyText="Client- and Linker-sourced opportunities will appear here as Job Links enter the workflow."
+            emptyTitle="No matching job links"
+            emptyText="Client- and Linker-submitted job links will appear here as they enter the application queue."
           />
         ) : (
           <>
