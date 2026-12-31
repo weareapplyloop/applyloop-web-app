@@ -13,6 +13,7 @@ import {
   FiChevronDown,
   FiClock,
   FiDownload,
+  FiEye,
   FiFileText,
   FiFilter,
   FiInfo,
@@ -45,6 +46,7 @@ import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredRe
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
+import OperationsWatchtowerPanel from '../../shared/components/OperationsWatchtowerPanel';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
@@ -584,6 +586,8 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
           </div>
         </Card>
       </div>
+
+      <OperationsWatchtowerPanel title="Audit Watchtower — Timelines, Renewals, Declines & Anti-Exploit" />
     </div>
   );
 }
@@ -1052,10 +1056,12 @@ function AuditQueueDetailPage({
 }
 
 function AiAuditingPage({ onOpenAudit }) {
-  const [limit, setLimit] = useState(5);
+  const [limit, setLimit] = useState(20);
+  const [scope, setScope] = useState('all'); // 'all' | 'pending'
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState('');
+  const [watchtowerTick, setWatchtowerTick] = useState(0);
 
   const startScan = async () => {
     setScanning(true);
@@ -1065,11 +1071,12 @@ function AiAuditingPage({ onOpenAudit }) {
       const res = await fetch('/api/audits/ai-scan', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ limit }),
+        body: JSON.stringify({ limit, scope }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || 'AI scan failed.');
       setScanResult(payload);
+      setWatchtowerTick((t) => t + 1);
     } catch (err) {
       setScanError(err.message || 'AI scan failed.');
     } finally {
@@ -1077,36 +1084,97 @@ function AiAuditingPage({ onOpenAudit }) {
     }
   };
 
+  const renderCheckPill = (label, ok) => (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+        ok
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          : 'border-rose-200 bg-rose-50 text-rose-700'
+      }`}
+    >
+      {ok ? '✓' : '✕'} {label}
+    </span>
+  );
+
   return (
     <div className={styles.stack}>
-      <PageTitle title="AI Quality Scan" subtitle="Run automated compliance & quality checks across your audit queue" />
-      <div className={styles.scanChoiceGrid}>
-        <button type="button" className={cx(styles.scanChoice, limit === 20 && styles.scanChoiceActive)} onClick={() => setLimit(20)}>
-          <span />
-          <div><strong>Scan Up to 20 Audits</strong><small>Broad quality sweep across queue</small></div>
+      <PageTitle
+        title="AI Quality & Integrity Scan"
+        subtitle="Automatically picks up submitted applications to audit resume formatting, duplicate resumes (respecting client profile rules), submission snapshots, timing anomalies, and general errors."
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setScope('all')}
+          className={`rounded-2xl border p-4 text-left transition ${
+            scope === 'all'
+              ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <strong className="block text-sm font-bold text-slate-950">All Recent Applications</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Auto-picks every submitted application</small>
         </button>
-        <button type="button" className={cx(styles.scanChoice, limit === 5 && styles.scanChoiceActive)} onClick={() => setLimit(5)}>
-          <span />
-          <div><strong>Quick Sample (5 Audits)</strong><small>Fast targeted review</small></div>
+
+        <button
+          type="button"
+          onClick={() => setScope('pending')}
+          className={`rounded-2xl border p-4 text-left transition ${
+            scope === 'pending'
+              ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <strong className="block text-sm font-bold text-slate-950">Pending Queue Only</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Only newly queued / unreviewed items</small>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setLimit(20)}
+          className={`rounded-2xl border p-4 text-left transition ${
+            limit === 20
+              ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <strong className="block text-sm font-bold text-slate-950">Broad Sweep (Up to 20)</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Full quality &amp; anti-exploit sweep</small>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setLimit(5)}
+          className={`rounded-2xl border p-4 text-left transition ${
+            limit === 5
+              ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <strong className="block text-sm font-bold text-slate-950">Quick Sample (5)</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Fast spot check on latest apps</small>
         </button>
       </div>
 
       {scanError && <Card><p className={styles.redText}>{scanError}</p></Card>}
 
       <div>
-        <h2 className={styles.scanChecksTitle}>AI &amp; Rule Checks Executed</h2>
-        <div className={styles.auditChecksGrid}>
-          <Card className={styles.checkCard}><div><strong><FiTarget /> ATS Compatibility</strong><p>Formatting &amp; tailoring completeness</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiSearch /> Keyword Gaps</strong><p>Role-specific keyword coverage</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiZap /> Content Quality</strong><p>Generic vs tailored resume check</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiLink /> Link Validation</strong><p>Job posting URL presence &amp; protocol</p></div></Card>
+        <h2 className={styles.scanChecksTitle}>AI &amp; Anti-Exploit Checks Executed</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Card className={styles.checkCard}><div><strong><FiTarget /> Resume Format &amp; Template</strong><p>ApplyLoop Master Template sections, headers, dates &amp; completeness</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiShield /> Duplicate Resume Check</strong><p>Flags identical resumes reused across jobs (skipped if allowed on profile)</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiEye /> Snapshot Evidence Audit</strong><p>Flags missing confirmation snapshots and duplicate/reused proof images</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiClock /> Application Timing Audit</strong><p>Detects rapid-fire (&lt;5 min) bursts and slow (&gt;24–48h) turnaround</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiLink /> General Errors &amp; URL Check</strong><p>Validates job URL, JD completeness, duplicate job URLs &amp; missing fields</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiZap /> AI Quality &amp; Keyword Fit</strong><p>Runs Prompt Dept LLM &amp; JD keyword coverage audit per application</p></div></Card>
         </div>
       </div>
 
       <div className={styles.scanFooter}>
         {scanResult && <Button tone="outline" onClick={() => setScanResult(null)}>Clear Results</Button>}
         <Button icon={FiPlay} disabled={scanning} onClick={startScan}>
-          {scanning ? 'Scanning Queue...' : 'Start AI Scan'}
+          {scanning ? 'Scanning Applications...' : 'Start AI Scan'}
         </Button>
       </div>
 
@@ -1115,30 +1183,89 @@ function AiAuditingPage({ onOpenAudit }) {
           <div className={styles.sectionHead}>
             <div>
               <h2>Scan Results ({scanResult.scannedCount} Audited · {scanResult.flaggedCount} Flagged)</h2>
-              <p>Minimum quality threshold: {scanResult.minQualityThreshold}%</p>
+              <p>
+                Minimum quality threshold: {scanResult.minQualityThreshold}% · Engine: {scanResult.model}
+              </p>
             </div>
           </div>
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead><tr><th>COMPANY / ROLE</th><th>SCORE</th><th>STATUS</th><th>FINDINGS</th><th>ACTION</th></tr></thead>
-              <tbody>
-                {(scanResult.results || []).map((row) => (
-                  <tr key={row.auditId}>
-                    <td><strong>{row.company}</strong><small>{row.position}</small></td>
-                    <td><strong>{row.score}%</strong></td>
-                    <td><Badge tone={row.passedThreshold ? 'green' : 'red'}>{row.passedThreshold ? 'Passed' : 'Flagged'}</Badge></td>
-                    <td>{row.summary}</td>
-                    <td><button type="button" className={styles.linkButton} onClick={() => onOpenAudit(row.auditId)}>Inspect</button></td>
-                  </tr>
-                ))}
-                {(scanResult.results || []).length === 0 && (
-                  <tr><td colSpan="5">No pending applications in the audit queue to scan.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+
+          {(scanResult.results || []).length === 0 ? (
+            <div className="py-8 text-center text-sm text-slate-500">
+              No submitted applications found to scan yet.
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {(scanResult.results || []).map((row) => (
+                <article
+                  key={row.auditId}
+                  className={`rounded-xl border p-4 ${
+                    row.passedThreshold
+                      ? 'border-emerald-200 bg-emerald-50/25'
+                      : 'border-rose-200 bg-rose-50/30'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-sm font-bold text-slate-950">
+                          {row.company} — {row.position}
+                        </strong>
+                        <Badge tone={row.passedThreshold ? 'green' : 'red'}>
+                          {row.passedThreshold ? 'Passed' : 'Flagged'} · {row.score}%
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Client: <strong className="text-slate-700">{row.clientName}</strong> · Applicant:{' '}
+                        <strong className="text-slate-700">{row.applicantName}</strong>
+                        {row.staticResumeAllowed ? ' · Static resume allowed by profile' : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      onClick={() => onOpenAudit(row.auditId)}
+                    >
+                      Inspect Full Audit
+                    </button>
+                  </div>
+
+                  {row.checks && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {renderCheckPill('Format', row.checks.formatOk)}
+                      {renderCheckPill('Unique Resume', row.checks.duplicateResumeOk)}
+                      {renderCheckPill('Snapshot', row.checks.snapshotOk)}
+                      {renderCheckPill('Timing', row.checks.timingOk)}
+                      {renderCheckPill('General / URL', row.checks.generalOk)}
+                    </div>
+                  )}
+
+                  {Array.isArray(row.flags) && row.flags.length > 0 ? (
+                    <ul className="mt-3 space-y-1 text-xs text-slate-700">
+                      {row.flags.map((flag, idx) => (
+                        <li key={`${row.auditId}-${idx}`} className="flex items-start gap-2">
+                          <span
+                            className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                              flag.severity === 'critical' ? 'bg-rose-600' : 'bg-amber-500'
+                            }`}
+                          />
+                          <span>{flag.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2.5 text-xs font-medium text-emerald-700">{row.summary}</p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </Card>
       )}
+
+      <OperationsWatchtowerPanel
+        refreshSignal={watchtowerTick}
+        title="Audit Watchtower — Client Timelines, Renewals, High Declines & Anti-Exploit"
+      />
     </div>
   );
 }

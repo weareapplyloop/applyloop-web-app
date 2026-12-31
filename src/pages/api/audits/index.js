@@ -115,6 +115,37 @@ async function getAudits(
     );
   }
 
+  // Auto-enroll any recent submitted applications missing an audit row
+  try {
+    const { data: recentApps } = await supabase
+      .from('applications')
+      .select('id')
+      .order('applied_at', { ascending: false })
+      .limit(40);
+    const appIds = (recentApps || []).map((a) => a.id).filter(Boolean);
+    if (appIds.length > 0) {
+      const { data: existingAudits } = await supabase
+        .from('application_audits')
+        .select('application_id')
+        .in('application_id', appIds);
+      const existingSet = new Set((existingAudits || []).map((r) => r.application_id));
+      const missingIds = appIds.filter((id) => !existingSet.has(id));
+      if (missingIds.length > 0) {
+        await supabase.from('application_audits').insert(
+          missingIds.map((applicationId) => ({
+            application_id: applicationId,
+            auditor_user_id: profile.id,
+            status: 'pending',
+            priority: 'medium',
+            source: 'scheduled_review',
+          }))
+        );
+      }
+    }
+  } catch {
+    // Non-fatal auto-enrollment
+  }
+
   let query = supabase
     .from('application_audits')
     .select(`
@@ -144,16 +175,6 @@ async function getAudits(
         ascending: false,
       }
     );
-
-  if (
-    profile.role ===
-    'team_auditor'
-  ) {
-    query = query.eq(
-      'auditor_user_id',
-      profile.id
-    );
-  }
 
   const {
     data: auditRows,

@@ -9,6 +9,7 @@ const ALLOWED_ROLES = [
   'admin',
   'owner',
   'chief_applicant',
+  'team_auditor',
   'chief_auditor',
 ];
 
@@ -36,8 +37,16 @@ export default async function handler(req, res) {
     ] = await Promise.all([
       supabase
         .from('clients')
-        .select('id, user_id, plan, status, application_limit, applications_completed, created_at')
-        .order('created_at', { ascending: false }),
+        .select('id, user_id, plan, status, application_limit, applications_completed, allow_static_resume, created_at')
+        .order('created_at', { ascending: false })
+        .then((r) =>
+          r.error
+            ? supabase
+                .from('clients')
+                .select('id, user_id, plan, status, application_limit, applications_completed, created_at')
+                .order('created_at', { ascending: false })
+            : r
+        ),
       supabase
         .from('client_subscriptions')
         .select('id, client_id, status, current_period_end, ends_at')

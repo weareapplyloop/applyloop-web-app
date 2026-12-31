@@ -410,6 +410,7 @@ export function analyzeOperationsIntegrity({
     if (group.length < 2) continue;
     const sample = group[0];
     const client = clientMap.get(sample.client_id);
+    if (client?.allow_static_resume === true) continue;
     const companies = [...new Set(group.map((a) => a.company).filter(Boolean))].slice(0, 4);
     pushAlert({
       id: `dup-resume-${hash.slice(0, 10)}`,
@@ -421,7 +422,7 @@ export function analyzeOperationsIntegrity({
       clientName: getClientName(client),
       applicantName: getApplicantName(null, sample.created_by),
       evidence: `Identical resume content hash (${hash.slice(0, 8)}) reused across: ${companies.join(', ')}.`,
-      recommendedAction: 'Audit applicant submissions — resumes must be tailored to each Job Description.',
+      recommendedAction: 'Audit applicant submissions — resumes must be tailored to each Job Description unless allowed on the client profile.',
     });
   }
 
@@ -632,6 +633,112 @@ export function analyzeOperationsIntegrity({
     });
   }
 
+  // ── 3. PER-APPLICANT RISK & HIGH-DECLINE SCORECARD ──
+  const applicantClientsMap = new Map();
+  for (const row of assignments) {
+    const list = applicantClientsMap.get(row.applicant_id) || [];
+    list.push(row.client_id);
+    applicantClientsMap.set(row.applicant_id, list);
+  }
+
+  const timelineByClientId = new Map(clientTimeline.map((c) => [c.clientId, c]));
+  const applicantRiskSummary = [];
+
+  for (const [applicantId, appRow] of applicantsById.entries()) {
+    const userId = appRow?.user_id || null;
+    const applicantName = getApplicantName(applicantId, userId);
+    const assignedClientIds = applicantClientsMap.get(applicantId) || [];
+    const applicantApps = applications.filter(
+      (a) => (userId && a.created_by === userId) || assignedClientIds.includes(a.client_id)
+    );
+
+    const totalApps = applicantApps.length;
+    const rejectedCount = applicantApps.filter((a) => a.status === 'Rejected').length;
+    const pendingCount = applicantApps.filter((a) =>
+      ['Submitted', 'Waiting'].includes(a.status)
+    ).length;
+    const interviewCount = applicantApps.filter((a) =>
+      ['Interview Scheduled', 'Offer Received'].includes(a.status)
+    ).length;
+    const declineRate = totalApps > 0 ? Math.round((rejectedCount / totalApps) * 100) : 0;
+    const interviewRate = totalApps > 0 ? Math.round((interviewCount / totalApps) * 100) : 0;
+
+    const withSnapshotCount = applicantApps.filter((a) =>
+      Boolean(a.proof_snapshot_path || a.drive_snapshot_url)
+    ).length;
+    const missingSnapshotCount = totalApps - withSnapshotCount;
+    const snapshotCoveragePercent =
+      totalApps > 0 ? Math.round((withSnapshotCount / totalApps) * 100) : 100;
+
+    const stalledClientCount = assignedClientIds.filter((cid) =>
+      ['stalled_24h', 'stalled_48h'].includes(timelineByClientId.get(cid)?.velocityStatus)
+    ).length;
+
+    const applicantAlerts = alerts.filter(
+      (al) => al.applicantName === applicantName || assignedClientIds.includes(al.clientId)
+    );
+    const exploitFlagCount = applicantAlerts.filter((al) => al.category === 'anti_exploit').length;
+
+    const riskReasons = [];
+    if (rejectedCount >= 4 || (totalApps >= 3 && declineRate >= 40)) {
+      riskReasons.push(`High decline rate (${declineRate}% · ${rejectedCount}/${totalApps})`);
+      pushAlert({
+        id: `applicant-high-declines-${applicantId}`,
+        code: 'APPLICANT_HIGH_DECLINES',
+        category: 'quality',
+        severity: declineRate >= 55 || rejectedCount >= 6 ? 'critical' : 'warning',
+        title: `Applicant ${applicantName} has high declines (${declineRate}% · ${rejectedCount}/${totalApps})`,
+        clientId: assignedClientIds[0] || null,
+        clientName: `${assignedClientIds.length} assigned client${assignedClientIds.length === 1 ? '' : 's'}`,
+        applicantName,
+        evidence: `${rejectedCount} rejected, ${pendingCount} pending, ${interviewCount} interviews across ${totalApps} applications.`,
+        recommendedAction: 'Audit this Applicant’s tailored resumes, prompt adherence, and job selection quality.',
+      });
+    }
+    if (missingSnapshotCount > 0) {
+      riskReasons.push(`${missingSnapshotCount} missing snapshot${missingSnapshotCount === 1 ? '' : 's'}`);
+    }
+    if (stalledClientCount > 0) {
+      riskReasons.push(`${stalledClientCount} stalled client${stalledClientCount === 1 ? '' : 's'} (24–48h+)`);
+    }
+    if (exploitFlagCount > 0) {
+      riskReasons.push(`${exploitFlagCount} integrity flag${exploitFlagCount === 1 ? '' : 's'}`);
+    }
+
+    const riskLevel =
+      exploitFlagCount > 0 || declineRate >= 55 || stalledClientCount > 0
+        ? 'critical'
+        : riskReasons.length > 0
+          ? 'warning'
+          : 'healthy';
+
+    applicantRiskSummary.push({
+      applicantId,
+      applicantUserId: userId,
+      applicantName,
+      assignedClientCount: assignedClientIds.length,
+      stalledClientCount,
+      totalApps,
+      rejectedCount,
+      declineRate,
+      pendingCount,
+      interviewCount,
+      interviewRate,
+      withSnapshotCount,
+      missingSnapshotCount,
+      snapshotCoveragePercent,
+      exploitFlagCount,
+      riskLevel,
+      riskReasons,
+    });
+  }
+
+  applicantRiskSummary.sort((a, b) => {
+    const sevDiff = severityRank(b.riskLevel) - severityRank(a.riskLevel);
+    if (sevDiff !== 0) return sevDiff;
+    return b.declineRate - a.declineRate || b.missingSnapshotCount - a.missingSnapshotCount;
+  });
+
   // Enrich clientTimeline with alert & exploit counts, sorted by highest risk first
   const enrichedTimeline = clientTimeline
     .map((entry) => ({
@@ -665,11 +772,13 @@ export function analyzeOperationsIntegrity({
     highRiskQuality: alerts.filter((a) => a.category === 'quality').length,
     antiExploitFlags: alerts.filter((a) => a.category === 'anti_exploit').length,
     missingSnapshotsTotal: enrichedTimeline.reduce((sum, c) => sum + c.missingSnapshotCount, 0),
+    highRiskApplicants: applicantRiskSummary.filter((a) => a.riskLevel !== 'healthy').length,
   };
 
   return {
     summary,
     alerts,
     clientTimeline: enrichedTimeline,
+    applicantRiskSummary,
   };
 }

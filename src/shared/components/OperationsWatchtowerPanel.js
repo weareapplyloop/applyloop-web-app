@@ -28,6 +28,7 @@ const CODE_LABELS = {
   SLOW_SUBMISSION: 'Taking Too Long',
   RENEWAL_NEEDED: 'Renewal Due',
   HIGH_DECLINES: 'High Declines',
+  APPLICANT_HIGH_DECLINES: 'Applicant High Declines',
   HIGH_PENDINGS: 'High Pendings',
   MISSING_SNAPSHOTS: 'Missing Snapshot',
   DUPLICATE_SNAPSHOTS: 'Duplicate Snapshot',
@@ -46,7 +47,10 @@ function formatLastSeen(hours) {
   return rem > 0 ? `${days}d ${rem}h ago` : `${days}d ago`;
 }
 
-export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
+export default function OperationsWatchtowerPanel({
+  refreshSignal = 0,
+  title = 'Operations Watchtower & Anti-Exploit Monitor',
+}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -118,10 +122,11 @@ export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
 
   const alerts = useMemo(() => data?.alerts || [], [data]);
   const clientTimeline = useMemo(() => data?.clientTimeline || [], [data]);
+  const applicantRiskSummary = useMemo(() => data?.applicantRiskSummary || [], [data]);
 
   const visibleAlerts = useMemo(() => {
     if (tab === 'all') return alerts;
-    if (tab === 'client_timeline') return [];
+    if (tab === 'client_timeline' || tab === 'applicants_risk') return [];
     return alerts.filter((a) => a.category === tab);
   }, [alerts, tab]);
 
@@ -133,8 +138,9 @@ export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
       renewal: alerts.filter((a) => a.category === 'renewal').length,
       quality: alerts.filter((a) => a.category === 'quality').length,
       client_timeline: clientTimeline.length,
+      applicants_risk: applicantRiskSummary.length,
     }),
-    [alerts, clientTimeline]
+    [alerts, clientTimeline, applicantRiskSummary]
   );
 
   return (
@@ -147,7 +153,7 @@ export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
               <FiShield className="h-4 w-4" />
             </span>
             <h2 className="text-base sm:text-lg font-bold text-slate-950">
-              Operations Watchtower &amp; Anti-Exploit Monitor
+              {title}
             </h2>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
@@ -223,6 +229,7 @@ export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
           { id: 'renewal', label: `Renewals (${counts.renewal})` },
           { id: 'quality', label: `Declines & Pendings (${counts.quality})` },
           { id: 'client_timeline', label: `Client Timeline (${counts.client_timeline})` },
+          { id: 'applicants_risk', label: `Applicants Risk (${counts.applicants_risk})` },
         ].map((item) => (
           <button
             key={item.id}
@@ -343,6 +350,89 @@ export default function OperationsWatchtowerPanel({ refreshSignal = 0 }) {
                   </article>
                 );
               })}
+            </div>
+          )
+        ) : tab === 'applicants_risk' ? (
+          applicantRiskSummary.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              No applicants found yet.
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {applicantRiskSummary.map((applicant) => (
+                <article
+                  key={applicant.applicantId}
+                  className={`rounded-xl border p-4 ${
+                    applicant.riskLevel === 'critical'
+                      ? 'border-rose-200 bg-rose-50/30'
+                      : applicant.riskLevel === 'warning'
+                        ? 'border-amber-200 bg-amber-50/30'
+                        : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-950">
+                        {applicant.applicantName}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {applicant.assignedClientCount} client{applicant.assignedClientCount === 1 ? '' : 's'} · {applicant.totalApps} application{applicant.totalApps === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                        applicant.riskLevel === 'critical'
+                          ? 'bg-rose-100 text-rose-700'
+                          : applicant.riskLevel === 'warning'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {applicant.riskLevel === 'healthy' ? 'Clean' : applicant.riskLevel}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                      <span className="block text-[10px] font-bold uppercase text-slate-400">
+                        Decline Rate
+                      </span>
+                      <span className={`mt-0.5 block font-bold ${applicant.declineRate >= 40 ? 'text-rose-700' : 'text-slate-900'}`}>
+                        {applicant.declineRate}% ({applicant.rejectedCount})
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                      <span className="block text-[10px] font-bold uppercase text-slate-400">
+                        Pend / Intv
+                      </span>
+                      <span className="mt-0.5 block font-bold text-slate-900">
+                        {applicant.pendingCount} pend · {applicant.interviewCount} intv
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                      <span className="block text-[10px] font-bold uppercase text-slate-400">
+                        Snapshots
+                      </span>
+                      <span className={`mt-0.5 block font-bold ${applicant.missingSnapshotCount > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        {applicant.snapshotCoveragePercent}% ({applicant.missingSnapshotCount} miss)
+                      </span>
+                    </div>
+                  </div>
+
+                  {applicant.riskReasons.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {applicant.riskReasons.map((reason) => (
+                        <span
+                          key={reason}
+                          className="rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700"
+                        >
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
             </div>
           )
         ) : visibleAlerts.length === 0 ? (
