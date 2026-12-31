@@ -2,8 +2,10 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
-
-const HF_CHAT_URL = 'https://router.huggingface.co/v1/chat/completions';
+import {
+  resolveActiveLlmConfig,
+  runLlmCompletion,
+} from '../../../lib/ai/llmClient';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -42,7 +44,7 @@ export default async function handler(req, res) {
       .maybeSingle();
 
     const minQuality = Number(rules?.min_quality_score || 85);
-    const hfToken = String(process.env.HF_TOKEN || '').trim();
+    const activeLlm = await resolveActiveLlmConfig({ supabase });
     const results = [];
 
     for (const audit of audits || []) {
@@ -67,46 +69,28 @@ export default async function handler(req, res) {
           ? 'Passed deterministic compliance & completeness checks.'
           : `Flagged ${flags.length} issue(s): ${flags.join('; ')}`;
 
-      if (hfToken && app.tailored_resume_text) {
+      if (activeLlm && app.tailored_resume_text) {
         try {
-          const aiRes = await fetch(HF_CHAT_URL, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${hfToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              model: process.env.HF_MODEL || 'openai/gpt-oss-120b:groq',
-              temperature: 0.1,
-              max_tokens: 300,
-              messages: [
-                {
-                  role: 'system',
-                  content:
-                    'You audit job applications for quality. Return JSON: {"score":0-100,"flags":["..."],"summary":"..."}',
-                },
-                {
-                  role: 'user',
-                  content: `Company: ${app.company}\nRole: ${app.position}\nResume excerpt:\n${String(app.tailored_resume_text).slice(0, 2500)}`,
-                },
-              ],
-            }),
+          const completion = await runLlmCompletion({
+            supabase,
+            temperature: 0.1,
+            maxTokens: 350,
+            systemPrompt:
+              'You audit job applications for quality. Return ONLY valid JSON: {"score":0-100,"flags":["..."],"summary":"..."}',
+            userPrompt: `Company: ${app.company}\nRole: ${app.position}\nResume excerpt:\n${String(app.tailored_resume_text).slice(0, 2500)}`,
           });
-          if (aiRes.ok) {
-            const payload = await aiRes.json().catch(() => ({}));
-            const text = String(payload?.choices?.[0]?.message?.content || '');
-            const match = text.match(/\{[\s\S]*\}/);
-            if (match) {
-              const parsed = JSON.parse(match[0]);
-              if (Number.isFinite(Number(parsed.score))) {
-                score = Math.max(0, Math.min(100, Math.round(Number(parsed.score))));
-              }
-              if (Array.isArray(parsed.flags)) {
-                flags.push(...parsed.flags.map(String));
-              }
-              if (parsed.summary) {
-                aiSummary = String(parsed.summary);
-              }
+          const text = String(completion?.text || '');
+          const match = text.match(/\{[\s\S]*\}/);
+          if (match) {
+            const parsed = JSON.parse(match[0]);
+            if (Number.isFinite(Number(parsed.score))) {
+              score = Math.max(0, Math.min(100, Math.round(Number(parsed.score))));
+            }
+            if (Array.isArray(parsed.flags)) {
+              flags.push(...parsed.flags.map(String));
+            }
+            if (parsed.summary) {
+              aiSummary = String(parsed.summary);
             }
           }
         } catch {
@@ -142,6 +126,8 @@ export default async function handler(req, res) {
       scannedCount: results.length,
       flaggedCount: results.filter((r) => !r.passedThreshold).length,
       minQualityThreshold: minQuality,
+      provider: activeLlm?.provider || 'applyloop-deterministic',
+      model: activeLlm?.model || 'deterministic-rules',
       results,
     });
   } catch (error) {

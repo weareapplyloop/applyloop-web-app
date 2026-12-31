@@ -1,4 +1,5 @@
 import { ApiError, requireAdmin } from '../../../lib/auth/requireAdmin';
+import { resolveActiveLlmConfig } from '../../../lib/ai/llmClient';
 
 export default async function handler(req, res) {
   if (!['GET', 'PATCH'].includes(req.method)) {
@@ -10,9 +11,10 @@ export default async function handler(req, res) {
     const { profile, supabase } = await requireAdmin(req);
 
     if (req.method === 'GET') {
-      const [{ data: settingsRow }, { data: profiles }] = await Promise.all([
+      const [{ data: settingsRow }, { data: profiles }, activeLlm] = await Promise.all([
         supabase.from('platform_settings').select('*').eq('id', 'default').maybeSingle(),
         supabase.from('profiles').select('role, account_status'),
+        resolveActiveLlmConfig({ supabase }),
       ]);
 
       const roleCounts = {};
@@ -32,9 +34,11 @@ export default async function handler(req, res) {
               : 'Not Configured',
         },
         {
-          name: 'Hugging Face AI Router',
-          detail: 'Fit Analysis, Tailored Resumes, Cover Letters & AI Auditing',
-          status: process.env.HF_TOKEN ? 'Connected' : 'Not Configured',
+          name: 'Multi-Provider LLM Engine',
+          detail: activeLlm
+            ? `Active: ${activeLlm.provider} · ${activeLlm.model} (Workshop, Tailored Resumes, Audits & Prompt Testing)`
+            : 'Configure OpenAI, Claude, Gemini, Groq, HF, or OpenRouter in Prompt System / Models & APIs',
+          status: activeLlm ? 'Connected' : 'Not Configured',
         },
         {
           name: 'Stripe Payment Gateway',

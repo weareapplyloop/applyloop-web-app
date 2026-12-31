@@ -406,16 +406,6 @@ export default async function handler(
       );
     }
 
-    if (!process.env.HF_TOKEN) {
-      return res.status(200).json({
-        mode: 'placeholder',
-        resumeUrl:
-          signedUrlData.signedUrl,
-        message:
-          'Showing the Client submitted resume as a temporary preview until AI tailoring is configured.',
-      });
-    }
-
     let sourceResumeText;
 
     try {
@@ -446,6 +436,9 @@ export default async function handler(
       await resolveTailoredResumePrompt({
         supabase,
         clientId,
+        clientIndustry: clientContext.targetIndustries,
+        clientSpecialization: clientContext.specialization,
+        targetRoles: clientContext.targetRoles,
       });
 
 
