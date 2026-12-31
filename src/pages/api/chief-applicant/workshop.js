@@ -3,8 +3,13 @@ import {
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
 import { extractResumeTextFromUrl } from '../../../lib/ai/extractResumeText';
-
-const HF_CHAT_URL = 'https://router.huggingface.co/v1/chat/completions';
+import { resolveTailoredResumePrompt } from '../../../lib/ai/resolveTailoredResumePrompt';
+import { generateTailoredResumeText } from '../../../lib/ai/generateTailoredResume';
+import { resolveCanonicalClientProfile } from '../../../lib/clients/buildCanonicalClientProfile';
+import {
+  analyzeWorkshopMatchAndJD,
+  runDeterministicNitPickyAudit,
+} from '../../../lib/ai/workshopIntelligence';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -18,24 +23,30 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'Chief Applicant access is required.');
     }
 
-    const hfToken = String(process.env.HF_TOKEN || '').trim();
-    if (!hfToken) {
+    const {
+      clientId,
+      action = 'analyze',
+      company = '',
+      position = '',
+      location = '',
+      jobUrl = '',
+      jobDescription = '',
+      currentResumeText = '',
+      auditFeedback = null,
+    } = req.body || {};
+
+    if (!clientId || String(jobDescription || '').trim().length < 40) {
       throw new PortalApiError(
-        503,
-        'AI Workshop is unavailable because HF_TOKEN is not configured.'
+        400,
+        'Select a client and paste a job description (at least 40 characters).'
       );
-    }
-
-    const { clientId, action = 'fit_analysis', company = '', position = '', jobDescription = '' } =
-      req.body || {};
-
-    if (!clientId || !String(jobDescription || '').trim()) {
-      throw new PortalApiError(400, 'Select a client and paste a job description.');
     }
 
     const { data: client, error: clientError } = await supabase
       .from('clients')
-      .select('id, user_id, resume_path')
+      .select(
+        'id, user_id, resume_path, tailored_resume_path, tailored_resume_text, tailored_resume_url, gender, address, state_province, disability, veteran, linkedin_url, portfolio_url, main_folder_url, resume_folder_url, tracking_sheet_url, status, updated_at'
+      )
       .eq('id', clientId)
       .single();
 
@@ -43,99 +54,175 @@ export default async function handler(req, res) {
       throw new PortalApiError(404, 'Client not found.');
     }
 
-    const { data: clientProfile } = await supabase
-      .from('profiles')
-      .select('full_name')
-      .eq('id', client.user_id)
-      .maybeSingle();
+    const [{ data: clientProfileRow }, { data: onboardingRow }, managedPrompt] =
+      await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, email, full_name, phone, country, timezone, updated_at')
+          .eq('id', client.user_id)
+          .maybeSingle(),
+        supabase
+          .from('client_onboarding_forms')
+          .select('answers, status, updated_at')
+          .eq('user_id', client.user_id)
+          .maybeSingle(),
+        resolveTailoredResumePrompt({ supabase, clientId }).catch(() => null),
+      ]);
 
-    let resumeText = '';
-    if (client.resume_path) {
-      const { data: signed } = await supabase.storage
-        .from('client-resumes')
-        .createSignedUrl(client.resume_path, 120);
-      if (signed?.signedUrl) {
-        resumeText = await extractResumeTextFromUrl(signed.signedUrl, client.resume_path);
-      }
-    }
-
-    const model = process.env.HF_MODEL || 'openai/gpt-oss-120b:groq';
-    const systemPrompt =
-      action === 'resume'
-        ? 'Tailor the candidate resume to the job description without inventing employers, credentials, or metrics. Return clean formatted resume text.'
-        : action === 'cover_letter'
-          ? 'Write a concise, authentic 3-4 paragraph cover letter grounded strictly in the candidate resume and job description.'
-          : 'Analyze candidate fit for the job description. Return strict JSON: {"fitScore":0-100,"atsScore":0-100,"verdict":"Strong Match|Moderate Match|Low Match","matchedSkills":["..."],"missingSkills":["..."],"summary":"..."}';
-
-    const response = await fetch(HF_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${hfToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: action === 'fit_analysis' ? 0.2 : 0.4,
-        max_tokens: 1800,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          {
-            role: 'user',
-            content: [
-              `Candidate: ${clientProfile?.full_name || 'Candidate'}`,
-              company ? `Company: ${company}` : '',
-              position ? `Role: ${position}` : '',
-              `Job Description:\n${String(jobDescription).slice(0, 6000)}`,
-              `Resume:\n${(resumeText || 'No resume uploaded yet.').slice(0, 8000)}`,
-            ]
-              .filter(Boolean)
-              .join('\n\n'),
-          },
-        ],
-      }),
+    const canonical = resolveCanonicalClientProfile({
+      profile: clientProfileRow,
+      client,
+      onboarding: onboardingRow,
     });
 
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new PortalApiError(
-        502,
-        payload?.error?.message || payload?.error || 'AI provider request failed.'
-      );
+    // Prefer Client's Tailored Master Resume, falling back to Original Resume
+    let resumeText = String(client.tailored_resume_text || '').trim();
+    let resumeSource = resumeText ? 'tailored' : 'none';
+
+    if (!resumeText) {
+      const targetPath = client.tailored_resume_path || client.resume_path;
+      if (targetPath) {
+        resumeSource = client.tailored_resume_path ? 'tailored' : 'original';
+        try {
+          const { data: signed } = await supabase.storage
+            .from('client-resumes')
+            .createSignedUrl(targetPath, 180);
+          if (signed?.signedUrl) {
+            resumeText = await extractResumeTextFromUrl({
+              url: signed.signedUrl,
+              path: targetPath,
+            });
+          }
+        } catch (extractErr) {
+          console.warn('Chief workshop resume extraction warning:', extractErr?.message);
+        }
+      }
     }
 
-    const content = String(payload?.choices?.[0]?.message?.content || '').trim();
+    const activePrompt = managedPrompt?.activePrompt
+      ? {
+          name: managedPrompt.activePrompt.name || 'Deployed Prompt',
+          versionLabel:
+            managedPrompt.activePrompt.versionLabel ||
+            `v${managedPrompt.activePrompt.versionNumber || 1}`,
+          scope: managedPrompt.activePrompt.scope || 'global',
+          modelId: managedPrompt.modelId || null,
+        }
+      : {
+          name: 'ApplyLoop Standard Prompt',
+          versionLabel: 'default',
+          scope: 'default',
+          modelId: managedPrompt?.modelId || null,
+        };
 
-    if (action === 'fit_analysis') {
-      let parsed = null;
-      try {
-        const jsonMatch = content.match(/\{[\s\S]*\}/);
-        parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
-      } catch {
-        parsed = null;
-      }
+    // 1. Auto concise Match Scores + Ranked JD Decomposition
+    if (action === 'analyze' || action === 'fit_analysis') {
+      const analysis = await analyzeWorkshopMatchAndJD({
+        company: String(company || '').trim(),
+        position: String(position || '').trim(),
+        location: String(location || '').trim(),
+        jobUrl: String(jobUrl || '').trim(),
+        jobDescription: String(jobDescription || '').trim(),
+        clientProfile: canonical,
+        resumeText,
+      });
+
       return res.status(200).json({
-        action,
-        model,
-        analysis: parsed || {
-          fitScore: 75,
-          atsScore: 75,
-          verdict: 'Review Summary',
-          matchedSkills: [],
-          missingSkills: [],
-          summary: content,
+        action: 'analyze',
+        matchSummary: analysis.matchSummary,
+        jdDecomposition: analysis.jdDecomposition,
+        mode: analysis.mode,
+        resumeSource,
+        activePrompt,
+        clientInfo: {
+          fullName: canonical.fullName,
+          email: canonical.email,
+          phone: canonical.phone,
+          linkedinUrl: canonical.linkedinUrl,
+          currentLocation: canonical.currentLocation,
         },
       });
     }
 
-    return res.status(200).json({
-      action,
-      model,
-      output: content,
-    });
+    // 2. Tailor / Improve Resume using latest deployed Prompt Engineering prompt
+    if (action === 'resume' || action === 'improve') {
+      if (!resumeText && !String(currentResumeText || '').trim()) {
+        throw new PortalApiError(
+          400,
+          'This client has no uploaded or tailored resume text available yet.'
+        );
+      }
+
+      const generated = await generateTailoredResumeText({
+        sourceResumeText: resumeText || currentResumeText,
+        company: String(company || '').trim(),
+        position: String(position || '').trim(),
+        location: String(location || '').trim(),
+        jobUrl: String(jobUrl || '').trim(),
+        jobDescription: String(jobDescription || '').trim(),
+        clientContext: {
+          name: canonical.fullName || 'Client',
+          currentLocation: canonical.currentLocation,
+          targetRoles: canonical.targetRoles,
+          targetMarkets: canonical.targetMarkets,
+          preferredLocations: canonical.preferredLocations,
+          targetIndustries: canonical.targetIndustries,
+          specialization: canonical.specialization,
+          workArrangement: canonical.workType,
+          employmentType: canonical.employmentType,
+          linkedinUrl: canonical.linkedinUrl,
+          portfolioUrl: canonical.portfolioUrl,
+        },
+        mode: action === 'improve' ? 'improve' : 'generate',
+        currentResumeText: String(currentResumeText || ''),
+        auditFeedback,
+        managedPrompt,
+        modelId: managedPrompt?.modelId || null,
+      });
+
+      return res.status(200).json({
+        action,
+        resumeText: generated.resumeText,
+        model: generated.model,
+        provider: generated.provider,
+        activePrompt,
+        clientInfo: {
+          fullName: canonical.fullName,
+          email: canonical.email,
+          phone: canonical.phone,
+          linkedinUrl: canonical.linkedinUrl,
+          currentLocation: canonical.currentLocation,
+        },
+      });
+    }
+
+    // 3. Assumed-Declined Nit-Picky Audit
+    if (action === 'audit') {
+      const targetResume = String(currentResumeText || resumeText || '').trim();
+      if (!targetResume) {
+        throw new PortalApiError(400, 'Generate or load a tailored resume before auditing.');
+      }
+
+      const audit = runDeterministicNitPickyAudit({
+        company: String(company || '').trim(),
+        position: String(position || '').trim(),
+        jobDescription: String(jobDescription || '').trim(),
+        tailoredResumeText: targetResume,
+      });
+
+      return res.status(200).json({
+        action: 'audit',
+        atsAudit: audit,
+        atsScore: audit.atsScore,
+      });
+    }
+
+    throw new PortalApiError(400, 'Unsupported workshop action.');
   } catch (error) {
     const statusCode = error instanceof PortalApiError ? error.statusCode : 500;
+    if (statusCode >= 500) console.error('Chief workshop API error:', error);
     return res.status(statusCode).json({
-      error: statusCode >= 500 ? 'Unable to run workshop AI action right now.' : error.message,
+      error: statusCode >= 500 ? 'Unable to run workshop action right now.' : error.message,
     });
   }
 }

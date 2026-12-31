@@ -38,6 +38,9 @@ import LinkerManagementPage from '../admin/LinkerManagementPage';
 import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import ChiefApplicantManagementPage from '../admin/ChiefApplicantManagementPage';
 import { HiOutlineLightBulb, HiOutlineUserGroup } from 'react-icons/hi';
 import { FaCrown, FaRegGem } from 'react-icons/fa';
 import { useAuth } from '../../shared/context/AuthContext';
@@ -5936,8 +5939,10 @@ function ApplicationOperationsPage() {
       </Card>
 
       <div style={{ marginTop: 20 }}>
+        <StaffEscalationsBanner compact />
         <ClientChangeFlagsBanner compact />
         <ClientTailoredResumesPanel compact />
+        <OrgChartPanel compact />
         <ClientApplicantChatsOversight
           title="Client ↔ Applicant Messages Oversight"
           subtitle="Monitor all direct conversations between Clients and matched Applicants."
@@ -7420,7 +7425,9 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
         refreshKey={applicantRefreshKey}
       />
     );
-    if (section === 'chief-applicants') return <ChiefApplicantsPage />;
+    if (section === 'chief-applicants') {
+      return <ChiefApplicantManagementPage allowPromote={!isOperations} />;
+    }
     if (!isOperations && section === 'linker-management') return <LinkerManagementPage />;
     if (section === 'application-operations') return <ApplicationOperationsPage />;
     if (section === 'subscription-revenue') return <SubscriptionRevenuePage openManagePlans={() => openModal('managePlans')} openEditSubscription={() => openModal('editSubscription')} />;

@@ -3,27 +3,42 @@ import {
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
 
-async function getSupervisedApplicantIds(supabase, chiefUserId) {
-  const { data: rows } = await supabase
-    .from('chief_applicant_assignments')
-    .select('applicant_id')
-    .eq('chief_user_id', chiefUserId);
-
-  const ids = (rows || []).map((r) => r.applicant_id).filter(Boolean);
-  if (ids.length > 0) return ids;
-
-  // Fallback: all active applicants if chief has no explicit scoping rows yet
-  const { data: allApplicants } = await supabase
+async function ensureApplicantRowForUser(supabase, userId, email, createdBy) {
+  const { data: existing } = await supabase
     .from('applicants')
-    .select('id')
-    .eq('status', 'active')
-    .limit(50);
-  return (allApplicants || []).map((a) => a.id);
+    .select('id, user_id, availability, active_tasks')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (existing) return existing;
+
+  const { data: created, error } = await supabase
+    .from('applicants')
+    .insert({
+      user_id: userId,
+      work_email: email || null,
+      availability: 'available',
+      active_tasks: 10,
+      completed_tasks: 0,
+      quality_rating: 0,
+      completion_rate: 0,
+      created_by: createdBy || userId,
+    })
+    .select('id, user_id, availability, active_tasks')
+    .single();
+
+  if (error || !created) {
+    throw new PortalApiError(
+      500,
+      'Unable to prepare your applicant assignment profile.'
+    );
+  }
+  return created;
 }
 
 export default async function handler(req, res) {
-  if (!['GET', 'POST'].includes(req.method)) {
-    res.setHeader('Allow', 'GET, POST');
+  if (!['GET', 'POST', 'DELETE'].includes(req.method)) {
+    res.setHeader('Allow', 'GET, POST, DELETE');
     return res.status(405).json({ error: 'Method not allowed.' });
   }
 
@@ -33,62 +48,112 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'Chief Applicant access is required.');
     }
 
-    const applicantIds = await getSupervisedApplicantIds(supabase, profile.id);
-
     if (req.method === 'GET') {
-      const [{ data: applicants }, { data: assignments }, { data: clients }] =
-        await Promise.all([
-          applicantIds.length > 0
-            ? supabase
-                .from('applicants')
-                .select('id, user_id, daily_target, availability_status, status')
-                .in('id', applicantIds)
-            : { data: [] },
-          applicantIds.length > 0
-            ? supabase
-                .from('client_applicant_assignments')
-                .select('id, client_id, applicant_id, target_applications, status, created_at')
-                .in('applicant_id', applicantIds)
-            : { data: [] },
-          supabase
-            .from('clients')
-            .select('id, user_id, plan, status, priority, application_limit, applications_completed, interviews, resume_path, tailored_resume_path, tailored_resume_url')
-            .order('created_at', { ascending: false })
-            .limit(100),
-        ]);
+      const [
+        { data: chiefTeamLinks },
+        { data: allApplicants, error: appErr },
+        { data: allAssignments, error: assignErr },
+        { data: clients, error: clientsErr },
+      ] = await Promise.all([
+        supabase
+          .from('chief_applicant_assignments')
+          .select('applicant_id')
+          .eq('chief_user_id', profile.id)
+          .eq('is_active', true),
+        supabase
+          .from('applicants')
+          .select('id, user_id, availability, active_tasks, completed_tasks, quality_rating, completion_rate')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('client_applicant_assignments')
+          .select('id, client_id, applicant_id, assigned_by, created_at')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('clients')
+          .select(
+            'id, user_id, plan, status, priority, application_limit, applications_completed, interviews, resume_path, tailored_resume_path, tailored_resume_url'
+          )
+          .order('created_at', { ascending: false })
+          .limit(150),
+      ]);
+
+      if (appErr || assignErr || clientsErr) {
+        console.error('Chief clients GET error:', { appErr, assignErr, clientsErr });
+        throw new PortalApiError(500, 'Unable to load client assignments.');
+      }
+
+      const supervisedSet = new Set(
+        (chiefTeamLinks || []).map((r) => r.applicant_id).filter(Boolean)
+      );
 
       const userIds = [
-        ...new Set([
-          ...(applicants || []).map((a) => a.user_id),
-          ...(clients || []).map((c) => c.user_id),
-        ].filter(Boolean)),
+        ...new Set(
+          [
+            profile.id,
+            ...(allApplicants || []).map((a) => a.user_id),
+            ...(clients || []).map((c) => c.user_id),
+          ].filter(Boolean)
+        ),
       ];
 
       const { data: profiles } =
         userIds.length > 0
-          ? await supabase.from('profiles').select('id, full_name, email').in('id', userIds)
+          ? await supabase
+              .from('profiles')
+              .select('id, full_name, email, role, account_status')
+              .in('id', userIds)
           : { data: [] };
+
       const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
-      const formattedApplicants = (applicants || []).map((a) => ({
-        id: a.id,
-        userId: a.user_id,
-        name: profileMap.get(a.user_id)?.full_name || 'Applicant',
-        email: profileMap.get(a.user_id)?.email || '',
-        dailyTarget: Number(a.daily_target || 0),
-        availability: a.availability_status || 'available',
-      }));
+      const applicantById = new Map();
+      const formattedApplicants = (allApplicants || [])
+        .map((a) => {
+          const p = profileMap.get(a.user_id);
+          const item = {
+            id: a.id,
+            userId: a.user_id,
+            name: p?.full_name || 'Applicant',
+            email: p?.email || '',
+            role: p?.role || 'applicant',
+            accountStatus: p?.account_status || 'active',
+            dailyTarget: Number(a.active_tasks || 0),
+            availability: a.availability || 'available',
+            isSupervised: supervisedSet.size === 0 || supervisedSet.has(a.id),
+            isSelf: a.user_id === profile.id,
+          };
+          applicantById.set(a.id, item);
+          return item;
+        })
+        .filter((a) => a.accountStatus === 'active');
 
-      const applicantById = new Map(formattedApplicants.map((a) => [a.id, a]));
+      // Always include a self-assign option for Chief Applicant at top of dropdown
+      const selfApplicant = formattedApplicants.find((a) => a.isSelf) || null;
+      const assignableApplicants = [
+        {
+          id: selfApplicant ? selfApplicant.id : 'self',
+          userId: profile.id,
+          name: `${profile.full_name || 'Myself'} (Self — Chief Applicant)`,
+          email: profile.email || '',
+          availability: 'available',
+          isSelf: true,
+        },
+        ...formattedApplicants.filter((a) => !a.isSelf),
+      ];
+
+      // Map ALL assignments per client so every assigned applicant shows reliably
       const assignmentByClient = new Map();
-      (assignments || []).forEach((row) => {
+      (allAssignments || []).forEach((row) => {
+        const appInfo = applicantById.get(row.applicant_id);
         const list = assignmentByClient.get(row.client_id) || [];
         list.push({
           id: row.id,
           applicantId: row.applicant_id,
-          applicantName: applicantById.get(row.applicant_id)?.name || 'Applicant',
-          targetApplications: Number(row.target_applications || 0),
-          status: row.status || 'active',
+          applicantName: appInfo?.isSelf
+            ? `${appInfo.name} (Chief)`
+            : appInfo?.name || 'Applicant',
+          isSelf: Boolean(appInfo?.isSelf),
+          createdAt: row.created_at,
         });
         assignmentByClient.set(row.client_id, list);
       });
@@ -115,15 +180,18 @@ export default async function handler(req, res) {
           tailoredResumeUrl: c.tailored_resume_url || '',
           assignments: clientAssignments,
           assignedApplicantNames: clientAssignments.map((a) => a.applicantName),
+          assignedToSelf: clientAssignments.some((a) => a.isSelf),
         };
       });
 
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       return res.status(200).json({
-        applicants: formattedApplicants,
+        applicants: assignableApplicants,
         clients: formattedClients,
         summary: {
           totalClients: formattedClients.length,
           assignedClients: formattedClients.filter((c) => c.assignments.length > 0).length,
+          selfAssignedClients: formattedClients.filter((c) => c.assignedToSelf).length,
           totalApplications: formattedClients.reduce((sum, c) => sum + c.applicationsCompleted, 0),
           avgCompletionRate:
             formattedClients.length > 0
@@ -137,40 +205,70 @@ export default async function handler(req, res) {
       });
     }
 
-    const { clientId, applicantId, targetApplications = 50 } = req.body || {};
-    if (!clientId || !applicantId) {
-      throw new PortalApiError(400, 'Select both a client and an applicant.');
+    if (req.method === 'DELETE') {
+      const { clientId, applicantId } = req.body || {};
+      if (!clientId || !applicantId) {
+        throw new PortalApiError(400, 'clientId and applicantId are required.');
+      }
+      const { error: delErr } = await supabase
+        .from('client_applicant_assignments')
+        .delete()
+        .eq('client_id', clientId)
+        .eq('applicant_id', applicantId);
+
+      if (delErr) {
+        throw new PortalApiError(500, 'Unable to remove client assignment.');
+      }
+      return res.status(200).json({ message: 'Assignment removed.' });
     }
 
-    if (profile.role === 'chief_applicant' && !applicantIds.includes(applicantId)) {
-      throw new PortalApiError(403, 'You can only assign clients to applicants in your team.');
+    // POST: assign client to an applicant OR to self (Chief Applicant)
+    const { clientId, applicantId, assignToSelf = false } = req.body || {};
+    if (!clientId) {
+      throw new PortalApiError(400, 'Select a client to assign.');
     }
 
-    const { data: saved, error: assignError } = await supabase
+    let resolvedApplicantId = applicantId;
+    if (assignToSelf || applicantId === 'self') {
+      const selfApp = await ensureApplicantRowForUser(
+        supabase,
+        profile.id,
+        profile.email,
+        profile.id
+      );
+      resolvedApplicantId = selfApp.id;
+    }
+
+    if (!resolvedApplicantId) {
+      throw new PortalApiError(400, 'Select an applicant or choose Assign to Myself.');
+    }
+
+    const { error: upsertError } = await supabase
       .from('client_applicant_assignments')
       .upsert(
         {
           client_id: clientId,
-          applicant_id: applicantId,
-          target_applications: Math.max(1, Number(targetApplications || 50)),
+          applicant_id: resolvedApplicantId,
+          assigned_by: profile.id,
         },
         { onConflict: 'client_id,applicant_id' }
-      )
-      .select('id, client_id, applicant_id, target_applications')
-      .single();
+      );
 
-    if (assignError || !saved) {
-      throw new PortalApiError(500, 'Unable to assign client to applicant.');
+    if (upsertError) {
+      console.error('Chief assign client error:', upsertError);
+      throw new PortalApiError(500, 'Unable to save client assignment.');
     }
 
     return res.status(200).json({
-      message: 'Client assignment updated.',
-      assignment: saved,
+      message:
+        assignToSelf || applicantId === 'self'
+          ? 'Client assigned to you (Chief Applicant).'
+          : 'Client assigned to applicant successfully.',
     });
   } catch (error) {
     const statusCode = error instanceof PortalApiError ? error.statusCode : 500;
     return res.status(statusCode).json({
-      error: statusCode >= 500 ? 'Unable to load or update client assignments.' : error.message,
+      error: statusCode >= 500 ? 'Unable to load client assignments.' : error.message,
     });
   }
 }

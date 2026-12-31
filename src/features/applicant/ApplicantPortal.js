@@ -45,6 +45,8 @@ import {
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientDirectChatPanel from '../../shared/components/ClientDirectChatPanel';
 import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import {
   WorkshopMatchAndDecompPanel,
@@ -667,7 +669,15 @@ function Dashboard({
         showNotification={false}
       />
 
+      <StaffEscalationsBanner compact allowCreate={false} allowResolve={false} />
       <ClientChangeFlagsBanner compact />
+      <div style={{ marginBottom: 16 }}>
+        <OrgChartPanel
+          compact
+          title="My Client Map, Line Manager & Organogram"
+          subtitle="Your assigned clients, Chief Applicant line manager, overall leadership, and ApplyLoop org chart."
+        />
+      </div>
 
       <div
         className={

@@ -13,6 +13,8 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 
 const inputClassName =
   'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100';
@@ -213,10 +215,12 @@ function AddChiefApplicantModal({
         return;
       }
 
-      const text = [
-        `Email: ${credentials.email}`,
-        `Temporary password: ${credentials.temporaryPassword}`,
-      ].join('\n');
+      const text = credentials.welcomeMessage
+        ? credentials.welcomeMessage
+        : [
+            `Email: ${credentials.email}`,
+            `Temporary password: ${credentials.temporaryPassword}`,
+          ].join('\n');
 
       try {
         await navigator
@@ -845,7 +849,9 @@ function AssignmentModal({
   );
 }
 
-export default function ChiefApplicantManagementPage() {
+export default function ChiefApplicantManagementPage({
+  allowPromote = false,
+} = {}) {
   const [data, setData] =
     useState({
       summary: {},
@@ -868,6 +874,13 @@ export default function ChiefApplicantManagementPage() {
     addModalOpen,
     setAddModalOpen,
   ] = useState(false);
+
+  const [promoteModalOpen, setPromoteModalOpen] = useState(false);
+  const [promoteApplicantId, setPromoteApplicantId] = useState('');
+  const [isPromoting, setIsPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState('');
+  const [statusBusyId, setStatusBusyId] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
 
   const [
     assignmentChief,
@@ -1012,8 +1025,73 @@ export default function ChiefApplicantManagementPage() {
       search,
     ]);
 
+  const updateChiefStatus = async (chief, nextStatus) => {
+    setStatusBusyId(chief.id);
+    setError('');
+    setActionNotice('');
+    try {
+      const accessToken = await getAccessToken();
+      const res = await fetch('/api/admin/chief-applicants', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          chiefId: chief.id,
+          accountStatus: nextStatus,
+        }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'Could not update Chief Applicant status.');
+      setActionNotice(result.message || `${chief.fullName} updated to ${nextStatus}.`);
+      setRefreshKey((current) => current + 1);
+    } catch (err) {
+      setError(err?.message || 'Could not update Chief Applicant status.');
+    } finally {
+      setStatusBusyId('');
+    }
+  };
+
+  const handlePromoteApplicant = async (event) => {
+    event.preventDefault();
+    if (!promoteApplicantId) {
+      setPromoteError('Select an Applicant to promote.');
+      return;
+    }
+    setIsPromoting(true);
+    setPromoteError('');
+    setActionNotice('');
+    try {
+      const accessToken = await getAccessToken();
+      const res = await fetch('/api/admin/chief-applicants', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'promote',
+          applicantId: promoteApplicantId,
+        }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'Could not promote Applicant.');
+      setActionNotice(result.message || 'Applicant promoted to Chief Applicant.');
+      setPromoteModalOpen(false);
+      setPromoteApplicantId('');
+      setRefreshKey((current) => current + 1);
+    } catch (err) {
+      setPromoteError(err?.message || 'Could not promote Applicant.');
+    } finally {
+      setIsPromoting(false);
+    }
+  };
+
   return (
     <div className="mx-auto w-full max-w-7xl">
+      <StaffEscalationsBanner compact />
+
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">
@@ -1025,21 +1103,43 @@ export default function ChiefApplicantManagementPage() {
           </h1>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            Create Chief Applicant accounts and manage the Applicants they supervise.
+            Onboard Chief Applicants, {allowPromote ? 'promote existing Applicants, ' : ''}pause or deactivate profiles, and manage supervised Applicant teams.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            setAddModalOpen(true)
-          }
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
-        >
-          <FiPlus className="h-4 w-4" />
-          Add Chief Applicant
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {allowPromote && (
+            <button
+              type="button"
+              onClick={() => {
+                setPromoteError('');
+                setPromoteApplicantId(applicants[0]?.id || '');
+                setPromoteModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-bold text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <FiUserCheck className="h-4 w-4" />
+              Promote Applicant to Chief
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              setAddModalOpen(true)
+            }
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <FiPlus className="h-4 w-4" />
+            Onboard Chief Applicant
+          </button>
+        </div>
       </div>
+
+      {actionNotice && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+          {actionNotice}
+        </div>
+      )}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         {[
@@ -1256,26 +1356,49 @@ export default function ChiefApplicantManagementPage() {
                       </td>
 
                       <td className="px-6 py-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAssignmentChief(
-                              chief
-                            )
-                          }
-                          disabled={
-                            chief.accountStatus !==
-                            'active'
-                          }
-                          className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
-                        >
-                          <FiUserCheck className="h-4 w-4" />
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAssignmentChief(chief)
+                            }
+                            disabled={chief.accountStatus !== 'active'}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                          >
+                            <FiUserCheck className="h-3.5 w-3.5" />
+                            Manage Team
+                          </button>
 
-                          {chief.accountStatus ===
-                          'active'
-                            ? 'Manage Applicants'
-                            : 'Chief inactive'}
-                        </button>
+                          {chief.accountStatus === 'active' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={statusBusyId === chief.id}
+                                onClick={() => updateChiefStatus(chief, 'paused')}
+                                className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                Pause
+                              </button>
+                              <button
+                                type="button"
+                                disabled={statusBusyId === chief.id}
+                                onClick={() => updateChiefStatus(chief, 'inactive')}
+                                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                Set Inactive
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={statusBusyId === chief.id}
+                              onClick={() => updateChiefStatus(chief, 'active')}
+                              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                            >
+                              Reactivate
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )
@@ -1285,6 +1408,63 @@ export default function ChiefApplicantManagementPage() {
           </div>
         )}
       </div>
+
+      <div className="mt-7">
+        <OrgChartPanel />
+      </div>
+
+      {promoteModalOpen && (
+        <ModalShell
+          title="Promote Applicant to Chief Applicant"
+          subtitle="Owner action — promotes an existing Applicant into a Chief Applicant while preserving their client history."
+          onClose={() => setPromoteModalOpen(false)}
+          disableClose={isPromoting}
+        >
+          <form onSubmit={handlePromoteApplicant} className="space-y-4 p-6 sm:p-8">
+            {promoteError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                {promoteError}
+              </div>
+            )}
+
+            <div>
+              <label className="text-sm font-semibold text-slate-700">
+                Select Applicant to Promote
+              </label>
+              <select
+                value={promoteApplicantId}
+                onChange={(e) => setPromoteApplicantId(e.target.value)}
+                className={inputClassName}
+              >
+                <option value="">Choose an active Applicant…</option>
+                {applicants.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.fullName} ({a.email})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setPromoteModalOpen(false)}
+                disabled={isPromoting}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPromoting || !promoteApplicantId}
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {isPromoting ? 'Promoting…' : 'Promote to Chief Applicant'}
+              </button>
+            </div>
+          </form>
+        </ModalShell>
+      )}
 
       <AddChiefApplicantModal
         open={addModalOpen}

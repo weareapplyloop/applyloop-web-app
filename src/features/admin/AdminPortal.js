@@ -14,6 +14,7 @@ import { HiOutlineUserGroup } from 'react-icons/hi';
 import ClientManagementWorkspace from '../../shared/components/ClientManagementWorkspace';
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import LinkerManagementPage from './LinkerManagementPage';
 import ChiefApplicantManagementPage from './ChiefApplicantManagementPage';
 import {
@@ -363,6 +364,12 @@ export default function AdminPortal() {
                     Back to Client Management
                   </button>
                 </div>
+              </div>
+            )}
+
+            {section !== 'chief-applicants' && (
+              <div className="mb-4">
+                <StaffEscalationsBanner compact />
               </div>
             )}
 

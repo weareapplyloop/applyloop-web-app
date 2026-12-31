@@ -1103,21 +1103,100 @@ async function createChiefApplicant(
     supabase,
   } = await requireAdmin(req);
 
-  if (
-    adminProfile.role !==
-    'admin'
-  ) {
+  if (!['admin', 'owner'].includes(adminProfile.role)) {
     throw new ApiError(
       403,
-      'Only Admin can create Chief Applicant accounts.'
+      'Only Admin or Owner can onboard Chief Applicant accounts.'
     );
+  }
+
+  const body = req.body || {};
+
+  // Owner-only: Promote an existing Applicant to Chief Applicant
+  if (body.action === 'promote') {
+    if (adminProfile.role !== 'owner') {
+      throw new ApiError(
+        403,
+        'Only Owner can promote an Applicant to Chief Applicant.'
+      );
+    }
+
+    const applicantId = String(body.applicantId || '').trim();
+    let targetUserId = String(body.applicantUserId || '').trim();
+
+    if (!targetUserId && applicantId) {
+      const { data: appRow } = await supabase
+        .from('applicants')
+        .select('user_id')
+        .eq('id', applicantId)
+        .maybeSingle();
+      targetUserId = appRow?.user_id || '';
+    }
+
+    if (!targetUserId) {
+      throw new ApiError(400, 'Select an Applicant to promote.');
+    }
+
+    const { data: targetProfile, error: profErr } = await supabase
+      .from('profiles')
+      .select('id, email, full_name, role, account_status')
+      .eq('id', targetUserId)
+      .single();
+
+    if (profErr || !targetProfile) {
+      throw new ApiError(404, 'Applicant profile not found.');
+    }
+
+    if (targetProfile.role === 'chief_applicant') {
+      return res.status(200).json({
+        message: `${targetProfile.full_name} is already a Chief Applicant.`,
+        chiefApplicant: targetProfile,
+      });
+    }
+
+    if (targetProfile.role !== 'applicant') {
+      throw new ApiError(
+        400,
+        `Only Applicant accounts can be promoted (selected account is ${targetProfile.role}).`
+      );
+    }
+
+    const { error: updateProfErr } = await supabase
+      .from('profiles')
+      .update({
+        role: 'chief_applicant',
+        account_status: 'active',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', targetUserId);
+
+    if (updateProfErr) {
+      throw new ApiError(500, 'Unable to promote Applicant to Chief Applicant.');
+    }
+
+    await supabase.auth.admin
+      .updateUserById(targetUserId, {
+        user_metadata: {
+          full_name: targetProfile.full_name,
+          role: 'chief_applicant',
+        },
+      })
+      .catch(() => {});
+
+    return res.status(200).json({
+      message: `${targetProfile.full_name} has been promoted to Chief Applicant.`,
+      chiefApplicant: {
+        id: targetProfile.id,
+        fullName: targetProfile.full_name,
+        email: targetProfile.email,
+        accountStatus: 'active',
+      },
+    });
   }
 
   let createdUserId = null;
 
   try {
-    const body =
-      req.body || {};
 
     const fullName =
       validateRequired(
@@ -1211,6 +1290,22 @@ async function createChiefApplicant(
       );
     }
 
+    const welcomeMessage = [
+      `Hi ${fullName},`,
+      '',
+      'Welcome to ApplyLoop as a Chief Applicant! Your leadership workspace is now live.',
+      '',
+      `Login Email: ${email}`,
+      `Temporary Password: ${temporaryPassword}`,
+      '',
+      'From your Chief Applicant workspace you can supervise your Applicant team, assign clients (including directly to yourself), review applications, run the Workshop, track deadlines & escalations, and monitor team performance.',
+      '',
+      'Please sign in and update your password from Profile & Settings.',
+      '',
+      'Best regards,',
+      'ApplyLoop Team',
+    ].join('\n');
+
     return res.status(201).json({
       message:
         'Chief Applicant created successfully.',
@@ -1232,6 +1327,7 @@ async function createChiefApplicant(
       credentials: {
         email,
         temporaryPassword,
+        welcomeMessage,
       },
     });
   } catch (error) {
@@ -1259,18 +1355,70 @@ async function createChiefApplicant(
   }
 }
 
+async function updateChiefApplicantStatus(req, res) {
+  const { profile: adminProfile, supabase } = await requireAdmin(req);
+  if (!['admin', 'owner'].includes(adminProfile.role)) {
+    throw new ApiError(
+      403,
+      'Only Admin or Owner can pause or deactivate Chief Applicant accounts.'
+    );
+  }
+
+  const chiefId = String(req.body?.chiefId || req.body?.userId || '').trim();
+  const nextStatus = String(req.body?.accountStatus || req.body?.status || '')
+    .trim()
+    .toLowerCase();
+
+  if (!chiefId) {
+    throw new ApiError(400, 'Chief Applicant ID is required.');
+  }
+
+  if (!['active', 'paused', 'inactive'].includes(nextStatus)) {
+    throw new ApiError(400, 'Status must be active, paused, or inactive.');
+  }
+
+  const { data: target, error: findErr } = await supabase
+    .from('profiles')
+    .select('id, full_name, role, account_status')
+    .eq('id', chiefId)
+    .eq('role', 'chief_applicant')
+    .single();
+
+  if (findErr || !target) {
+    throw new ApiError(404, 'Chief Applicant not found.');
+  }
+
+  const { error: updateErr } = await supabase
+    .from('profiles')
+    .update({
+      account_status: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', chiefId);
+
+  if (updateErr) {
+    throw new ApiError(500, 'Unable to update Chief Applicant account status.');
+  }
+
+  return res.status(200).json({
+    message: `${target.full_name} is now ${nextStatus}.`,
+    chiefId,
+    accountStatus: nextStatus,
+  });
+}
+
 export default async function handler(
   req,
   res
 ) {
   if (
-    !['GET', 'POST'].includes(
+    !['GET', 'POST', 'PATCH'].includes(
       req.method
     )
   ) {
     res.setHeader(
       'Allow',
-      'GET, POST'
+      'GET, POST, PATCH'
     );
 
     return res.status(405).json({
@@ -1286,6 +1434,10 @@ export default async function handler(
   }
 
   try {
+    if (req.method === 'PATCH') {
+      return await updateChiefApplicantStatus(req, res);
+    }
+
     return await createChiefApplicant(
       req,
       res

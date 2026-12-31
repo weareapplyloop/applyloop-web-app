@@ -22,6 +22,8 @@ import {
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import styles from './LinkerPortal.module.css';
 
 const classNames = (...values) =>
@@ -230,6 +232,10 @@ function DashboardPage({
         )}
       </section>
 
+      <div style={{ marginTop: 16 }}>
+        <StaffEscalationsBanner compact allowCreate={false} allowResolve={false} />
+        <OrgChartPanel compact />
+      </div>
       <div style={{ marginTop: 16 }}>
         <ClientTailoredResumesPanel compact />
       </div>

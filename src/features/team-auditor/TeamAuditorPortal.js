@@ -42,6 +42,8 @@ import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
@@ -434,7 +436,11 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
         }
       />
       {sampleNotice && <Card><p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{sampleNotice}</p></Card>}
+      <StaffEscalationsBanner compact />
       <ClientChangeFlagsBanner compact />
+      <div style={{ marginBottom: 16 }}>
+        <OrgChartPanel compact />
+      </div>
       <div style={{ marginBottom: 16 }}>
         <ClientTailoredResumesPanel compact />
       </div>

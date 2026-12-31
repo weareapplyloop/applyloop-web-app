@@ -44,6 +44,13 @@ import WorkspaceShell from '../../shared/components/WorkspaceShell';
 import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
+import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
+import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
+import {
+  WorkshopMatchAndDecompPanel,
+  WorkshopNitPickyAuditPanel,
+} from '../applicant/WorkshopIntelligencePanels';
 import styles from './ChiefApplicantPortal.module.css';
 
 const cn = (...values) => values.filter(Boolean).join(' ');
@@ -327,7 +334,15 @@ function DashboardPage({
 
   return (
     <>
+      <StaffEscalationsBanner compact />
       <ClientChangeFlagsBanner compact />
+      <div style={{ marginBottom: 16 }}>
+        <OrgChartPanel
+          compact
+          title="My Line Manager, Team & Organogram"
+          subtitle="Your leadership reporting chain, supervised Applicants, self-assigned Clients, and company org chart."
+        />
+      </div>
       <div style={{ marginBottom: 16 }}>
         <ClientTailoredResumesPanel compact />
       </div>
@@ -1144,27 +1159,50 @@ function ClientsPage() {
     loadData();
   }, []);
 
-  const handleAssign = async () => {
-    if (!assigningClient || !targetApplicantId) return;
+  const handleAssign = async (overrideClient = null, overrideSelf = false) => {
+    const targetClient = overrideClient || assigningClient;
+    const applicantChoice = overrideSelf ? 'self' : targetApplicantId;
+    if (!targetClient || !applicantChoice) return;
     setStatusMessage('');
+    setError('');
     try {
       const token = await getChiefAccessToken();
       const res = await fetch('/api/chief-applicant/clients', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          clientId: assigningClient.id,
-          applicantId: targetApplicantId,
+          clientId: targetClient.id,
+          applicantId: applicantChoice,
+          assignToSelf: overrideSelf || applicantChoice === 'self',
           targetApplications: Number(targetCount || 50),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Assignment failed.');
-      setStatusMessage(`Assigned ${assigningClient.name} successfully.`);
+      setStatusMessage(data.message || `Assigned ${targetClient.name} successfully.`);
       setAssigningClient(null);
       await loadData();
     } catch (err) {
       setError(err.message || 'Assignment failed.');
+    }
+  };
+
+  const handleUnassign = async (clientId, applicantId) => {
+    setError('');
+    setStatusMessage('');
+    try {
+      const token = await getChiefAccessToken();
+      const res = await fetch('/api/chief-applicant/clients', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId, applicantId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not remove assignment.');
+      setStatusMessage(data.message || 'Assignment removed.');
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Could not remove assignment.');
     }
   };
 
@@ -1213,16 +1251,72 @@ function ClientsPage() {
                         <span><i style={{ width: `${Math.min(100, item.completionRate)}%` }} /></span>
                       </div>
                     </td>
-                    <td>{item.assignedApplicantNames?.length ? item.assignedApplicantNames.join(', ') : 'Unassigned'}</td>
+                    <td>
+                      {item.assignments?.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {item.assignments.map((a) => (
+                            <span
+                              key={a.id || a.applicantId}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '3px 9px',
+                                borderRadius: 999,
+                                fontSize: 11,
+                                fontWeight: 700,
+                                background: a.isSelf ? '#dcfce7' : '#eff6ff',
+                                color: a.isSelf ? '#15803d' : '#1e50c3',
+                              }}
+                            >
+                              {a.applicantName}
+                              <button
+                                type="button"
+                                title="Remove assignment"
+                                onClick={() => handleUnassign(item.id, a.applicantId)}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'inherit',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span style={{ color: '#94a3b8' }}>Unassigned</span>
+                      )}
+                    </td>
                     <td><StatusPill>{item.status}</StatusPill></td>
                     <td>
                       <div className={styles.iconActions}>
                         <button
                           type="button"
-                          aria-label="Assign"
+                          title="Assign to Myself (Chief Applicant)"
+                          onClick={() => handleAssign(item, true)}
+                          style={{
+                            width: 'auto',
+                            padding: '4px 10px',
+                            fontSize: 11,
+                            fontWeight: 700,
+                            background: item.assignedToSelf ? '#dcfce7' : '#eff6ff',
+                            color: item.assignedToSelf ? '#15803d' : '#1e50c3',
+                          }}
+                        >
+                          {item.assignedToSelf ? 'Assigned to Me ✓' : 'Assign to Me'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Assign to Applicant"
+                          title="Assign to Applicant or Myself"
                           onClick={() => {
                             setAssigningClient(item);
-                            setTargetApplicantId(applicants[0]?.id || '');
+                            setTargetApplicantId(applicants[0]?.id || 'self');
                             setTargetCount(50);
                           }}
                         >
@@ -1247,11 +1341,11 @@ function ClientsPage() {
         open={Boolean(assigningClient)}
         onClose={() => setAssigningClient(null)}
         title={`Assign Client — ${assigningClient?.name || ''}`}
-        subtitle="Assign this client to a supervised applicant"
+        subtitle="Assign this client to yourself (Chief Applicant) or a supervised applicant"
         footer={
           <>
             <button type="button" className={styles.secondaryButton} onClick={() => setAssigningClient(null)}>Cancel</button>
-            <button type="button" className={styles.primaryButton} onClick={handleAssign}>Assign Client</button>
+            <button type="button" className={styles.primaryButton} onClick={() => handleAssign()}>Assign Client</button>
           </>
         }
       >
@@ -1278,12 +1372,19 @@ function WorkshopPage() {
   const [selected, setSelected] = useState('');
   const [company, setCompany] = useState('');
   const [position, setPosition] = useState('');
+  const [location, setLocation] = useState('');
   const [jobUrl, setJobUrl] = useState('');
   const [jobDescription, setJobDescription] = useState('');
-  const [stage, setStage] = useState('idle');
   const [analysis, setAnalysis] = useState(null);
-  const [generatedOutput, setGeneratedOutput] = useState('');
-  const [outputLabel, setOutputLabel] = useState('');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState('');
+  const [tailoredResume, setTailoredResume] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [previewTab, setPreviewTab] = useState('template');
+  const [atsAudit, setAtsAudit] = useState(null);
+  const [isAuditing, setIsAuditing] = useState(false);
+  const [clientInfo, setClientInfo] = useState({});
+  const [accessToken, setAccessToken] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -1291,7 +1392,9 @@ function WorkshopPage() {
     (async () => {
       try {
         const token = await getChiefAccessToken();
+        if (active) setAccessToken(token);
         const res = await fetch('/api/chief-applicant/clients', {
+          cache: 'no-store',
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await res.json().catch(() => ({}));
@@ -1305,116 +1408,275 @@ function WorkshopPage() {
 
   const selectedClient = clients.find((c) => c.id === selected) || null;
 
-  const runWorkshopAction = async (action) => {
-    if (!selected || !jobDescription.trim()) {
-      setError('Select a client and enter a job description first.');
-      return;
-    }
-    setStage('processing');
-    setError('');
+  const runAutoAnalyze = async () => {
+    if (!selected || jobDescription.trim().length < 50) return;
+    setIsAnalyzing(true);
+    setAnalysisError('');
     try {
       const token = await getChiefAccessToken();
+      setAccessToken(token);
       const res = await fetch('/api/chief-applicant/workshop', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId: selected, action, company, position, jobDescription }),
+        body: JSON.stringify({
+          clientId: selected,
+          action: 'analyze',
+          company,
+          position,
+          location,
+          jobUrl,
+          jobDescription,
+        }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Workshop AI request failed.');
-      if (action === 'fit_analysis') {
-        setAnalysis(data.analysis || null);
-        setStage('success');
-      } else {
-        setOutputLabel(action === 'resume' ? 'Tailored Resume' : 'Tailored Cover Letter');
-        setGeneratedOutput(data.output || '');
-        setStage('success');
-      }
+      if (!res.ok) throw new Error(data.error || 'Could not analyze job description.');
+      setAnalysis(data);
+      if (data.clientInfo) setClientInfo(data.clientInfo);
     } catch (err) {
-      setError(err.message || 'Workshop AI request failed.');
-      setStage('failed');
+      setAnalysisError(err.message || 'Could not analyze job description.');
+    } finally {
+      setIsAnalyzing(false);
     }
   };
 
-  const fitScore = Number(analysis?.fitScore || 0);
-  const atsScore = Number(analysis?.atsScore || 0);
-  const tone = stage === 'success' && fitScore >= 60 ? 'green' : stage === 'failed' ? 'red' : 'neutral';
+  useEffect(() => {
+    if (!selected || jobDescription.trim().length < 50) {
+      setAnalysis(null);
+      setAnalysisError('');
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      runAutoAnalyze();
+    }, 850);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, jobDescription, jobUrl, company, position, location]);
+
+  const handleGenerateResume = async (mode = 'resume') => {
+    if (!selected || jobDescription.trim().length < 40) {
+      setError('Select a client and paste a job description first.');
+      return;
+    }
+    setIsGenerating(true);
+    setError('');
+    try {
+      const token = await getChiefAccessToken();
+      setAccessToken(token);
+      const res = await fetch('/api/chief-applicant/workshop', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: selected,
+          action: mode,
+          company,
+          position,
+          location,
+          jobUrl,
+          jobDescription,
+          currentResumeText: tailoredResume,
+          auditFeedback: mode === 'improve' ? { atsAudit } : null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not generate tailored resume.');
+      setTailoredResume(data.resumeText || '');
+      if (data.clientInfo) setClientInfo(data.clientInfo);
+      setPreviewTab('template');
+    } catch (err) {
+      setError(err.message || 'Could not generate tailored resume.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleRunAudit = async () => {
+    if (!selected || !tailoredResume.trim()) {
+      setError('Generate a tailored resume before running the nit-picky audit.');
+      return;
+    }
+    setIsAuditing(true);
+    setError('');
+    try {
+      const token = await getChiefAccessToken();
+      setAccessToken(token);
+      const res = await fetch('/api/chief-applicant/workshop', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: selected,
+          action: 'audit',
+          company,
+          position,
+          location,
+          jobDescription,
+          currentResumeText: tailoredResume,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not run resume audit.');
+      setAtsAudit(data.atsAudit || null);
+    } catch (err) {
+      setError(err.message || 'Could not run resume audit.');
+    } finally {
+      setIsAuditing(false);
+    }
+  };
 
   return (
     <>
       <PageHeader />
       <section className={styles.selectClientPanel}>
         <label className={styles.field}>
-          <strong>Select Client</strong>
+          <strong>Select Client (Mirrors Applicant Workshop)</strong>
           <span>Client</span>
           <select
             value={selected}
             onChange={(event) => {
               setSelected(event.target.value);
-              setStage('idle');
               setAnalysis(null);
-              setGeneratedOutput('');
+              setTailoredResume('');
+              setAtsAudit(null);
               setError('');
             }}
           >
             <option value="">Select a client</option>
             {clients.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.plan})</option>
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.plan}){c.assignedToSelf ? ' — Assigned to Me' : ''}
+              </option>
             ))}
           </select>
         </label>
         {selectedClient && (
           <div className={styles.clientCard}>
             <Avatar size="large" />
-            <div>
+            <div style={{ flex: 1 }}>
               <strong>{selectedClient.name}</strong>
               <span>{selectedClient.email} • {selectedClient.plan}</span>
-              <p>{selectedClient.applicationsCompleted}/{selectedClient.applicationLimit} applications • {selectedClient.hasResume ? 'Resume on file' : 'No resume uploaded'}</p>
+              <p>
+                {selectedClient.applicationsCompleted}/{selectedClient.applicationLimit} applications •{' '}
+                {selectedClient.hasTailoredResume
+                  ? 'Tailored Master Resume Ready'
+                  : selectedClient.hasResume
+                    ? 'Original Resume on File'
+                    : 'No resume uploaded'}
+              </p>
             </div>
+            {selectedClient.tailoredResumeUrl && (
+              <a
+                href={selectedClient.tailoredResumeUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.secondaryButton}
+                style={{ textDecoration: 'none' }}
+              >
+                Tailored Resume Link ↗
+              </a>
+            )}
           </div>
         )}
       </section>
       {error && <p className={styles.redText}>{error}</p>}
       {!selected ? (
-        <section className={styles.noClient}><FiUser /><h2>No Client Selected</h2><p>Select a client above to load their<br />preferences, resume, and analyze job fit.</p></section>
+        <section className={styles.noClient}>
+          <FiUser />
+          <h2>No Client Selected</h2>
+          <p>Select a client above to run auto job match, JD keyword decomposition, Prompt-Dept resume tailoring, and nit-picky rejection audit.</p>
+        </section>
       ) : (
         <>
-          <div className={styles.scoreGrid}>
-            <ScoreCard label="Resume Match Score" value={fitScore} text={analysis?.verdict || 'Run job fit analysis'} tone={tone} icon={FiTarget} />
-            <ScoreCard label="ATS Alignment Score" value={atsScore} text="Skills & keyword match" tone={tone} icon={FiBriefcase} />
-          </div>
           <div className={styles.formGrid}>
             <label className={styles.field}><span>Company</span><input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="e.g., Stripe" /></label>
-            <label className={styles.field}><span>Role / Position</span><input value={position} onChange={(e) => setPosition(e.target.value)} placeholder="e.g., Product Manager" /></label>
+            <label className={styles.field}><span>Role / Position</span><input value={position} onChange={(e) => setPosition(e.target.value)} placeholder="e.g., Compliance Manager" /></label>
+            <label className={styles.field}><span>Location</span><input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g., Remote" /></label>
+            <label className={styles.field}><span>Job Posting URL</span><div className={styles.urlField}><FiLink /><input value={jobUrl} onChange={(event) => setJobUrl(event.target.value)} placeholder="https://..." /></div></label>
           </div>
-          <label className={styles.field}><span>Job Posting URL</span><div className={styles.urlField}><FiLink /><input value={jobUrl} onChange={(event) => setJobUrl(event.target.value)} placeholder="https://..." /></div></label>
-          <label className={styles.field}><span>Job Description</span><textarea className={styles.jobDescription} value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the full job description..." /></label>
-          {analysis && (
-            <div className={styles.analysisGrid}>
-              <section>
-                <h3><FiFileText /> Matched Skills</h3>
-                <ul>{(analysis.matchedSkills || []).map((s) => <li key={s}>{s}</li>)}</ul>
-              </section>
-              <section>
-                <h3><FiTrendingUp /> Gaps & Summary</h3>
-                <ul>{(analysis.missingSkills || []).map((s) => <li key={s}>{s}</li>)}</ul>
-                {analysis.summary && <p style={{ marginTop: 8 }}>{analysis.summary}</p>}
-              </section>
+          <label className={styles.field}>
+            <span>Job Description</span>
+            <textarea
+              className={styles.jobDescription}
+              value={jobDescription}
+              onChange={(event) => setJobDescription(event.target.value)}
+              placeholder="Paste the full job description — Auto Match Scores & Ranked JD Keyword Decomposition will appear automatically..."
+            />
+          </label>
+
+          <WorkshopMatchAndDecompPanel
+            analysis={analysis}
+            isAnalyzing={isAnalyzing}
+            error={analysisError}
+            onReanalyze={runAutoAnalyze}
+            canAnalyze={Boolean(selected && jobDescription.trim().length >= 50)}
+          />
+
+          <section className={styles.generateBox} style={{ marginTop: 16 }}>
+            <h2>Resume Tailoring &amp; Nit-Picky Audit</h2>
+            <div className={styles.generateButtons}>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={isGenerating || jobDescription.trim().length < 40}
+                onClick={() => handleGenerateResume('resume')}
+              >
+                <FiFileText /> {isGenerating ? 'Tailoring...' : tailoredResume ? 'Regenerate Tailored Resume' : 'Generate Tailored Resume'}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={isAuditing || !tailoredResume}
+                onClick={handleRunAudit}
+              >
+                <FiTarget /> {isAuditing ? 'Auditing...' : atsAudit ? 'Audit Resume Again' : 'Run Assumed-Declined Audit'}
+              </button>
+            </div>
+          </section>
+
+          {atsAudit && (
+            <div style={{ marginTop: 14 }}>
+              <WorkshopNitPickyAuditPanel
+                atsAudit={atsAudit}
+                canImprove={!isGenerating && Boolean(tailoredResume)}
+                onImprove={() => handleGenerateResume('improve')}
+              />
             </div>
           )}
-          <section className={styles.generateBox}>
-            <h2>Generate Documents</h2>
-            <div className={styles.generateButtons}>
-              <button type="button" className={styles.primaryButton} disabled={stage === 'processing'} onClick={() => runWorkshopAction('resume')}><FiFileText /> Generate Tailored Resume</button>
-              <button type="button" className={styles.secondaryButton} disabled={stage === 'processing'} onClick={() => runWorkshopAction('cover_letter')}><FiFileText /> Generate Cover Letter</button>
-            </div>
-            <button type="button" className={styles.analyzeButton} disabled={stage === 'processing'} onClick={() => runWorkshopAction('fit_analysis')}>
-              {stage === 'processing' ? 'Running AI Analysis...' : 'Analyze Job Fit'}
-            </button>
-          </section>
-          {generatedOutput && (
-            <section className={styles.largePanel}>
-              <h2>{outputLabel}</h2>
-              <pre className={styles.documentPreview} style={{ whiteSpace: 'pre-wrap' }}>{generatedOutput}</pre>
+
+          {tailoredResume && (
+            <section className={styles.largePanel} style={{ marginTop: 16 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <h2 style={{ margin: 0 }}>Tailored Resume Preview</h2>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={previewTab === 'template' ? styles.primaryButton : styles.secondaryButton}
+                    onClick={() => setPreviewTab('template')}
+                  >
+                    ApplyLoop Template Preview
+                  </button>
+                  <button
+                    type="button"
+                    className={previewTab === 'edit' ? styles.primaryButton : styles.secondaryButton}
+                    onClick={() => setPreviewTab('edit')}
+                  >
+                    Edit Plain Text
+                  </button>
+                </div>
+              </div>
+              {previewTab === 'template' ? (
+                <ApplyLoopResumePreview
+                  resumeText={tailoredResume}
+                  clientInfo={clientInfo}
+                  accessToken={accessToken}
+                  fileNameBase={`${selectedClient?.name || 'Client'}-${company || 'Tailored'}-Resume`}
+                />
+              ) : (
+                <textarea
+                  rows={22}
+                  value={tailoredResume}
+                  onChange={(e) => setTailoredResume(e.target.value)}
+                  style={{ width: '100%', padding: 14, borderRadius: 12, border: '1px solid #cbd5e1', fontSize: 13, lineHeight: 1.55 }}
+                />
+              )}
             </section>
           )}
         </>
@@ -1569,6 +1831,25 @@ function ApplicationReviewPage() {
                 <button type="button" className={styles.primaryButton} onClick={() => submitReviewAction('approve')}><FiCheckCircle /> Approve</button>
                 <button type="button" className={styles.secondaryButton} onClick={() => submitReviewAction('request_revision')}><FiEdit3 /> Request Revision</button>
                 <button type="button" className={styles.secondaryButton} onClick={() => submitReviewAction('add_feedback')}><FiMessageSquare /> Add Feedback</button>
+                <button
+                  type="button"
+                  onClick={() => submitReviewAction('escalate')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '9px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #fecaca',
+                    background: '#fef2f2',
+                    color: '#b91c1c',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FiAlertTriangle /> Escalate to Staff
+                </button>
                 {reassignTarget && (
                   <button type="button" className={styles.linkButton} onClick={() => submitReviewAction('reassign')}><FiUsers /> Reassign</button>
                 )}
@@ -1764,6 +2045,7 @@ function FeedbackPage() {
   return (
     <>
       <PageHeader />
+      <StaffEscalationsBanner compact />
       {error && <p className={styles.redText}>{error}</p>}
       {notice && <p style={{ color: '#15803d', fontSize: 13, fontWeight: 600 }}>{notice}</p>}
       <div className={cn(styles.stats, styles.statsThree)}>
@@ -1781,15 +2063,31 @@ function FeedbackPage() {
               </div>
               <p>{item.body}</p>
               <textarea
-                placeholder="Write a response or internal note to forward..."
+                placeholder="Write a response, forward note, or escalation reason..."
                 value={notesById[item.id] || ''}
                 onChange={(e) => setNotesById((prev) => ({ ...prev, [item.id]: e.target.value }))}
               />
               <div className={styles.feedbackFoot}>
                 <small>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</small>
-                <div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   <button type="button" className={styles.secondaryButton} onClick={() => handleAction(item.applicationId, 'respond', item.id)}>Respond to Client</button>
                   <button type="button" className={styles.linkButton} onClick={() => handleAction(item.applicationId, 'forward', item.id)}>Forward to Applicant</button>
+                  <button
+                    type="button"
+                    onClick={() => handleAction(item.applicationId, 'escalate', item.id)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #fecaca',
+                      background: '#fef2f2',
+                      color: '#b91c1c',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Escalate (Staff Only)
+                  </button>
                 </div>
               </div>
             </article>
@@ -1830,17 +2128,38 @@ function FeedbackPage() {
   );
 }
 
-function PerformancePage({
-  data,
-  isLoading,
-  error,
-}) {
+function PerformancePage() {
+  const [analytics, setAnalytics] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadAnalytics = async () => {
+    setIsLoading(true);
+    setError('');
+    try {
+      const token = await getChiefAccessToken();
+      const res = await fetch('/api/chief-applicant/analytics', {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Unable to load performance analytics.');
+      setAnalytics(json);
+    } catch (err) {
+      setError(err?.message || 'Unable to load performance analytics.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAnalytics();
+  }, []);
+
   if (isLoading) {
     return (
       <section className={styles.largePanel}>
-        <h2>
-          Loading team performance...
-        </h2>
+        <h2>Loading team performance analytics...</h2>
       </section>
     );
   }
@@ -1848,274 +2167,141 @@ function PerformancePage({
   if (error) {
     return (
       <section className={styles.largePanel}>
-        <h2>
-          Team performance could not be loaded
-        </h2>
+        <h2>Team performance could not be loaded</h2>
         <p>{error}</p>
       </section>
     );
   }
 
-  const members =
-    data?.members || [];
-
-  const applicants =
-    members.filter(
-      (member) =>
-        member.roleType ===
-        'Applicant'
-    );
-
-  const ratedWorkItems =
-    members.reduce(
-      (total, member) =>
-        total +
-        Number(
-          member.ratingCount ||
-          0
-        ),
-      0
-    );
-
-  const weightedRatingTotal =
-    members.reduce(
-      (total, member) =>
-        total +
-        (
-          Number(
-            member.qualityRating ||
-            0
-          ) *
-          Number(
-            member.ratingCount ||
-            0
-          )
-        ),
-      0
-    );
-
-  const teamRating =
-    ratedWorkItems > 0
-      ? weightedRatingTotal /
-        ratedWorkItems
-      : 0;
-
-  const applicantCompletion =
-    applicants.length > 0
-      ? Math.round(
-          applicants.reduce(
-            (total, applicant) =>
-              total +
-              Number(
-                applicant
-                  .completionRate ||
-                0
-              ),
-            0
-          ) /
-          applicants.length
-        )
-      : 0;
-
-  const trackedWork =
-    members.reduce(
-      (total, member) =>
-        total +
-        Number(
-          member.completedWork ||
-          0
-        ),
-      0
-    );
-
-  const orderedMembers =
-    [...members].sort(
-      (a, b) => {
-        const ratingDifference =
-          Number(
-            b.qualityRating || 0
-          ) -
-          Number(
-            a.qualityRating || 0
-          );
-
-        if (ratingDifference) {
-          return ratingDifference;
-        }
-
-        return a.fullName.localeCompare(
-          b.fullName
-        );
-      }
-    );
+  const summary = analytics?.summary || {};
+  const members = analytics?.members || [];
+  const clientRows = analytics?.clients || [];
 
   return (
     <>
-      <PageHeader />
+      <PageHeader
+        action={
+          <button type="button" className={styles.secondaryButton} onClick={loadAnalytics}>
+            <FiRefreshCw /> Refresh Analytics
+          </button>
+        }
+      />
 
       <div className={styles.stats}>
         <StatCard
           label="Team Members"
-          value={members.length}
-          foot="Direct reports"
+          value={summary.teamMembers || 0}
+          foot={`${summary.totalClients || 0} active clients`}
           icon={FiUsers}
         />
-
         <StatCard
-          label="Tracked Work"
-          value={trackedWork}
-          foot="Completed applications + sourced links"
+          label="Applications Submitted"
+          value={summary.totalApplications || 0}
+          foot={`${summary.quotaUtilization || 0}% of ${summary.totalQuota || 0} quota`}
           icon={FiFileText}
         />
-
         <StatCard
-          label="Team Client Rating"
-          value={
-            ratedWorkItems > 0
-              ? `${teamRating.toFixed(
-                  1
-                )}/5.0`
-              : '—'
-          }
-          foot={
-            ratedWorkItems > 0
-              ? `${ratedWorkItems} rated work item${
-                  ratedWorkItems === 1
-                    ? ''
-                    : 's'
-                }`
-              : 'No rated work yet'
-          }
+          label="Interviews / Conversion"
+          value={`${summary.totalInterviews || 0} (${summary.interviewConversion || 0}%)`}
+          foot="Client interview rate"
           icon={FiStar}
         />
-
         <StatCard
-          label="Applicant Completion"
-          value={
-            `${applicantCompletion}%`
-          }
-          foot="Applicant team average"
+          label="Avg Completion / Escalations"
+          value={`${summary.avgCompletionRate || 0}%`}
+          foot={`${summary.openEscalations || 0} open escalations`}
           icon={FiTrendingUp}
         />
       </div>
 
-      <section
-        className={
-          styles.largePanel
-        }
-      >
-        <h2>
-          Personnel Performance
-        </h2>
-
-        <div
-          className={
-            styles.tableScroll
-          }
-        >
-          <table
-            className={
-              styles.dataTable
-            }
-          >
+      <section className={styles.largePanel}>
+        <h2>Personnel Performance Analytics</h2>
+        <div className={styles.tableScroll}>
+          <table className={styles.dataTable}>
             <thead>
               <tr>
-                <th>
-                  Team Member
-                </th>
+                <th>Team Member</th>
                 <th>Role</th>
-                <th>
-                  Client Rating
-                </th>
-                <th>
-                  Rated Work
-                </th>
-                <th>
-                  Completed / Sourced
-                </th>
-                <th>
-                  Completion
-                </th>
+                <th>Clients</th>
+                <th>Daily Target</th>
+                <th>Submitted</th>
+                <th>Interviews</th>
+                <th>Rating</th>
+                <th>Completion</th>
               </tr>
             </thead>
-
             <tbody>
-              {orderedMembers.map(
-                (member) => {
-                  const ratingCount =
-                    Number(
-                      member.ratingCount ||
-                      0
-                    );
-
-                  return (
-                    <tr
-                      key={member.id}
-                    >
-                      <td>
-                        <strong>
-                          {
-                            member.fullName
-                          }
-                        </strong>
-
-                        <small>
-                          {member.email ||
-                            'No email available'}
-                        </small>
-                      </td>
-
-                      <td>
-                        {
-                          member.roleType
-                        }
-                      </td>
-
-                      <td>
-                        {ratingCount > 0
-                          ? `${Number(
-                              member
-                                .qualityRating ||
-                                0
-                            ).toFixed(
-                              1
-                            )}/5`
-                          : 'Not rated'}
-                      </td>
-
-                      <td>
-                        {ratingCount}
-                      </td>
-
-                      <td>
-                        {Number(
-                          member.completedWork ||
-                          0
-                        )}
-                      </td>
-
-                      <td>
-                        {member.completionRate ===
-                        null
-                          ? '—'
-                          : `${Number(
-                              member
-                                .completionRate ||
-                                0
-                            )}%`}
-                      </td>
-                    </tr>
-                  );
-                }
-              )}
-
-              {orderedMembers.length ===
-                0 && (
-                <tr>
-                  <td colSpan="6">
-                    No personnel are assigned
-                    to this Chief Applicant yet.
+              {members.map((member) => (
+                <tr key={member.id}>
+                  <td>
+                    <strong>{member.fullName}</strong>
+                    <small>{member.email}</small>
                   </td>
+                  <td>{member.roleType}</td>
+                  <td>{member.assignedClientCount}</td>
+                  <td>{member.dailyTarget}/day</td>
+                  <td><strong>{member.completedWork}</strong></td>
+                  <td>{member.interviews} ({member.interviewRate}%)</td>
+                  <td>
+                    {member.ratingCount > 0
+                      ? `${Number(member.qualityRating || 0).toFixed(1)}/5`
+                      : '—'}
+                  </td>
+                  <td>
+                    <div className={styles.completionCell}>
+                      <strong>{member.completionRate}%</strong>
+                      <span>
+                        <i style={{ width: `${Math.min(100, member.completionRate)}%` }} />
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {members.length === 0 && (
+                <tr>
+                  <td colSpan="8">No active applicants recorded yet.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className={styles.largePanel}>
+        <h2>Client Quota &amp; Progress Analytics</h2>
+        <div className={styles.tableScroll}>
+          <table className={styles.dataTable}>
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Plan</th>
+                <th>Priority</th>
+                <th>Applications</th>
+                <th>Interviews</th>
+                <th>Quota Progress</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clientRows.map((c) => (
+                <tr key={c.id}>
+                  <td><strong>{c.name}</strong></td>
+                  <td>{c.plan}</td>
+                  <td><StatusPill>{c.priority}</StatusPill></td>
+                  <td>{c.completed} / {c.limit}</td>
+                  <td>{c.interviews}</td>
+                  <td>
+                    <div className={styles.completionCell}>
+                      <strong>{c.percent}%</strong>
+                      <span>
+                        <i style={{ width: `${Math.min(100, c.percent)}%` }} />
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {clientRows.length === 0 && (
+                <tr>
+                  <td colSpan="6">No clients recorded yet.</td>
                 </tr>
               )}
             </tbody>
