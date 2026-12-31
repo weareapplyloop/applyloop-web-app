@@ -2357,34 +2357,57 @@ function SettingsPage() {
     <>
       <PageHeader />
       <div className={styles.settingsContent}>
-        <Avatar size="large" />
-        <h2>Personal Information</h2>
-        {profileNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{profileNotice}</p>}
-        <div className={styles.formGrid}>
-          <label className={cn(styles.field, styles.full)}><span>Full Name</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
-          <label className={cn(styles.field, styles.full)}><span>Designation</span><input value="Chief Applicant" readOnly /></label>
-          <label className={styles.field}><span>Email Address</span><input value={user?.email || ''} readOnly /></label>
-          <label className={styles.field}><span>Phone Number</span><input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-          <label className={styles.field}><span>Country</span><input value={country} onChange={(e) => setCountry(e.target.value)} /></label>
-          <label className={styles.field}><span>Timezone</span><input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
-        </div>
-        <button type="button" className={styles.primaryButton} onClick={handleSaveProfile}>Save Changes</button>
-        <h2>Security</h2>
-        {passwordNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{passwordNotice}</p>}
-        <label className={cn(styles.field, styles.full)}><span>Current Password</span><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></label>
-        <label className={cn(styles.field, styles.full)}><span>New Password</span><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></label>
-        <label className={cn(styles.field, styles.full)}><span>Confirm New Password</span><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
-        <button type="button" className={styles.primaryButton} onClick={handleSavePassword}>Update Password</button>
-        <h2>Notification Preferences</h2>
-        <div className={styles.toggleList}>
-          <div className={styles.toggleRow}>
-            <div><strong>Email Notifications</strong><p>Receive team, deadline, and escalation updates via email</p></div>
-            <button type="button" className={cn(styles.toggle, emailNotifications && styles.toggleOn)} onClick={toggleEmail}><i /></button>
+        <section className={styles.settingsCard} style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <Avatar size="large" />
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, padding: 0, border: 0, fontSize: 18 }}>{fullName || 'Chief Applicant'}</h2>
+              <span style={{ padding: '3px 10px', borderRadius: 999, background: '#eff6ff', color: '#1e50c3', fontSize: 11, fontWeight: 700 }}>
+                Chief Applicant
+              </span>
+            </div>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>{user?.email || ''}</p>
           </div>
-        </div>
-        <div style={{ marginTop: 24 }}>
-          <OrgChartPanel />
-        </div>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <h2>Personal Information</h2>
+          {profileNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#15803d', marginBottom: 14 }}>{profileNotice}</p>}
+          <div className={styles.formGrid}>
+            <label className={styles.field}><span>Full Name</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
+            <label className={styles.field}><span>Designation</span><input value="Chief Applicant" readOnly /></label>
+            <label className={styles.field}><span>Email Address</span><input value={user?.email || ''} readOnly /></label>
+            <label className={styles.field}><span>Phone Number</span><input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+            <label className={styles.field}><span>Country</span><input value={country} onChange={(e) => setCountry(e.target.value)} /></label>
+            <label className={styles.field}><span>Timezone</span><input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
+          </div>
+          <button type="button" className={styles.primaryButton} onClick={handleSaveProfile}>Save Changes</button>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <h2>Security</h2>
+          {passwordNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6', marginBottom: 14 }}>{passwordNotice}</p>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 540 }}>
+            <label className={styles.field}><span>Current Password</span><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></label>
+            <label className={styles.field}><span>New Password</span><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></label>
+            <label className={styles.field}><span>Confirm New Password</span><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
+            <div>
+              <button type="button" className={styles.primaryButton} onClick={handleSavePassword}>Update Password</button>
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.settingsCard}>
+          <h2>Notification Preferences</h2>
+          <div className={styles.toggleList}>
+            <div className={styles.toggleRow}>
+              <div><strong>Email Notifications</strong><p>Receive team, deadline, and escalation updates via email</p></div>
+              <button type="button" className={cn(styles.toggle, emailNotifications && styles.toggleOn)} onClick={toggleEmail}><i /></button>
+            </div>
+          </div>
+        </section>
+
+        <OrgChartPanel />
       </div>
     </>
   );

@@ -8255,7 +8255,31 @@ function SettingsPage({
         showHeading={false}
         showNotification={false}
       />
-      <div className={styles.settingsAvatar}><Avatar name={`${profile.firstName} ${profile.lastName}`} large /></div>
+      <div className={styles.settingsAvatar}>
+        <Avatar name={`${profile.firstName} ${profile.lastName}`} large />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+              {`${profile.firstName} ${profile.lastName}`.trim() || 'Applicant Profile'}
+            </h2>
+            <span
+              style={{
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: '#eff6ff',
+                color: '#1e50c3',
+                fontSize: 11,
+                fontWeight: 700,
+              }}
+            >
+              Applicant
+            </span>
+          </div>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
+            {profile.email || 'ApplyLoop Workspace Account'}
+          </p>
+        </div>
+      </div>
       <section className={styles.settingsSection}>
         <h3>Personal Information</h3>
         <div className={styles.settingsGrid}>
@@ -8266,37 +8290,40 @@ function SettingsPage({
           <div className={styles.field}><label>Country</label><input value={profile.country} onChange={(event) => update('country', event.target.value)} /></div>
           <div className={styles.field}><label>Timezone</label><input value={profile.timezone} onChange={(event) => update('timezone', event.target.value)} /></div>
         </div>
-        <button
-          type="button"
-          className={styles.primaryButton}
-          style={{ marginTop: 15 }}
-          onClick={async () => {
-            setSaved(false);
+        <div style={{ marginTop: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={async () => {
+              setSaved(false);
 
-            const result = await updateProfile({
-              name: `${profile.firstName} ${profile.lastName}`,
-              phone: profile.phone,
-              country: profile.country,
-              timezone: profile.timezone,
-            });
+              const result = await updateProfile({
+                name: `${profile.firstName} ${profile.lastName}`,
+                phone: profile.phone,
+                country: profile.country,
+                timezone: profile.timezone,
+              });
 
-            if (result.success) {
-              setSaved(true);
-            }
-          }}
-        >
-          <FiSave /> Save Changes
-        </button>
-        {saved && <span style={{ marginLeft: 12, color: '#159a66', fontSize: 9 }}>Saved.</span>}
+              if (result.success) {
+                setSaved(true);
+              }
+            }}
+          >
+            <FiSave /> Save Changes
+          </button>
+          {saved && <span style={{ color: '#15803d', fontSize: 13, fontWeight: 600 }}>Profile saved.</span>}
+        </div>
       </section>
       <section className={styles.settingsSection}>
         <h3>Security</h3>
         <div className={styles.settingsSingle}>
           <div className={styles.field}><label>Current Password</label><input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="Enter current password" /></div>
-          <div className={styles.field} style={{ marginTop: 11 }}><label>New Password</label><input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder="Enter new password" /></div>
-          <div className={styles.field} style={{ marginTop: 11 }}><label>Confirm New Password</label><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirm new password" /></div>
-          <button type="button" className={styles.primaryButton} style={{ marginTop: 13 }} onClick={handlePasswordChange}><FiLock /> Change Password</button>
-          {passwordStatus && <p style={{ marginTop: 10, fontSize: 9, color: passwordStatus === "Password updated successfully." ? "#159a66" : "#d14343" }}>{passwordStatus}</p>}
+          <div className={styles.field}><label>New Password</label><input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder="Enter new password" /></div>
+          <div className={styles.field}><label>Confirm New Password</label><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirm new password" /></div>
+          <div>
+            <button type="button" className={styles.primaryButton} onClick={handlePasswordChange}><FiLock /> Change Password</button>
+            {passwordStatus && <p style={{ marginTop: 10, fontSize: 13, fontWeight: 600, color: passwordStatus === 'Password updated successfully.' ? '#15803d' : '#dc2626' }}>{passwordStatus}</p>}
+          </div>
         </div>
       </section>
       <section className={styles.settingsSection}>
@@ -8319,36 +8346,16 @@ function SettingsPage({
         <h3>Company · ApplyLoop</h3>
         <div className={styles.accountAction}>
           <div>
-            <strong
-              style={{
-                display: 'block',
-                color: '#172033',
-              }}
-            >
+            <strong style={{ display: 'block', color: '#0f172a', fontSize: 14 }}>
               Line Manager
             </strong>
 
-            <span
-              style={{
-                display: 'block',
-                marginTop: 4,
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              {lineManager?.fullName ||
-                'Not assigned yet'}
+            <span style={{ display: 'block', marginTop: 4, fontSize: 13, fontWeight: 600, color: '#334155' }}>
+              {lineManager?.fullName || 'Not assigned yet'}
             </span>
 
             {lineManager?.email && (
-              <span
-                style={{
-                  display: 'block',
-                  marginTop: 3,
-                  color: '#64748b',
-                  fontSize: 10,
-                }}
-              >
+              <span style={{ display: 'block', marginTop: 2, color: '#64748b', fontSize: 12 }}>
                 {lineManager.email}
               </span>
             )}
@@ -8356,41 +8363,25 @@ function SettingsPage({
 
           <span
             style={{
-              color: lineManager
-                ? '#1f56c6'
-                : '#94a3b8',
-              fontSize: 10,
+              padding: '4px 10px',
+              borderRadius: 999,
+              background: lineManager ? '#eff6ff' : '#f1f5f9',
+              color: lineManager ? '#1e50c3' : '#64748b',
+              fontSize: 12,
               fontWeight: 700,
               textAlign: 'right',
             }}
           >
-            {lineManager
-              ? 'Chief Applicant'
-              : 'Awaiting assignment'}
+            {lineManager ? 'Chief Applicant' : 'Awaiting assignment'}
           </span>
         </div>
         <div className={styles.accountAction}>
           <div>
-            <strong
-              style={{
-                display: 'block',
-                color: '#172033',
-              }}
-            >
+            <strong style={{ display: 'block', color: '#0f172a', fontSize: 14 }}>
               Non-Disclosure Agreement
             </strong>
 
-            <span
-              style={{
-                display: 'block',
-                marginTop: 4,
-                color: employmentDocument
-                  ? '#334155'
-                  : '#94a3b8',
-                fontSize: 10,
-                fontWeight: 600,
-              }}
-            >
+            <span style={{ display: 'block', marginTop: 4, color: employmentDocument ? '#334155' : '#64748b', fontSize: 12, fontWeight: 500 }}>
               {isLoadingEmploymentDocument
                 ? 'Checking agreement...'
                 : employmentDocument
@@ -8399,14 +8390,7 @@ function SettingsPage({
             </span>
 
             {employmentDocumentError && (
-              <span
-                style={{
-                  display: 'block',
-                  marginTop: 4,
-                  color: '#d14343',
-                  fontSize: 9,
-                }}
-              >
+              <span style={{ display: 'block', marginTop: 4, color: '#dc2626', fontSize: 12 }}>
                 {employmentDocumentError}
               </span>
             )}
@@ -8414,41 +8398,16 @@ function SettingsPage({
 
           <button
             type="button"
-            onClick={
-              downloadEmploymentDocument
-            }
-            disabled={
-              !employmentDocument ||
-              isDownloadingEmploymentDocument ||
-              isPreview
-            }
-            title={
-              employmentDocument
-                ? 'Download Agreement'
-                : 'No agreement uploaded yet'
-            }
+            onClick={downloadEmploymentDocument}
+            disabled={!employmentDocument || isDownloadingEmploymentDocument || isPreview}
+            title={employmentDocument ? 'Download Agreement' : 'No agreement uploaded yet'}
             style={{
-              opacity:
-                employmentDocument &&
-                !isPreview
-                  ? 1
-                  : 0.45,
-              cursor:
-                employmentDocument &&
-                !isPreview
-                  ? 'pointer'
-                  : 'not-allowed',
+              opacity: employmentDocument && !isPreview ? 1 : 0.5,
+              cursor: employmentDocument && !isPreview ? 'pointer' : 'not-allowed',
             }}
           >
             <FiDownload />
-
-            <span
-              style={{
-                marginLeft: 6,
-                fontSize: 10,
-                fontWeight: 700,
-              }}
-            >
+            <span>
               {isDownloadingEmploymentDocument
                 ? 'Preparing...'
                 : employmentDocument
@@ -8457,11 +8416,12 @@ function SettingsPage({
             </span>
           </button>
         </div>
-        <div className={styles.accountAction}><span>Sign out of this account</span><button type="button" onClick={logout}><FiLogOut /></button></div>
+        <div className={`${styles.accountAction} ${styles.accountDanger}`}>
+          <span style={{ fontWeight: 600, color: '#0f172a' }}>Sign out of this account</span>
+          <button type="button" onClick={logout}><FiLogOut /> Sign Out</button>
+        </div>
       </section>
-      <div style={{ marginTop: 24 }}>
-        <OrgChartPanel />
-      </div>
+      <OrgChartPanel />
     </div>
   );
 }
