@@ -12,6 +12,7 @@ function createReference(id) {
 function normalizeApplication(application, signedUrls = {}) {
   const hasTailoredResume = Boolean(
     String(application.tailored_resume_text || '').trim() ||
+      application.tailored_resume_pdf_path ||
       application.tailored_resume_docx_path ||
       application.drive_resume_url ||
       application.resume_path
@@ -19,12 +20,12 @@ function normalizeApplication(application, signedUrls = {}) {
   const resolvedResumeName =
     application.resume_name ||
     (hasTailoredResume
-      ? `${application.company || 'Tailored'} Resume.docx`
+      ? `${application.company || 'Tailored'} Resume.pdf`
       : null);
 
   const resumeFileUrl =
+    signedUrls.tailoredResumePdfUrl ||
     application.drive_resume_url ||
-    signedUrls.tailoredResumeDocxUrl ||
     signedUrls.legacyResumeUrl ||
     '';
 
@@ -168,6 +169,7 @@ export default async function handler(req, res) {
         job_url,
         resume_name,
         tailored_resume_text,
+        tailored_resume_pdf_path,
         tailored_resume_docx_path,
         drive_resume_url,
         proof_snapshot_path,
@@ -206,12 +208,12 @@ export default async function handler(req, res) {
       rows.map(async (row) => {
         const signedUrls = {};
         try {
-          if (!row.drive_resume_url && row.tailored_resume_docx_path) {
+          if (row.tailored_resume_pdf_path) {
             const { data: signed } = await supabase.storage
               .from('client-resumes')
-              .createSignedUrl(row.tailored_resume_docx_path, 3600);
-            signedUrls.tailoredResumeDocxUrl = signed?.signedUrl || '';
-          } else if (!row.drive_resume_url && row.resume_path) {
+              .createSignedUrl(row.tailored_resume_pdf_path, 3600);
+            signedUrls.tailoredResumePdfUrl = signed?.signedUrl || '';
+          } else if (!row.drive_resume_url && row.resume_path && String(row.resume_path).toLowerCase().endsWith('.pdf')) {
             const { data: signed } = await supabase.storage
               .from('client-resumes')
               .createSignedUrl(row.resume_path, 3600);

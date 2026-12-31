@@ -230,55 +230,38 @@ export default function UnifiedApplicationsTracker({
 
   const handleOpenOrDownloadResume = async (event, record) => {
     event.stopPropagation();
-    const directUrl = record.resumeFileUrl || record.driveResumeUrl || '';
-    if (directUrl) {
+    const directUrl = record.resumeFileUrl || '';
+    if (directUrl && directUrl.toLowerCase().includes('.pdf')) {
       window.open(directUrl, '_blank', 'noopener,noreferrer');
       return;
     }
     setDownloadingResumeId(record.id);
     try {
       const token = await getAccessToken();
-      const proofRes = await fetch(
-        `/api/applications/${encodeURIComponent(record.id)}/proof`,
+      const res = await fetch(
+        `/api/applications/${encodeURIComponent(record.id)}/resume-pdf`,
         {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         }
       );
-      const proofPayload = await proofRes.json().catch(() => ({}));
-      const signedUrl =
-        proofPayload?.driveResumeUrl || proofPayload?.archivedResumeDocxUrl || '';
-      if (signedUrl) {
-        window.open(signedUrl, '_blank', 'noopener,noreferrer');
-        return;
-      }
-
-      const resumeText = String(record.tailoredResumeText || '').trim();
-      if (resumeText) {
-        const templateData = parseResumeTextToTemplate(resumeText, {
-          fullName: record.client || '',
-        });
-        const fileName = `${record.client || 'Client'}_${record.company || 'Application'}_Resume`;
-        const exportRes = await fetch('/api/resumes/export-docx', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ templateData, fileName }),
-        });
-        if (exportRes.ok) {
-          const blob = await exportRes.blob();
-          const url = URL.createObjectURL(blob);
+      if (res.ok) {
+        const blob = await res.blob();
+        const pdfBlob = new Blob([blob], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
           const link = document.createElement('a');
-          link.href = url;
-          link.download = `${fileName.replace(/[^\w.-]+/g, '_')}.docx`;
+          link.href = blobUrl;
+          link.download = `${(record.client || 'Client').replace(/[^\w.-]+/g, '_')}_${(
+            record.company || 'Application'
+          ).replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
           document.body.appendChild(link);
           link.click();
           link.remove();
-          URL.revokeObjectURL(url);
-          return;
         }
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        return;
       }
 
       if (typeof onOpen === 'function') {
@@ -438,23 +421,14 @@ export default function UnifiedApplicationsTracker({
                           type="button"
                           disabled={downloadingResumeId === record.id}
                           onClick={(event) => handleOpenOrDownloadResume(event, record)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
-                          title="Open or download attached resume file"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                          title="Open and save tailored resume as PDF"
                         >
-                          {record.resumeFileUrl || record.driveResumeUrl ? (
-                            <>
-                              <FiFile className="h-3.5 w-3.5 shrink-0" />
-                              <span>Resume</span>
-                              <FiExternalLink className="h-3 w-3 shrink-0" />
-                            </>
-                          ) : (
-                            <>
-                              <FiDownload className="h-3.5 w-3.5 shrink-0" />
-                              <span>
-                                {downloadingResumeId === record.id ? 'Loading…' : 'Resume.docx'}
-                              </span>
-                            </>
-                          )}
+                          <FiFile className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {downloadingResumeId === record.id ? 'Opening PDF…' : 'Resume.pdf'}
+                          </span>
+                          <FiExternalLink className="h-3 w-3 shrink-0" />
                         </button>
                       ) : (
                         <span className="text-xs text-slate-400">—</span>

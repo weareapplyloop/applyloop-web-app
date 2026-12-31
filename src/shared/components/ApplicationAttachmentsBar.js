@@ -27,6 +27,8 @@ export default function ApplicationAttachmentsBar({
   const [proofInfo, setProofInfo] = useState(null);
   const [resumeModalOpen, setResumeModalOpen] = useState(false);
   const [proofModalOpen, setProofModalOpen] = useState(false);
+  const [openingPdf, setOpeningPdf] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [downloadingDocx, setDownloadingDocx] = useState(false);
   const [accessToken, setAccessToken] = useState('');
 
@@ -66,15 +68,65 @@ export default function ApplicationAttachmentsBar({
   const resumeText = String(application?.tailoredResumeText || '').trim();
   const hasResume = Boolean(
     resumeText ||
+      proofInfo?.archivedResumePdfUrl ||
       proofInfo?.archivedResumeDocxUrl ||
       proofInfo?.driveResumeUrl ||
       (application?.resume && application.resume !== 'N/A')
   );
 
-  const attachedResumeFileUrl =
-    proofInfo?.driveResumeUrl || proofInfo?.archivedResumeDocxUrl || '';
   const trackingSheetUrl = proofInfo?.clientTrackingSheetUrl || '';
   const hasProof = Boolean(proofInfo?.hasProofSnapshot || application?.hasProofSnapshot);
+
+  const handleOpenOrDownloadPdf = async (download = false) => {
+    if (!application?.id) return;
+    if (!download && proofInfo?.archivedResumePdfUrl) {
+      window.open(proofInfo.archivedResumePdfUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (download) setDownloadingPdf(true);
+    else setOpeningPdf(true);
+    try {
+      const headers = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const res = await fetch(
+        `/api/applications/${encodeURIComponent(application.id)}/resume-pdf${
+          download ? '?download=1' : ''
+        }`,
+        { headers, cache: 'no-store' }
+      );
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const pdfBlob = new Blob([blob], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const fileName = `${(application?.client || proofInfo?.clientName || 'Client').replace(
+        /[^\w.-]+/g,
+        '_'
+      )}_${(application?.company || 'Application').replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
+
+      if (download) {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+      }
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } finally {
+      if (download) setDownloadingPdf(false);
+      else setOpeningPdf(false);
+    }
+  };
 
   const handleDownloadDocx = async () => {
     if (proofInfo?.archivedResumeDocxUrl) {
@@ -186,13 +238,59 @@ export default function ApplicationAttachmentsBar({
                   (application?.resume && application.resume !== 'N/A'
                     ? application.resume
                     : hasResume
-                      ? `${application?.company || 'Application'} Tailored Resume (.docx)`
+                      ? `${application?.company || 'Application'} Tailored Resume (.pdf)`
                       : 'No tailored resume attached')}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {hasResume && (
+              <button
+                type="button"
+                disabled={openingPdf}
+                onClick={() => handleOpenOrDownloadPdf(false)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '7px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  background: '#1E50C3',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: openingPdf ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <FiFileText size={13} /> {openingPdf ? 'Opening PDF…' : 'Open PDF'} <FiExternalLink size={11} />
+              </button>
+            )}
+
+            {hasResume && (
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={() => handleOpenOrDownloadPdf(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '7px 12px',
+                  borderRadius: 8,
+                  border: '1px solid #fecdd3',
+                  background: '#fff1f2',
+                  color: '#be123c',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: downloadingPdf ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <FiDownload size={13} /> {downloadingPdf ? 'Saving…' : 'Download .pdf'}
+              </button>
+            )}
+
             {resumeText && (
               <button
                 type="button"
@@ -226,39 +324,16 @@ export default function ApplicationAttachmentsBar({
                   gap: 6,
                   padding: '7px 12px',
                   borderRadius: 8,
-                  border: 'none',
-                  background: '#1E50C3',
-                  color: '#fff',
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#334155',
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: downloadingDocx ? 'not-allowed' : 'pointer',
                 }}
               >
-                <FiDownload size={13} /> {downloadingDocx ? 'Preparing…' : 'Download .docx'}
+                <FiDownload size={13} /> {downloadingDocx ? 'Preparing…' : '.docx'}
               </button>
-            )}
-
-            {attachedResumeFileUrl && (
-              <a
-                href={attachedResumeFileUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  color: '#1e293b',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  textDecoration: 'none',
-                }}
-              >
-                <FiFileText size={13} /> Open Attached Resume <FiExternalLink size={11} />
-              </a>
             )}
           </div>
         </div>

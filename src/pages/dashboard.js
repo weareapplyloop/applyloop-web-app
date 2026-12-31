@@ -700,7 +700,7 @@ export default function Dashboard() {
 
 
   const handleOpenOrDownloadResume = async (app) => {
-    if (app.resumeFileUrl) {
+    if (app.resumeFileUrl && app.resumeFileUrl.toLowerCase().includes('.pdf')) {
       window.open(app.resumeFileUrl, '_blank', 'noopener,noreferrer');
       return;
     }
@@ -708,47 +708,29 @@ export default function Dashboard() {
     setDownloadingResumeId(app.id);
     try {
       const token = await getAccessToken();
-
-      const proofRes = await fetch(
-        `/api/applications/${encodeURIComponent(app.id)}/proof`,
+      const res = await fetch(
+        `/api/applications/${encodeURIComponent(app.id)}/resume-pdf`,
         {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         }
       );
-      const proofPayload = await proofRes.json().catch(() => ({}));
-      const directFileUrl =
-        proofPayload?.driveResumeUrl || proofPayload?.archivedResumeDocxUrl || '';
 
-      if (directFileUrl) {
-        window.open(directFileUrl, '_blank', 'noopener,noreferrer');
-        return;
-      }
-
-      const resumeText = String(app.tailoredResumeText || '').trim();
-      if (resumeText) {
-        const templateData = parseResumeTextToTemplate(resumeText, {});
-        const fileName = `${app.company || 'Application'}_Tailored_Resume`;
-        const exportRes = await fetch('/api/resumes/export-docx', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ templateData, fileName }),
-        });
-        if (exportRes.ok) {
-          const blob = await exportRes.blob();
-          const url = URL.createObjectURL(blob);
+      if (res.ok) {
+        const blob = await res.blob();
+        const pdfBlob = new Blob([blob], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
           const link = document.createElement('a');
-          link.href = url;
-          link.download = `${fileName.replace(/[^\w.-]+/g, '_')}.docx`;
+          link.href = blobUrl;
+          link.download = `${(app.company || 'Application').replace(/[^\w.-]+/g, '_')}_Resume.pdf`;
           document.body.appendChild(link);
           link.click();
           link.remove();
-          URL.revokeObjectURL(url);
-          return;
         }
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        return;
       }
 
       router.push({
@@ -1230,30 +1212,19 @@ export default function Dashboard() {
                       {getJobTypeBadge(app.jobType)}
                     </td>
                     <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
-                      {app.resumeFileUrl ? (
-                        <a
-                          href={app.resumeFileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
-                          title={`Open attached resume file for ${app.company}`}
-                        >
-                          <FiFile className="text-blue-600 w-3.5 h-3.5 shrink-0" />
-                          <span>Resume</span>
-                          <FiExternalLink className="w-3 h-3 shrink-0" />
-                        </a>
-                      ) : app.hasTailoredResume || app.resumeName ? (
+                      {app.resumeFileUrl || app.hasTailoredResume || app.resumeName ? (
                         <button
                           type="button"
                           disabled={downloadingResumeId === app.id}
                           onClick={() => handleOpenOrDownloadResume(app)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50"
-                          title={`Download attached tailored resume (.docx) for ${app.company}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors disabled:opacity-50"
+                          title={`Open and save tailored resume PDF for ${app.company}`}
                         >
-                          <FiDownload className="text-blue-600 w-3.5 h-3.5 shrink-0" />
+                          <FiFile className="text-rose-600 w-3.5 h-3.5 shrink-0" />
                           <span>
-                            {downloadingResumeId === app.id ? 'Loading…' : 'Resume.docx'}
+                            {downloadingResumeId === app.id ? 'Opening PDF…' : 'Resume.pdf'}
                           </span>
+                          <FiExternalLink className="w-3 h-3 shrink-0" />
                         </button>
                       ) : (
                         <span className="text-gray-400 dark:text-gray-500 text-xs">—</span>

@@ -284,12 +284,17 @@ function formatApplication(
       application.proof_confirmation_note || '',
     proofUploadedAt:
       application.proof_uploaded_at || null,
+    hasArchivedResumePdf: Boolean(
+      application.tailored_resume_pdf_path ||
+        application.drive_resume_url
+    ),
     hasArchivedResumeDocx: Boolean(
       application.tailored_resume_docx_path ||
         application.drive_resume_url
     ),
     hasTailoredResume: Boolean(
       String(application.tailored_resume_text || '').trim() ||
+        application.tailored_resume_pdf_path ||
         application.tailored_resume_docx_path ||
         application.drive_resume_url
     ),
@@ -747,6 +752,7 @@ async function listApplications(
       job_url,
       resume_name,
       tailored_resume_text,
+      tailored_resume_pdf_path,
       tailored_resume_docx_path,
       drive_resume_url,
       proof_snapshot_path,

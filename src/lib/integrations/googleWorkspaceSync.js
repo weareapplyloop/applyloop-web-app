@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import { parseResumeTextToTemplate } from '../resumes/applyloopResumeTemplate.js';
 import { buildApplyLoopDocxBuffer } from '../resumes/buildApplyLoopDocx.js';
+import { buildApplyLoopPdfBuffer } from '../resumes/buildApplyLoopPdf.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -205,30 +206,48 @@ export async function syncApplicationArtifacts({
   const companySlug = safeSlug(application.company, 'Company');
   const roleSlug = safeSlug(application.position, 'Role');
 
+  let pdfBuffer = null;
+  let pdfFileName = `${clientSlug}_${companySlug}_${roleSlug}_${dateTag}.pdf`;
   let docxBuffer = null;
   let docxFileName = `${clientSlug}_${companySlug}_${roleSlug}_${dateTag}.docx`;
 
-  // 1. Archive formatted ApplyLoop Master `.docx` resume in Supabase Storage
+  // 1. Archive formatted ApplyLoop Master `.pdf` (primary) and `.docx` resume in Supabase Storage
   const cleanResume = String(tailoredResumeText || application.tailored_resume_text || '').trim();
   if (cleanResume) {
     try {
       const parsed = parseResumeTextToTemplate(cleanResume, { fullName: clientName });
+
+      // Primary: crisp vector PDF
+      pdfBuffer = await buildApplyLoopPdfBuffer(parsed);
+      const pdfStoragePath = `${application.client_user_id}/applications/${application.id}/${pdfFileName}`;
+      const { error: pdfUploadErr } = await supabase.storage
+        .from('client-resumes')
+        .upload(pdfStoragePath, pdfBuffer, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+      if (!pdfUploadErr) {
+        updates.tailored_resume_pdf_path = pdfStoragePath;
+        updates.resume_name = pdfFileName;
+        messages.push('Tailored .pdf archived in Client Resume Vault');
+      }
+
+      // Secondary: editable .docx copy
       docxBuffer = await buildApplyLoopDocxBuffer(parsed);
-      const storagePath = `${application.client_user_id}/applications/${application.id}/${docxFileName}`;
+      const docxStoragePath = `${application.client_user_id}/applications/${application.id}/${docxFileName}`;
       const { error: uploadErr } = await supabase.storage
         .from('client-resumes')
-        .upload(storagePath, docxBuffer, {
+        .upload(docxStoragePath, docxBuffer, {
           contentType:
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           upsert: true,
         });
       if (!uploadErr) {
-        updates.tailored_resume_docx_path = storagePath;
-        updates.resume_name = docxFileName;
-        messages.push('Tailored .docx archived in Client Resume Vault');
+        updates.tailored_resume_docx_path = docxStoragePath;
+        if (!updates.resume_name) updates.resume_name = docxFileName;
       }
     } catch (err) {
-      console.error('Resume .docx archive warning:', err?.message || err);
+      console.error('Resume PDF/.docx archive warning:', err?.message || err);
     }
   }
 
@@ -274,17 +293,18 @@ export async function syncApplicationArtifacts({
     try {
       const accessToken = await getGoogleAccessToken();
 
-      if (resumeFolderId && docxBuffer) {
+      if (resumeFolderId && (pdfBuffer || docxBuffer)) {
         const uploadedResume = await uploadBufferToGoogleDrive({
           accessToken,
           folderId: resumeFolderId,
-          fileName: docxFileName,
-          mimeType:
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          buffer: docxBuffer,
+          fileName: pdfBuffer ? pdfFileName : docxFileName,
+          mimeType: pdfBuffer
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          buffer: pdfBuffer || docxBuffer,
         });
         updates.drive_resume_url = uploadedResume.webViewLink;
-        messages.push('Resume uploaded to Google Drive Resume Folder');
+        messages.push('Resume PDF uploaded to Google Drive Resume Folder');
       }
 
       if (resumeFolderId && proofSnapshotBuffer) {

@@ -100,6 +100,7 @@ export default async function handler(req, res) {
 
     const buildSignedResponse = async (appRow) => {
       let proofSnapshotUrl = '';
+      let archivedResumePdfUrl = '';
       let archivedResumeDocxUrl = '';
 
       if (appRow.proof_snapshot_path) {
@@ -107,6 +108,13 @@ export default async function handler(req, res) {
           .from('client-resumes')
           .createSignedUrl(appRow.proof_snapshot_path, 300);
         proofSnapshotUrl = signed?.signedUrl || '';
+      }
+
+      if (appRow.tailored_resume_pdf_path) {
+        const { data: signed } = await supabase.storage
+          .from('client-resumes')
+          .createSignedUrl(appRow.tailored_resume_pdf_path, 300);
+        archivedResumePdfUrl = signed?.signedUrl || '';
       }
 
       if (appRow.tailored_resume_docx_path) {
@@ -129,6 +137,8 @@ export default async function handler(req, res) {
         proofSnapshotName: appRow.proof_snapshot_name || '',
         proofConfirmationNote: appRow.proof_confirmation_note || '',
         proofUploadedAt: appRow.proof_uploaded_at || null,
+        hasArchivedResumePdf: Boolean(appRow.tailored_resume_pdf_path || appRow.drive_resume_url),
+        archivedResumePdfUrl,
         hasArchivedResumeDocx: Boolean(appRow.tailored_resume_docx_path || appRow.drive_resume_url),
         archivedResumeDocxUrl,
         resumeName: appRow.resume_name || '',
