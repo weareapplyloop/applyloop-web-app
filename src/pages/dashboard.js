@@ -11,6 +11,9 @@ import {
   FiChevronLeft,
   FiChevronRight,
   FiFile,
+  FiCamera,
+  FiDownload,
+  FiExternalLink,
   FiSearch,
   FiX,
 } from 'react-icons/fi';
@@ -20,6 +23,8 @@ import SEO from '../shared/components/SEO';
 import DashboardLayout from '../shared/components/DashboardLayout';
 import RateApplicantButton from '../shared/components/RateApplicantButton';
 import { createClient } from '../lib/supabase/client';
+import { inferJobType } from '../lib/applications/inferJobType';
+import { parseResumeTextToTemplate } from '../lib/resumes/applyloopResumeTemplate';
 
 // ─── Mock data import (replace with API call when backend is ready) ──────────
 // Backend: GET /api/applications
@@ -93,6 +98,8 @@ export default function Dashboard() {
     trackingSheetUrl: '',
     tailoredResumeUrl: '',
   });
+  const [downloadingResumeId, setDownloadingResumeId] = useState('');
+  const [snapshotPreview, setSnapshotPreview] = useState(null);
 
   useEffect(() => {
     if (!router.isReady) {
@@ -172,8 +179,22 @@ export default function Dashboard() {
 
             return {
               ...application,
+              jobType: application.jobType || inferJobType(application),
               hasTailoredResume,
               resumeName: resolvedResumeName,
+              resumeFileUrl:
+                application.resumeFileUrl ||
+                application.driveResumeUrl ||
+                '',
+              snapshotUrl:
+                application.snapshotUrl ||
+                application.driveSnapshotUrl ||
+                '',
+              hasProofSnapshot: Boolean(
+                application.hasProofSnapshot ||
+                  application.snapshotUrl ||
+                  application.driveSnapshotUrl
+              ),
               coverLetterName:
                 application.coverLetterName ||
                 (application.coverLetter && application.coverLetter !== 'N/A'
@@ -678,6 +699,132 @@ export default function Dashboard() {
   }, [currentPage, totalPages]);
 
 
+  const handleOpenOrDownloadResume = async (app) => {
+    if (app.resumeFileUrl) {
+      window.open(app.resumeFileUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    setDownloadingResumeId(app.id);
+    try {
+      const token = await getAccessToken();
+
+      const proofRes = await fetch(
+        `/api/applications/${encodeURIComponent(app.id)}/proof`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }
+      );
+      const proofPayload = await proofRes.json().catch(() => ({}));
+      const directFileUrl =
+        proofPayload?.driveResumeUrl || proofPayload?.archivedResumeDocxUrl || '';
+
+      if (directFileUrl) {
+        window.open(directFileUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      const resumeText = String(app.tailoredResumeText || '').trim();
+      if (resumeText) {
+        const templateData = parseResumeTextToTemplate(resumeText, {});
+        const fileName = `${app.company || 'Application'}_Tailored_Resume`;
+        const exportRes = await fetch('/api/resumes/export-docx', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ templateData, fileName }),
+        });
+        if (exportRes.ok) {
+          const blob = await exportRes.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${fileName.replace(/[^\w.-]+/g, '_')}.docx`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+          return;
+        }
+      }
+
+      router.push({
+        pathname: `/applications/${app.id}`,
+        query: previewClientId ? { previewClientId } : {},
+      });
+    } finally {
+      setDownloadingResumeId('');
+    }
+  };
+
+  const handleOpenSnapshot = async (app) => {
+    if (app.snapshotUrl) {
+      setSnapshotPreview({
+        url: app.snapshotUrl,
+        company: app.company,
+        position: app.position,
+        name: app.proofSnapshotName || 'Submission Confirmation Snapshot',
+      });
+      return;
+    }
+    try {
+      const token = await getAccessToken();
+      const res = await fetch(
+        `/api/applications/${encodeURIComponent(app.id)}/proof`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      const url = data?.proofSnapshotUrl || data?.driveSnapshotUrl || '';
+      if (url) {
+        setSnapshotPreview({
+          url,
+          company: app.company,
+          position: app.position,
+          name: data?.proofSnapshotName || 'Submission Confirmation Snapshot',
+        });
+        return;
+      }
+    } catch {
+      // Fallback to detail page
+    }
+    router.push({
+      pathname: `/applications/${app.id}`,
+      query: previewClientId ? { previewClientId } : {},
+    });
+  };
+
+  const getJobTypeBadge = (jobType) => {
+    const val = String(jobType || '—').trim();
+    if (val === 'Remote') {
+      return (
+        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+          Remote
+        </span>
+      );
+    }
+    if (val === 'Hybrid') {
+      return (
+        <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
+          Hybrid
+        </span>
+      );
+    }
+    if (val === 'On-site') {
+      return (
+        <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+          On-site
+        </span>
+      );
+    }
+    return <span className="text-xs text-gray-400">—</span>;
+  };
+
   return (
     <DashboardLayout
       showSearch={false}
@@ -994,24 +1141,26 @@ export default function Dashboard() {
           </p>
         </div>
 
-        <div className="w-full">
+        <div className="w-full overflow-x-auto">
           <table className="w-full text-left border-collapse table-auto">
             <thead>
               <tr className="bg-gray-50/50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700 text-[10px] sm:text-xs font-bold text-gray-500 dark:text-gray-400 select-none uppercase tracking-wider">
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5">App #</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5">Date</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5">Company</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5 hidden sm:table-cell">Position</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5 hidden sm:table-cell">Resume</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5 hidden md:table-cell">Cover Ltr</th>
-                <th className="px-3 py-3 sm:px-6 sm:py-4.5 text-right sm:text-left">Status</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Application ID</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Date of Application</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Company Name</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Job Title</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Job Location</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Job Type</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Resume</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Snapshot</th>
+                <th className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {isLoadingApplications ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="px-6 py-14 text-center"
                   >
                     <div className="flex flex-col items-center gap-3">
@@ -1025,7 +1174,7 @@ export default function Dashboard() {
               ) : applicationsError ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="px-6 py-14 text-center"
                   >
                     <p className="text-sm font-semibold text-red-600 dark:text-red-400">
@@ -1042,15 +1191,23 @@ export default function Dashboard() {
                     key={app.id}
                     className="hover:bg-gray-50/40 dark:hover:bg-gray-700/20 transition-colors text-xs sm:text-sm text-gray-700 dark:text-gray-300"
                   >
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-bold text-gray-900 dark:text-white">
-                      {app.number}
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 font-bold text-gray-900 dark:text-white whitespace-nowrap">
+                      <Link
+                        href={{
+                          pathname: `/applications/${app.id}`,
+                          query: previewClientId
+                            ? { previewClientId }
+                            : {},
+                        }}
+                        className="hover:text-[#1E50C3] hover:underline transition-colors"
+                      >
+                        {app.number}
+                      </Link>
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5">
-                      <span className="whitespace-nowrap">
-                        {formatApplicationDate(app.appliedAt)}
-                      </span>
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {formatApplicationDate(app.appliedAt)}
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-semibold text-gray-900 dark:text-white">
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 font-semibold text-gray-900 dark:text-white">
                       <Link
                         href={{
                           pathname: `/applications/${app.id}`,
@@ -1063,52 +1220,70 @@ export default function Dashboard() {
                         {app.company}
                       </Link>
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 hidden sm:table-cell">
+                    <td className="px-3 py-3 sm:px-4 sm:py-4">
                       {app.position}
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                      {app.resumeName || app.hasTailoredResume ? (
-                        <Link
-                          href={{
-                            pathname: `/applications/${app.id}`,
-                            query: previewClientId
-                              ? { previewClientId }
-                              : {},
-                          }}
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {app.location || '—'}
+                    </td>
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {getJobTypeBadge(app.jobType)}
+                    </td>
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {app.resumeFileUrl ? (
+                        <a
+                          href={app.resumeFileUrl}
+                          target="_blank"
+                          rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
-                          title={`View tailored resume for ${app.company}`}
+                          title={`Open attached resume file for ${app.company}`}
                         >
                           <FiFile className="text-blue-600 w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate max-w-[150px]">
-                            {app.resumeName || 'Tailored Resume'}
+                          <span>Resume</span>
+                          <FiExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      ) : app.hasTailoredResume || app.resumeName ? (
+                        <button
+                          type="button"
+                          disabled={downloadingResumeId === app.id}
+                          onClick={() => handleOpenOrDownloadResume(app)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50"
+                          title={`Download attached tailored resume (.docx) for ${app.company}`}
+                        >
+                          <FiDownload className="text-blue-600 w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {downloadingResumeId === app.id ? 'Loading…' : 'Resume.docx'}
                           </span>
-                        </Link>
+                        </button>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-500 italic">N/A</span>
+                        <span className="text-gray-400 dark:text-gray-500 text-xs">—</span>
                       )}
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 font-medium text-gray-600 dark:text-gray-400 hidden md:table-cell">
-                      {app.coverLetterName ? (
-                        <div className="flex items-center gap-1.5 hover:text-primary cursor-pointer transition-colors">
-                          <FiFile className="text-red-500 w-4 h-4 shrink-0" />
-                          <span className="truncate max-w-[120px]">
-                            {app.coverLetterName}
-                          </span>
-                        </div>
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {app.hasProofSnapshot || app.snapshotUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSnapshot(app)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+                          title="View submission confirmation snapshot"
+                        >
+                          <FiCamera className="w-3.5 h-3.5 shrink-0" />
+                          <span>View Snapshot</span>
+                        </button>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-500 italic">N/A</span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
+                          Pending
+                        </span>
                       )}
                     </td>
-                    <td className="px-3 py-3 sm:px-6 sm:py-4.5 text-right sm:text-left">
-                      <div className="scale-90 sm:scale-100 origin-right sm:origin-left inline-block">
-                        {getStatusBadge(app.status)}
-                      </div>
+                    <td className="px-3 py-3 sm:px-4 sm:py-4 whitespace-nowrap">
+                      {getStatusBadge(app.status)}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-gray-400 dark:text-gray-500">
+                  <td colSpan={9} className="px-6 py-12 text-center text-gray-400 dark:text-gray-500">
                     {hasActiveFilters
                       ? 'No applications match your search or filters.'
                       : 'No applications have been recorded yet.'}
@@ -1157,6 +1332,54 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {snapshotPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+          onClick={() => setSnapshotPreview(null)}
+        >
+          <div
+            className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  Submission Evidence Snapshot
+                </p>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {snapshotPreview.company} — {snapshotPreview.position}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={snapshotPreview.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Open Full Image <FiExternalLink className="h-3 w-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotPreview(null)}
+                  aria-label="Close snapshot preview"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <FiX className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="max-h-[75vh] overflow-auto bg-slate-50 p-4 flex items-center justify-center">
+              <img
+                src={snapshotPreview.url}
+                alt={snapshotPreview.name}
+                className="max-h-[68vh] max-w-full rounded-xl border border-slate-200 object-contain shadow-sm"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
     </DashboardLayout>
   );

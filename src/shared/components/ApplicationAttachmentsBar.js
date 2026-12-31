@@ -71,8 +71,8 @@ export default function ApplicationAttachmentsBar({
       (application?.resume && application.resume !== 'N/A')
   );
 
-  const resumeFolderUrl =
-    proofInfo?.clientResumeFolderUrl || proofInfo?.driveResumeUrl || '';
+  const attachedResumeFileUrl =
+    proofInfo?.driveResumeUrl || proofInfo?.archivedResumeDocxUrl || '';
   const trackingSheetUrl = proofInfo?.clientTrackingSheetUrl || '';
   const hasProof = Boolean(proofInfo?.hasProofSnapshot || application?.hasProofSnapshot);
 
@@ -238,9 +238,9 @@ export default function ApplicationAttachmentsBar({
               </button>
             )}
 
-            {resumeFolderUrl && (
+            {attachedResumeFileUrl && (
               <a
-                href={resumeFolderUrl}
+                href={attachedResumeFileUrl}
                 target="_blank"
                 rel="noreferrer"
                 style={{
@@ -257,7 +257,7 @@ export default function ApplicationAttachmentsBar({
                   textDecoration: 'none',
                 }}
               >
-                <FiFolder size={13} /> Resume Folder <FiExternalLink size={11} />
+                <FiFileText size={13} /> Open Attached Resume <FiExternalLink size={11} />
               </a>
             )}
           </div>

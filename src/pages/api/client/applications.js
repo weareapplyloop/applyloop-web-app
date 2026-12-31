@@ -1,5 +1,6 @@
 import { ApiError } from '../../../lib/auth/requireAdmin';
 import { requireClient } from '../../../lib/auth/requireClient';
+import { inferJobType } from '../../../lib/applications/inferJobType';
 
 function createReference(id) {
   return `#${String(id || '')
@@ -8,25 +9,37 @@ function createReference(id) {
     .toUpperCase()}`;
 }
 
-function normalizeApplication(application, client = null) {
+function normalizeApplication(application, signedUrls = {}) {
   const hasTailoredResume = Boolean(
     String(application.tailored_resume_text || '').trim() ||
-      application.tailored_resume_path ||
-      application.drive_resume_url
+      application.tailored_resume_docx_path ||
+      application.drive_resume_url ||
+      application.resume_path
   );
   const resolvedResumeName =
     application.resume_name ||
-    application.drive_resume_name ||
     (hasTailoredResume
       ? `${application.company || 'Tailored'} Resume.docx`
       : null);
+
+  const resumeFileUrl =
+    application.drive_resume_url ||
+    signedUrls.tailoredResumeDocxUrl ||
+    signedUrls.legacyResumeUrl ||
+    '';
+
+  const snapshotUrl =
+    application.drive_snapshot_url ||
+    signedUrls.proofSnapshotUrl ||
+    '';
 
   return {
     id: application.id,
     number: createReference(application.id),
     company: application.company,
     position: application.position,
-    location: application.location,
+    location: application.location || '',
+    jobType: inferJobType(application),
     status: application.status,
     linkSource: application.link_source,
     role: application.role,
@@ -35,9 +48,15 @@ function normalizeApplication(application, client = null) {
     jobUrl: application.job_url,
     resumeName: resolvedResumeName,
     hasTailoredResume,
-    tailoredResumePath: application.tailored_resume_path || null,
-    driveResumeUrl: application.drive_resume_url || null,
-    resumeFolderUrl: client?.resume_folder_url || null,
+    tailoredResumeText: application.tailored_resume_text || '',
+    resumeFileUrl,
+    driveResumeUrl: application.drive_resume_url || '',
+    hasProofSnapshot: Boolean(
+      application.proof_snapshot_path || application.drive_snapshot_url
+    ),
+    proofSnapshotName: application.proof_snapshot_name || '',
+    proofUploadedAt: application.proof_uploaded_at || null,
+    snapshotUrl,
     coverLetterName: application.cover_letter_name,
     feedback: application.feedback,
     jobDetails: application.job_details || [],
@@ -140,6 +159,7 @@ export default async function handler(req, res) {
         company,
         position,
         location,
+        job_type,
         status,
         link_source,
         role,
@@ -148,9 +168,12 @@ export default async function handler(req, res) {
         job_url,
         resume_name,
         tailored_resume_text,
-        tailored_resume_path,
+        tailored_resume_docx_path,
         drive_resume_url,
-        drive_resume_name,
+        proof_snapshot_path,
+        proof_snapshot_name,
+        drive_snapshot_url,
+        proof_uploaded_at,
         cover_letter_name,
         feedback,
         job_details,
@@ -178,8 +201,33 @@ export default async function handler(req, res) {
       );
     }
 
-    const applications = (data || []).map((row) =>
-      normalizeApplication(row, client)
+    const rows = data || [];
+    const applications = await Promise.all(
+      rows.map(async (row) => {
+        const signedUrls = {};
+        try {
+          if (!row.drive_resume_url && row.tailored_resume_docx_path) {
+            const { data: signed } = await supabase.storage
+              .from('client-resumes')
+              .createSignedUrl(row.tailored_resume_docx_path, 3600);
+            signedUrls.tailoredResumeDocxUrl = signed?.signedUrl || '';
+          } else if (!row.drive_resume_url && row.resume_path) {
+            const { data: signed } = await supabase.storage
+              .from('client-resumes')
+              .createSignedUrl(row.resume_path, 3600);
+            signedUrls.legacyResumeUrl = signed?.signedUrl || '';
+          }
+          if (!row.drive_snapshot_url && row.proof_snapshot_path) {
+            const { data: signed } = await supabase.storage
+              .from('client-resumes')
+              .createSignedUrl(row.proof_snapshot_path, 3600);
+            signedUrls.proofSnapshotUrl = signed?.signedUrl || '';
+          }
+        } catch {
+          // Best-effort signed URLs
+        }
+        return normalizeApplication(row, signedUrls);
+      })
     );
 
     return res.status(200).json({
