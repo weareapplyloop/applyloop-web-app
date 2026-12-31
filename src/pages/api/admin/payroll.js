@@ -1,4 +1,4 @@
-import { ApiError, requireAdmin } from '../../../lib/auth/requireAdmin';
+import { ApiError, requireOwner } from '../../../lib/auth/requireAdmin';
 
 export default async function handler(req, res) {
   if (!['GET', 'POST', 'PATCH'].includes(req.method)) {
@@ -7,28 +7,65 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { profile, supabase } = await requireAdmin(req);
+    // Strictly Owner-only financial/payroll endpoint
+    const { profile, supabase } = await requireOwner(req);
 
     if (req.method === 'GET') {
+      const fromParam = String(req.query?.from || '').trim();
+      const toParam = String(req.query?.to || '').trim();
+
+      let appsQuery = supabase
+        .from('applications')
+        .select('id, created_by, applied_at, created_at')
+        .limit(10000);
+      let linksQuery = supabase
+        .from('client_job_requests')
+        .select('id, submitted_by, request_source, created_at')
+        .eq('request_source', 'linker')
+        .limit(10000);
+      let auditsQuery = supabase
+        .from('application_audits')
+        .select('id, auditor_user_id, status, completed_at, updated_at')
+        .eq('status', 'passed')
+        .limit(10000);
+
+      if (fromParam) {
+        const fromIso = new Date(fromParam).toISOString();
+        appsQuery = appsQuery.gte('applied_at', fromIso);
+        linksQuery = linksQuery.gte('created_at', fromIso);
+        auditsQuery = auditsQuery.gte('updated_at', fromIso);
+      }
+      if (toParam) {
+        const toIso = new Date(toParam).toISOString();
+        appsQuery = appsQuery.lte('applied_at', toIso);
+        linksQuery = linksQuery.lte('created_at', toIso);
+        auditsQuery = auditsQuery.lte('updated_at', toIso);
+      }
+
       const [
         { data: ratesRow },
-        { data: payouts },
-        { data: applications },
-        { data: jobRequests },
-        { data: audits },
-        { data: staffProfiles },
+        { data: payouts, error: payoutsErr },
+        { data: applications, error: appsErr },
+        { data: jobRequests, error: linksErr },
+        { data: audits, error: auditsErr },
+        { data: staffProfiles, error: staffErr },
       ] = await Promise.all([
         supabase.from('payroll_rates').select('*').eq('id', 'default').maybeSingle(),
-        supabase.from('payroll_payouts').select('*').order('created_at', { ascending: false }).limit(100),
-        supabase.from('applications').select('id, applicant_user_id, created_at').limit(2000),
-        supabase.from('client_job_requests').select('id, submitted_by, source_type').eq('source_type', 'linker').limit(2000),
-        supabase.from('application_audits').select('id, auditor_user_id, status').eq('status', 'passed').limit(2000),
+        supabase.from('payroll_payouts').select('*').order('created_at', { ascending: false }).limit(200),
+        appsQuery,
+        linksQuery,
+        auditsQuery,
         supabase
           .from('profiles')
           .select('id, full_name, email, role')
           .in('role', ['applicant', 'linker', 'team_auditor', 'chief_auditor', 'chief_applicant'])
           .eq('account_status', 'active'),
       ]);
+
+      if (payoutsErr || appsErr || linksErr || auditsErr || staffErr) {
+        console.error('Payroll query error:', { payoutsErr, appsErr, linksErr, auditsErr, staffErr });
+        throw new ApiError(500, 'Unable to compute payroll ledger.');
+      }
 
       const rates = ratesRow || {
         applicant_per_application_cents: 200,
@@ -40,7 +77,7 @@ export default async function handler(req, res) {
 
       const appsByUser = new Map();
       (applications || []).forEach((a) => {
-        if (a.applicant_user_id) appsByUser.set(a.applicant_user_id, (appsByUser.get(a.applicant_user_id) || 0) + 1);
+        if (a.created_by) appsByUser.set(a.created_by, (appsByUser.get(a.created_by) || 0) + 1);
       });
 
       const linksByUser = new Map();
@@ -51,6 +88,17 @@ export default async function handler(req, res) {
       const auditsByUser = new Map();
       (audits || []).forEach((a) => {
         if (a.auditor_user_id) auditsByUser.set(a.auditor_user_id, (auditsByUser.get(a.auditor_user_id) || 0) + 1);
+      });
+
+      // Track already-paid totals per staff user to show net balance due
+      const paidByUser = new Map();
+      (payouts || []).forEach((p) => {
+        if (p.status === 'paid' && p.staff_user_id) {
+          paidByUser.set(
+            p.staff_user_id,
+            (paidByUser.get(p.staff_user_id) || 0) + Number(p.total_cents || 0)
+          );
+        }
       });
 
       const staffEarnings = (staffProfiles || []).map((staff) => {
@@ -69,6 +117,9 @@ export default async function handler(req, res) {
           units = 1;
           rateCents = Number(rates.chief_applicant_monthly_bonus_cents || 15000);
         }
+        const grossCents = units * rateCents;
+        const alreadyPaidCents = paidByUser.get(staff.id) || 0;
+        const netDueCents = Math.max(0, grossCents - alreadyPaidCents);
         return {
           userId: staff.id,
           name: staff.full_name,
@@ -76,11 +127,14 @@ export default async function handler(req, res) {
           role: staff.role,
           completedUnits: units,
           rateCents,
-          estimatedTotalCents: units * rateCents,
+          estimatedTotalCents: grossCents,
+          alreadyPaidCents,
+          netDueCents,
         };
       });
 
       const totalEstimatedCents = staffEarnings.reduce((s, row) => s + row.estimatedTotalCents, 0);
+      const totalNetDueCents = staffEarnings.reduce((s, row) => s + row.netDueCents, 0);
       const totalPaidCents = (payouts || [])
         .filter((p) => p.status === 'paid')
         .reduce((s, p) => s + Number(p.total_cents || 0), 0);
@@ -90,8 +144,9 @@ export default async function handler(req, res) {
         summary: {
           staffCount: staffEarnings.length,
           totalEstimatedCents,
+          totalNetDueCents,
           totalPaidCents,
-          pendingPayoutsCount: (payouts || []).filter((p) => p.status !== 'paid').length,
+          pendingPayoutsCount: staffEarnings.filter((r) => r.netDueCents > 0).length,
         },
         staffEarnings,
         payouts: payouts || [],
@@ -121,10 +176,20 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST') {
-      const { staffUserId, staffRole, completedUnits = 0, rateCents = 0, notes = '' } = req.body || {};
+      const {
+        staffUserId,
+        staffRole,
+        completedUnits = 0,
+        rateCents = 0,
+        overrideTotalCents = null,
+        notes = '',
+      } = req.body || {};
       if (!staffUserId || !staffRole) throw new ApiError(400, 'staffUserId and staffRole are required.');
       const today = new Date().toISOString().slice(0, 10);
-      const totalCents = Math.max(0, Number(completedUnits) * Number(rateCents));
+      const totalCents =
+        overrideTotalCents !== null && Number.isFinite(Number(overrideTotalCents))
+          ? Math.max(0, Math.round(Number(overrideTotalCents)))
+          : Math.max(0, Number(completedUnits) * Number(rateCents));
       const { data: created, error } = await supabase
         .from('payroll_payouts')
         .insert({

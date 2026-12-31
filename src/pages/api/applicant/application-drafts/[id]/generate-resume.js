@@ -29,6 +29,10 @@ import {
 } from '../../../../../lib/ai/resolveTailoredResumePrompt';
 import { resolveActiveLlmConfig } from '../../../../../lib/ai/llmClient';
 
+export const config = {
+  maxDuration: 60,
+};
+
 
 function parseList(value) {
   if (

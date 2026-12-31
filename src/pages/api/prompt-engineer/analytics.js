@@ -16,14 +16,14 @@ export default async function handler(req, res) {
     }
 
     const [
-      { data: templates },
-      { data: versions },
-      { data: deployments },
-      { data: testRuns },
+      { data: templates, error: tplErr },
+      { data: versions, error: verErr },
+      { data: deployments, error: depErr },
+      { data: testRuns, error: runErr },
     ] = await Promise.all([
       supabase
         .from('ai_prompt_templates')
-        .select('id, name, scope, workflow, client_id, composition_mode, created_at')
+        .select('id, name, scope, workflow, client_id, composition, created_at')
         .order('created_at', { ascending: false }),
       supabase
         .from('ai_prompt_versions')
@@ -37,8 +37,13 @@ export default async function handler(req, res) {
         .from('ai_prompt_test_runs')
         .select('id, template_id, version_id, status, review_decision, model_id, created_at')
         .order('created_at', { ascending: false })
-        .limit(100),
+        .limit(200),
     ]);
+
+    if (tplErr || verErr || depErr || runErr) {
+      console.error('Prompt analytics query error:', { tplErr, verErr, depErr, runErr });
+      throw new PortalApiError(500, 'Unable to load prompt analytics.');
+    }
 
     const templateList = templates || [];
     const versionList = versions || [];

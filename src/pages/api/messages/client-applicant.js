@@ -2,6 +2,7 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
 
 export default async function handler(req, res) {
   if (!['GET', 'POST'].includes(req.method)) {
@@ -49,12 +50,22 @@ export default async function handler(req, res) {
           .eq('applicant_id', applicant.id);
 
         assignments = rows || [];
+      } else if (profile.role === 'chief_applicant') {
+        const chiefScope = await getChiefApplicantScope(supabase, profile.id);
+        if (chiefScope.applicantIdList.length === 0) {
+          return res.status(200).json({ threads: [] });
+        }
+        const { data: rows } = await supabase
+          .from('client_applicant_assignments')
+          .select('client_id, applicant_id, clients(id, user_id), applicants(id, user_id)')
+          .in('applicant_id', chiefScope.applicantIdList)
+          .limit(200);
+        assignments = rows || [];
       } else if (
         [
           'admin',
           'owner',
           'operations',
-          'chief_applicant',
           'team_auditor',
           'chief_auditor',
         ].includes(profile.role)
@@ -62,7 +73,7 @@ export default async function handler(req, res) {
         const { data: rows } = await supabase
           .from('client_applicant_assignments')
           .select('client_id, applicant_id, clients(id, user_id), applicants(id, user_id)')
-          .limit(100);
+          .limit(200);
 
         assignments = rows || [];
       } else {
@@ -83,18 +94,25 @@ export default async function handler(req, res) {
         ),
       ];
 
-      const [{ data: profiles }, { data: messages }] = await Promise.all([
+      // Optional per-thread filter + fetch LATEST 500 messages (descending -> reversed) so newest messages NEVER vanish!
+      const filterClientId = String(req.query?.clientId || '').trim();
+      const filterApplicantId = String(req.query?.applicantId || '').trim();
+      let msgQuery = supabase
+        .from('client_applicant_messages')
+        .select('id, client_id, applicant_id, sender_user_id, sender_role, body, created_at')
+        .in('client_id', filterClientId && clientIds.includes(filterClientId) ? [filterClientId] : clientIds)
+        .in('applicant_id', filterApplicantId && applicantIds.includes(filterApplicantId) ? [filterApplicantId] : applicantIds)
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      const [{ data: profiles }, { data: rawMessages }] = await Promise.all([
         userIds.length > 0
           ? supabase.from('profiles').select('id, full_name, email, role').in('id', userIds)
           : { data: [] },
-        supabase
-          .from('client_applicant_messages')
-          .select('id, client_id, applicant_id, sender_user_id, sender_role, body, created_at')
-          .in('client_id', clientIds)
-          .in('applicant_id', applicantIds)
-          .order('created_at', { ascending: true })
-          .limit(500),
+        msgQuery,
       ]);
+
+      const messages = [...(rawMessages || [])].reverse();
 
       const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
       const messagesByKey = new Map();
@@ -175,6 +193,13 @@ export default async function handler(req, res) {
 
     if (profile.role === 'applicant' && assignment.applicants?.user_id !== profile.id) {
       throw new PortalApiError(403, 'You can only message Clients assigned to you.');
+    }
+
+    if (profile.role === 'chief_applicant') {
+      const chiefScope = await getChiefApplicantScope(supabase, profile.id);
+      if (!chiefScope.applicantIds.has(applicantId)) {
+        throw new PortalApiError(403, 'You can only message threads belonging to your supervised team.');
+      }
     }
 
     if (!['user_client', 'applicant', 'admin', 'chief_applicant', 'operations'].includes(profile.role)) {

@@ -4964,26 +4964,7 @@ export default function PromptEngineerPortal() {
   let page =
     <DashboardPage />;
 
-  if (
-    segments[0] ===
-      'prompt-library' &&
-    segments[1] === 'edit'
-  ) {
-    page = <PromptEditorPage />;
-  } else if (
-    segments[0] ===
-      'prompt-library' &&
-    segments[1] === 'new'
-  ) {
-    page = (
-      <PromptEditorPage
-        newPrompt
-      />
-    );
-  } else if (
-    segments[0] ===
-    'prompt-library'
-  ) {
+  if (segments[0] === 'prompt-library') {
     page = (
       <PromptLibraryPage
         segments={segments}

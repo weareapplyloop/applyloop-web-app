@@ -39,8 +39,28 @@ export default function AdminPortal() {
     logout,
   } = useAuth();
 
-  const [section, setSection] = useState('clients');
+  const [section, setSectionState] = useState('clients');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Sync active admin tab with ?tab= URL query so browser refresh & deep links preserve state
+  useEffect(() => {
+    if (!router.isReady) return;
+    const rawTab = Array.isArray(router.query.tab) ? router.query.tab[0] : router.query.tab;
+    if (rawTab && typeof rawTab === 'string') {
+      setSectionState(rawTab);
+    }
+  }, [router.isReady, router.query.tab]);
+
+  const setSection = (nextTab) => {
+    setSectionState(nextTab);
+    if (router.isReady) {
+      router.replace(
+        { pathname: router.pathname, query: { ...router.query, tab: nextTab } },
+        undefined,
+        { shallow: true }
+      );
+    }
+  };
 
   useEffect(() => {
     try {

@@ -6069,18 +6069,42 @@ function PayrollSystemPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [editingRates, setEditingRates] = useState(false);
+  const [savingRates, setSavingRates] = useState(false);
+  const [payingUserId, setPayingUserId] = useState('');
+  const [rateDraft, setRateDraft] = useState({
+    applicant_per_application_cents: 200,
+    linker_per_verified_link_cents: 50,
+    auditor_per_audit_cents: 150,
+    chief_applicant_monthly_bonus_cents: 15000,
+  });
 
-  const loadPayroll = async () => {
+  const loadPayroll = async (from = fromDate, to = toDate) => {
     setLoading(true);
     setError('');
     try {
       const token = await getOwnerAccessToken();
-      const res = await fetch('/api/admin/payroll', {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`/api/admin/payroll${qs}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || 'Unable to load payroll.');
       setData(payload);
+      if (payload.rates) {
+        setRateDraft({
+          applicant_per_application_cents: Number(payload.rates.applicant_per_application_cents ?? 200),
+          linker_per_verified_link_cents: Number(payload.rates.linker_per_verified_link_cents ?? 50),
+          auditor_per_audit_cents: Number(payload.rates.auditor_per_audit_cents ?? 150),
+          chief_applicant_monthly_bonus_cents: Number(payload.rates.chief_applicant_monthly_bonus_cents ?? 15000),
+        });
+      }
     } catch (err) {
       setError(err.message || 'Unable to load payroll.');
     } finally {
@@ -6089,8 +6113,61 @@ function PayrollSystemPage() {
   };
 
   useEffect(() => {
-    loadPayroll();
+    loadPayroll('', '');
   }, []);
+
+  const saveRates = async () => {
+    setSavingRates(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getOwnerAccessToken();
+      const res = await fetch('/api/admin/payroll', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updateRates: true, rates: rateDraft }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to save payroll rates.');
+      setNotice('Payroll rates updated.');
+      setEditingRates(false);
+      await loadPayroll();
+    } catch (err) {
+      setError(err.message || 'Unable to save payroll rates.');
+    } finally {
+      setSavingRates(false);
+    }
+  };
+
+  const recordPayout = async (row) => {
+    if (!row || (row.netDueCents ?? row.estimatedTotalCents) <= 0) return;
+    setPayingUserId(row.userId);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getOwnerAccessToken();
+      const res = await fetch('/api/admin/payroll', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          staffUserId: row.userId,
+          staffRole: row.role,
+          completedUnits: row.completedUnits,
+          rateCents: row.rateCents,
+          overrideTotalCents: row.netDueCents ?? row.estimatedTotalCents,
+          notes: fromDate || toDate ? `Period ${fromDate || 'start'} to ${toDate || 'today'}` : 'Owner payroll disbursement',
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to record payout.');
+      setNotice(`Recorded payout for ${row.name}.`);
+      await loadPayroll();
+    } catch (err) {
+      setError(err.message || 'Unable to record payout.');
+    } finally {
+      setPayingUserId('');
+    }
+  };
 
   const rates = data?.rates || {};
   const summary = data?.summary || {};
@@ -6102,7 +6179,7 @@ function PayrollSystemPage() {
     );
 
   const exportCsv = () => {
-    const header = ['Name', 'Email', 'Role', 'Completed Units', 'Rate ($)', 'Estimated Earnings ($)'];
+    const header = ['Name', 'Email', 'Role', 'Completed Units', 'Rate ($)', 'Gross Accrued ($)', 'Already Paid ($)', 'Net Due ($)'];
     const rows = staffEarnings.map((s) => [
       s.name,
       s.email,
@@ -6110,6 +6187,8 @@ function PayrollSystemPage() {
       s.completedUnits,
       (s.rateCents / 100).toFixed(2),
       (s.estimatedTotalCents / 100).toFixed(2),
+      ((s.alreadyPaidCents || 0) / 100).toFixed(2),
+      ((s.netDueCents ?? s.estimatedTotalCents) / 100).toFixed(2),
     ]);
     const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -6127,32 +6206,102 @@ function PayrollSystemPage() {
         section="payroll-system"
         action={
           <div className={styles.buttonRow}>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              title="Pay period start"
+              style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px', fontSize: 12 }}
+            />
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              title="Pay period end"
+              style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px', fontSize: 12 }}
+            />
+            <ActionButton variant="secondary" onClick={() => loadPayroll(fromDate, toDate)}>Apply Period</ActionButton>
             <ActionButton variant="secondary" onClick={exportCsv}>Export CSV</ActionButton>
-            <ActionButton variant="secondary" onClick={loadPayroll}>Refresh</ActionButton>
           </div>
         }
       />
       {error && <p className={styles.redText}>{error}</p>}
+      {notice && <p style={{ color: '#059669', fontWeight: 600, fontSize: 13 }}>{notice}</p>}
       <div className={styles.statsGridFour}>
-        <StatCard label="ESTIMATED ACCRUED" value={formatUsd(summary.totalEstimatedCents)} note="Based on verified work" icon={FiClock} iconTone="orange" cardTone="orange" />
+        <StatCard label="GROSS ACCRUED" value={formatUsd(summary.totalEstimatedCents)} note="Based on verified work" icon={FiClock} iconTone="orange" cardTone="orange" />
+        <StatCard label="NET BALANCE DUE" value={formatUsd(summary.totalNetDueCents ?? summary.totalEstimatedCents)} note="After prior disbursements" icon={FaRegGem} iconTone="blue" cardTone="blue" valueTone="blue" />
         <StatCard label="RECORDED PAID" value={formatUsd(summary.totalPaidCents)} note="All recorded payouts" icon={FiCheckCircle} iconTone="green" cardTone="green" valueTone="green" />
-        <StatCard label="ACTIVE STAFF" value={String(summary.staffCount ?? 0)} note="Applicants, Linkers, Auditors, Chiefs" icon={FiUser} iconTone="blue" cardTone="blue" valueTone="blue" />
-        <StatCard label="PENDING PAYOUTS" value={String(summary.pendingPayoutsCount ?? 0)} note="Awaiting disbursement" icon={FaRegGem} iconTone="orange" cardTone="orange" />
+        <StatCard label="STAFF WITH BALANCE" value={String(summary.pendingPayoutsCount ?? 0)} note={`Out of ${summary.staffCount ?? 0} active staff`} icon={FiUser} iconTone="orange" cardTone="orange" />
       </div>
       <Card>
-        <PanelTitle>Configured Payout Rates</PanelTitle>
-        <div className={styles.ratesGrid}>
-          <div className={styles.rateBlock}>
-            <div className={styles.rateTitle}><FiUser /> Operations Rates</div>
-            <div className={styles.rateRow}><span>Applicant (per Application)</span><strong>{formatUsd(rates.applicant_per_application_cents ?? 200)}</strong></div>
-            <div className={styles.rateRow}><span>Linker (per Verified Link)</span><strong>{formatUsd(rates.linker_per_verified_link_cents ?? 50)}</strong></div>
-          </div>
-          <div className={cn(styles.rateBlock, styles.chiefRateBlock)}>
-            <div className={styles.rateTitle}><FaCrown /> QA &amp; Leadership Rates</div>
-            <div className={styles.rateRow}><span>Auditor (per Passed Audit)</span><strong>{formatUsd(rates.auditor_per_audit_cents ?? 150)}</strong></div>
-            <div className={styles.rateRow}><span>Chief Applicant Monthly Bonus</span><strong>{formatUsd(rates.chief_applicant_monthly_bonus_cents ?? 15000)}</strong></div>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <PanelTitle>Configured Payout Rates</PanelTitle>
+          {editingRates ? (
+            <div className={styles.buttonRow}>
+              <ActionButton variant="secondary" onClick={() => setEditingRates(false)}>Cancel</ActionButton>
+              <ActionButton onClick={saveRates} disabled={savingRates}>{savingRates ? 'Saving...' : 'Save Rates'}</ActionButton>
+            </div>
+          ) : (
+            <ActionButton variant="secondary" onClick={() => setEditingRates(true)}>Edit Rates</ActionButton>
+          )}
         </div>
+        {editingRates ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
+              Applicant per Application (cents)
+              <input
+                type="number"
+                min="0"
+                value={rateDraft.applicant_per_application_cents}
+                onChange={(e) => setRateDraft((d) => ({ ...d, applicant_per_application_cents: Number(e.target.value) }))}
+                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8 }}
+              />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
+              Linker per Verified Link (cents)
+              <input
+                type="number"
+                min="0"
+                value={rateDraft.linker_per_verified_link_cents}
+                onChange={(e) => setRateDraft((d) => ({ ...d, linker_per_verified_link_cents: Number(e.target.value) }))}
+                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8 }}
+              />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
+              Auditor per Passed Audit (cents)
+              <input
+                type="number"
+                min="0"
+                value={rateDraft.auditor_per_audit_cents}
+                onChange={(e) => setRateDraft((d) => ({ ...d, auditor_per_audit_cents: Number(e.target.value) }))}
+                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8 }}
+              />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
+              Chief Applicant Monthly Bonus (cents)
+              <input
+                type="number"
+                min="0"
+                value={rateDraft.chief_applicant_monthly_bonus_cents}
+                onChange={(e) => setRateDraft((d) => ({ ...d, chief_applicant_monthly_bonus_cents: Number(e.target.value) }))}
+                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8 }}
+              />
+            </label>
+          </div>
+        ) : (
+          <div className={styles.ratesGrid}>
+            <div className={styles.rateBlock}>
+              <div className={styles.rateTitle}><FiUser /> Operations Rates</div>
+              <div className={styles.rateRow}><span>Applicant (per Application)</span><strong>{formatUsd(rates.applicant_per_application_cents ?? 200)}</strong></div>
+              <div className={styles.rateRow}><span>Linker (per Verified Link)</span><strong>{formatUsd(rates.linker_per_verified_link_cents ?? 50)}</strong></div>
+            </div>
+            <div className={cn(styles.rateBlock, styles.chiefRateBlock)}>
+              <div className={styles.rateTitle}><FaCrown /> QA &amp; Leadership Rates</div>
+              <div className={styles.rateRow}><span>Auditor (per Passed Audit)</span><strong>{formatUsd(rates.auditor_per_audit_cents ?? 150)}</strong></div>
+              <div className={styles.rateRow}><span>Chief Applicant Monthly Bonus</span><strong>{formatUsd(rates.chief_applicant_monthly_bonus_cents ?? 15000)}</strong></div>
+            </div>
+          </div>
+        )}
       </Card>
       <Card>
         <PanelTitle>Live Staff Earnings Breakdown</PanelTitle>
@@ -6160,24 +6309,38 @@ function PayrollSystemPage() {
           <p style={{ padding: 16 }}>Calculating staff payroll...</p>
         ) : (
           <table className={styles.table}>
-            <thead><tr><th>STAFF MEMBER</th><th>ROLE</th><th>COMPLETED UNITS</th><th>UNIT RATE</th><th>ESTIMATED EARNINGS</th></tr></thead>
+            <thead><tr><th>STAFF MEMBER</th><th>ROLE</th><th>UNITS</th><th>RATE</th><th>GROSS</th><th>PAID</th><th>NET DUE</th><th>ACTION</th></tr></thead>
             <tbody>
-              {staffEarnings.map((row) => (
-                <tr key={row.userId}>
-                  <td><strong>{row.name}</strong><small style={{ display: 'block', color: '#64748b' }}>{row.email}</small></td>
-                  <td><StatusBadge value={row.role} /></td>
-                  <td className={styles.boldText}>{row.completedUnits}</td>
-                  <td>{formatUsd(row.rateCents)}</td>
-                  <td className={styles.boldText}>{formatUsd(row.estimatedTotalCents)}</td>
-                </tr>
-              ))}
+              {staffEarnings.map((row) => {
+                const netDue = row.netDueCents ?? row.estimatedTotalCents;
+                return (
+                  <tr key={row.userId}>
+                    <td><strong>{row.name}</strong><small style={{ display: 'block', color: '#64748b' }}>{row.email}</small></td>
+                    <td><StatusBadge value={row.role} /></td>
+                    <td className={styles.boldText}>{row.completedUnits}</td>
+                    <td>{formatUsd(row.rateCents)}</td>
+                    <td>{formatUsd(row.estimatedTotalCents)}</td>
+                    <td>{formatUsd(row.alreadyPaidCents || 0)}</td>
+                    <td className={styles.boldText}>{formatUsd(netDue)}</td>
+                    <td>
+                      <ActionButton
+                        variant={netDue > 0 ? 'primary' : 'secondary'}
+                        disabled={netDue <= 0 || payingUserId === row.userId}
+                        onClick={() => recordPayout(row)}
+                      >
+                        {payingUserId === row.userId ? 'Paying...' : netDue > 0 ? 'Mark Paid' : 'Settled'}
+                      </ActionButton>
+                    </td>
+                  </tr>
+                );
+              })}
               {staffEarnings.length === 0 && (
-                <tr><td colSpan="5">No active staff payroll rows found.</td></tr>
+                <tr><td colSpan="8">No active staff payroll rows found.</td></tr>
               )}
             </tbody>
           </table>
         )}
-        <div className={styles.pendingTotal}>Total Accrued Payroll: <strong>{formatUsd(summary.totalEstimatedCents)}</strong></div>
+        <div className={styles.pendingTotal}>Total Net Due: <strong>{formatUsd(summary.totalNetDueCents ?? summary.totalEstimatedCents)}</strong></div>
       </Card>
       {payouts.length > 0 && (
         <Card>
@@ -7193,96 +7356,6 @@ function WorkerPerformanceModal({
   );
 }
 
-function ChiefStatsModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Marcus Williams" subtitle="Team Alpha - Team Performance Report" initials="MW" wide footer={<><button className={styles.modalGhost} onClick={onClose}>Close</button><button className={styles.modalPrimary}>Export Report</button></>}>
-      <div className={styles.metricStripFour}><MetricMini icon={FiUsers} tone="blue" title="Team Size" value="12" /><MetricMini icon={FiCheckCircle} tone="green" title="Completion Rate" value="94%" /><MetricMini icon={FiAward} tone="amber" title="Approval Accuracy" value="96%" /><MetricMini icon={FiClock} tone="purple" title="On-Time Delivery" value="94%" /></div>
-      <Card className={styles.modalInnerCard}><PanelTitle>Team Performance Trend</PanelTitle><AxisMultiLineChart xLabels={['Week 1', 'Week 2', 'Week 3', 'Week 4']} maxY={320} yStep={80} series={[{ label: 'Tasks Completed', color: '#3b82f6', values: [245, 268, 288, 315] }, { label: 'Avg Quality Score', color: '#10b981', values: [292, 298, 304, 312] }]} /></Card>
-      <Card className={styles.modalInnerCard}><PanelTitle>Team Members Performance</PanelTitle><table className={styles.table}><thead><tr><th>NAME</th><th>TASKS (MTD)</th><th>QUALITY SCORE</th><th>STATUS</th><th>PERFORMANCE</th></tr></thead><tbody>{[['Sarah Johnson', 45, '4.8', 'Active', 92], ['Michael Chen', 38, '4.6', 'Active', 88], ['Emily Rodriguez', 52, '4.9', 'Active', 93], ['David Park', 28, '4.3', 'Active', 84], ['Alex Thompson', 41, '4.7', 'Active', 90]].map(([name, tasks, score, status, performance]) => <tr key={name}><td>{name}</td><td>{tasks}</td><td>{score} <span className={styles.fiveScale}>/5.0</span></td><td><StatusBadge value={status} /></td><td><ProgressBar value={performance} /></td></tr>)}</tbody></table></Card>
-      <Card className={styles.modalInnerCard}><PanelTitle>Chief Applicant Stats</PanelTitle><div className={styles.infoGridFour}><div><span>Total Tasks Reviewed</span><strong>1,245</strong></div><div><span>Average Review Time</span><strong>12m</strong></div><div><span>Rejection Rate</span><strong>4.2%</strong></div><div><span>Monthly Earnings</span><strong className={styles.greenText}>$835.00</strong></div><div><span>Join Date</span><strong>Oct 2025</strong></div><div><span>Team Rank</span><strong className={styles.orangeText}>#1</strong></div></div></Card>
-    </Modal>
-  );
-}
-
-function ReassignApplicationModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Reassign Application" subtitle="Olabanji David" footer={<><button className={styles.modalGhost} onClick={onClose}>Cancel</button><button className={styles.modalPrimary}>Reassign Application</button></>}>
-      <div className={styles.assignmentBox}><h3>Current Assignment</h3><div className={styles.assignmentGrid}><div><span>Applicant</span><strong>Sarah Johnson</strong></div><div><span>Chief Applicant</span><strong>Marcus Williams</strong></div><div><span>Deadline</span><strong>2026-05-23</strong></div><div><span>Quality Review</span><StatusBadge value="Approved" /></div></div></div>
-      <div className={styles.tabSwitch}><button>New Applicant</button><button>New Chief Applicant</button><button className={styles.tabActive}>Both</button></div>
-      <InputField label="Select New Applicant *" />
-      <InputField label="Select New Chief Applicant *" />
-      <TextAreaField label="Reason for Reassignment" placeholder="Explain why this application is being reassigned..." rows={4} />
-    </Modal>
-  );
-}
-
-function ForcePriorityModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Force Priority" subtitle="Olabanji David" footer={<><button className={styles.modalGhost} onClick={onClose}>Cancel</button><button className={styles.modalWarning}>Force Priority</button></>}>
-      <NoticeBox tone="amber" title="Forcing priority will:" items={['Move this application and client to top of worker queue', 'Send urgent notifications to assigned team', 'Flag as high priority in all dashboards', 'Require completion before other tasks']} />
-      <Card className={styles.modalInnerCard}><PanelTitle>Current Status</PanelTitle><div className={styles.infoGridFour}><div><span>Assigned To</span><strong>Sarah Johnson</strong></div><div><span>Current Deadline</span><strong>2026-05-23</strong></div><div><span>Resume Status</span><StatusBadge value="Completed" /></div><div><span>Cover Letter</span><StatusBadge value="In Review" /></div></div></Card>
-      <InputField label="New Deadline (Optional)" />
-      <small className={styles.hint}>Leave empty to keep current deadline</small>
-      <TextAreaField label="Reason for Priority" placeholder="Explain why this application needs immediate attention..." rows={4} />
-      <div className={styles.toggleCard}><div><strong>Notify Workers</strong><small>Send urgent alert to assigned team</small></div><span className={styles.toggle}><i /></span></div>
-    </Modal>
-  );
-}
-
-function EscalateModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Escalate Priority" subtitle="TechCorp Inc." footer={<><button className={styles.modalGhost} onClick={onClose}>Cancel</button><button className={styles.modalDanger}>Escalate Client</button></>}>
-      <label className={styles.fieldLabel}>Priority Level</label>
-      <div className={styles.tabSwitch}><button className={styles.tabActiveWarning}>High</button><button>Urgent</button><button>Critical</button></div>
-      <TextAreaField label="Escalation Reason" placeholder="Describe why this client needs priority attention..." rows={4} />
-      <div className={styles.toggleCard}><div><strong>Notify Assigned Team</strong><small>Team Alpha</small></div><span className={styles.toggle}><i /></span></div>
-      <NoticeBox tone="orange" title="Escalating priority will:" items={['Move client to top of team queue', 'Send alerts to assigned team lead', 'Flag in all operational dashboards', 'Require daily status updates']} />
-    </Modal>
-  );
-}
-
-function EditSubscriptionModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Edit Subscription" subtitle="Olabanji David" footer={<><button className={styles.modalGhost} onClick={onClose}>Cancel</button><button className={styles.modalPrimary}>Update Subscription</button></>}>
-      <div className={styles.currentPlan}><span>Current Plan</span><strong>Basic</strong></div>
-      <label className={styles.fieldLabel}>Select New Plan</label>
-      <div className={styles.subscriptionOptions}><div className={styles.subscriptionOption}><h4>Basic</h4><strong>$99</strong><small>100 applications/month</small></div><div className={styles.subscriptionOption}><h4>Standard</h4><strong>$249</strong><small>200 applications/month</small></div><div className={cn(styles.subscriptionOption, styles.subscriptionOptionActive)}><h4>Premium</h4><strong>$499</strong><small>100 applications/month</small><span className={styles.radioActive} /></div></div>
-      <NoticeBox tone="amber" title="Upgrade" items={['Changes will take effect at the start of the next billing cycle.']} compact />
-    </Modal>
-  );
-}
-
-function ManagePlansModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Manage Subscription Plans" subtitle="Create, edit, and configure pricing plans" wide>
-      <div className={styles.planModalGrid}>
-        {plans.map((plan) => (
-          <div key={plan.name} className={styles.planModalCard}>
-            <div className={styles.planModalActions}><button><FiEdit2 /></button><button><FiX /></button></div>
-            <h3>{plan.name}</h3>
-            <div className={styles.planPrice}>{plan.price}<span>/month</span></div>
-            <p className={styles.planMeta}>Monthly Applications</p>
-            <strong className={styles.planClients}>{plan.applications}</strong>
-            <p className={styles.planMeta}>Features</p>
-            <ul className={styles.featureList}>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
-            <div className={styles.planBottom}><span>Active Clients</span><strong>{plan.activeClients}</strong></div>
-          </div>
-        ))}
-      </div>
-      <div className={styles.addPlanBox}><FiPlus /> Add New Plan</div>
-    </Modal>
-  );
-}
-
-function PaymentHistoryModal({ open, onClose }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Payment History" subtitle="Complete payment records and transaction history" wide footer={<button className={styles.modalGhostWide} onClick={onClose}>Close</button>}>
-      <div className={styles.metricStripThreeLarge}><MetricMini tone="green" title="Total Paid" value="$2,999.00" /><MetricMini tone="amber" title="Pending" value="$2,628.50" /><MetricMini tone="blue" title="Total" value="$5,627.50" /></div>
-      <Card className={styles.modalInnerCard}><SearchFilters placeholder="Search by worker name..." filters={['All Period', 'All Statuses']} compact action={<button className={styles.exportButton}>Export</button>} /><table className={styles.table}><thead><tr><th>WORKER</th><th>TYPE</th><th>PERIOD</th><th>TASKS</th><th>AMOUNT</th><th>METHOD</th><th>DATE</th><th>STATUS</th></tr></thead><tbody>{paymentHistoryRows.map((row) => <tr key={`${row.worker}-${row.date}-${row.amount}`}><td className={styles.nameCell}>{row.worker}</td><td><StatusBadge value={row.type} /></td><td>{row.period}</td><td>{row.tasks}</td><td className={styles.boldText}>{row.amount}</td><td>{row.method}</td><td>{row.date}</td><td><StatusBadge value={row.status} /></td></tr>)}</tbody></table><div className={styles.paginationRow}><span>Showing 8 of 156 payment records</span><div className={styles.pagination}><button>Previous</button><button className={styles.pageActive}>1</button><button>2</button><button>3</button><button>Next</button></div></div></Card>
-    </Modal>
-  );
-}
-
 function FormGrid({ children }) { return <div className={styles.formGrid}>{children}</div>; }
 function InputField({ label, placeholder = '', icon }) {
   return <label className={styles.formField}><span>{label}</span><div className={styles.inputWrap}><input placeholder={placeholder} />{icon === 'clip' && <span className={styles.inputIcon}>⌕</span>}</div></label>;
@@ -7563,13 +7636,6 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
           }
         />
         <WorkerPerformanceModal open={modals.workerStats} onClose={() => closeModal('workerStats')} />
-        <ChiefStatsModal open={modals.chiefStats} onClose={() => closeModal('chiefStats')} />
-        <ReassignApplicationModal open={modals.reassign} onClose={() => closeModal('reassign')} />
-        <ForcePriorityModal open={modals.forcePriority} onClose={() => closeModal('forcePriority')} />
-        <EscalateModal open={modals.escalate} onClose={() => closeModal('escalate')} />
-        <EditSubscriptionModal open={modals.editSubscription} onClose={() => closeModal('editSubscription')} />
-        <ManagePlansModal open={modals.managePlans} onClose={() => closeModal('managePlans')} />
-        <PaymentHistoryModal open={modals.paymentHistory} onClose={() => closeModal('paymentHistory')} />
       </WorkspaceShell>
     </>
   );

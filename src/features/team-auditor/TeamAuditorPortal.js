@@ -782,12 +782,37 @@ function AuditQueueDetailPage({
   openModal,
   onBack,
 }) {
+  const { user } = useAuth();
   const [liveScore, setLiveScore] = useState(null);
   const [scoringFreeAi, setScoringFreeAi] = useState(false);
+  const [auditors, setAuditors] = useState([]);
+  const [selectedAuditorId, setSelectedAuditorId] = useState('');
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignNotice, setReassignNotice] = useState('');
 
   useEffect(() => {
     setLiveScore(null);
-  }, [audit?.id]);
+    setReassignNotice('');
+    setSelectedAuditorId(audit?.auditor?.id || '');
+  }, [audit?.id, audit?.auditor?.id]);
+
+  useEffect(() => {
+    if (user?.role !== USER_ROLES.CHIEF_AUDITOR) return;
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/analytics?days=7', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) setAuditors(data.auditors || []);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, [user?.role]);
 
   if (loading) {
     return (
@@ -1080,6 +1105,50 @@ function AuditQueueDetailPage({
               styles.detailPanel
             }
           >
+            {user?.role === USER_ROLES.CHIEF_AUDITOR && auditors.length > 0 && (
+              <div style={{ marginBottom: 16, paddingBottom: 16, borderBottom: '1px solid #e2e8f0' }}>
+                <div className={styles.formField}>
+                  <label>Chief Auditor — Reassign Auditor</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <select
+                      value={selectedAuditorId}
+                      onChange={(e) => setSelectedAuditorId(e.target.value)}
+                    >
+                      {auditors.map((aud) => (
+                        <option key={aud.id} value={aud.id}>
+                          {aud.name} ({aud.role === 'chief_auditor' ? 'Chief' : 'Team'})
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      tone="outline"
+                      disabled={reassigning || !selectedAuditorId}
+                      onClick={async () => {
+                        setReassigning(true);
+                        setReassignNotice('');
+                        try {
+                          const token = await getAuditorAccessToken();
+                          const res = await fetch(`/api/audits/${encodeURIComponent(audit.id)}/action`, {
+                            method: 'POST',
+                            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ action: 'assign', auditorUserId: selectedAuditorId }),
+                          });
+                          const body = await res.json().catch(() => ({}));
+                          setReassignNotice(res.ok ? 'Audit reassigned.' : body.error || 'Could not reassign.');
+                        } finally {
+                          setReassigning(false);
+                        }
+                      }}
+                    >
+                      {reassigning ? 'Saving...' : 'Assign'}
+                    </Button>
+                  </div>
+                  {reassignNotice && (
+                    <small style={{ color: '#059669', fontWeight: 600 }}>{reassignNotice}</small>
+                  )}
+                </div>
+              </div>
+            )}
             <h2
               className={
                 styles.centerText
@@ -2858,19 +2927,6 @@ function ActionModal({
   return null;
 }
 
-function ComplaintModal({ type, item, onClose }) {
-  const id = item?.id || 'CMP-067';
-  if (type === 'resolved') return <Modal title="Mark as Resolved" subtitle={`Mark complaint ${id} as resolved? The client will be notified.`} onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Mark Resolved</Button></>} />;
-  if (type === 'findings') return <Modal title={`Add Findings - ${id}`} onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="purple">Save Findings</Button></>}><FormField label="Investigation Findings"><textarea rows="7" placeholder="Document investigation findings..." /></FormField><FormField label="Root Cause"><textarea rows="4" placeholder="Identify root cause..." /></FormField></Modal>;
-  if (type === 'update') return <Modal title={`Update Status - ${id}`} onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Update Status</Button></>}><FormField label="New Status"><input /></FormField><FormField label="Notes"><textarea rows="5" placeholder="Add status update notes..." /></FormField></Modal>;
-  return null;
-}
-
-function PayoutBreakdownModal({ row, onClose }) {
-  const person = row || teamRows[1];
-  return <Modal title={person.name} subtitle={person.role} onClose={onClose} wide footer={<><Button tone="outline" onClick={onClose}>Close</Button><Button>Approve Payout — $454.00</Button></>}><div className={styles.personModalHeader}><span className={styles.initialAvatar}>{person.name.split(' ').map((part) => part[0]).join('')}</span><div className={styles.personModalStats}><div><span>Quality Score</span><strong className={styles.greenText}>{person.score}</strong></div><div><span>Applications</span><strong>{person.applications}</strong></div><div><span>Pass Rate</span><strong>{person.pass}</strong></div><div><span>Trend</span><strong className={styles.greenText}>↗ +2.3%</strong></div></div></div><div className={styles.earningsTitle}><h3><FiCheckCircle /> Activities & Earnings</h3><strong>+$490.00</strong></div><div className={styles.earningList}>{[['Completed 15 application audits', 'Jun 12, 2026', 'Audit', '+$150.00'], ['Cover letter quality review (10 apps)', 'Jun 11, 2026', 'Review', '+$100.00'], ['Quality performance bonus — 96% pass rate', 'Jun 10, 2026', 'Bonus', '+$70.00'], ['Completed 12 application audits', 'Jun 9, 2026', 'Audit', '+$120.00'], ['Peer quality review session', 'Jun 8, 2026', 'Review', '+$50.00']].map(([title, date, tag, amount]) => <div key={title}><span><strong>{title}</strong><small><FiClock /> {date} <Badge tone="green">{tag}</Badge></small></span><b className={styles.greenText}>{amount}</b></div>)}</div><div className={styles.earningsTitle}><h3><FiAlertCircle /> Deductions</h3><strong className={styles.redText}>-36.00</strong></div><div className={styles.earningList}>{[['QRY-888 — Quality query not resolved within SLA', 'Jun 12, 2026', 'Quality', '$-20.00'], ['CMP-061 — Client complaint (generic content)', 'Jun 10, 2026', 'Complaint', '$-16.00']].map(([title, date, tag, amount]) => <div key={title}><span><strong>{title}</strong><small><FiClock /> {date} <Badge tone="orange">{tag}</Badge></small></span><b className={styles.redText}>{amount}</b></div>)}</div><div className={styles.payoutSummary}><h3>Payout Summary</h3><div><span>Gross Earnings</span><strong>+$490.00</strong></div><div><span>Total Deductions</span><strong className={styles.redText}>-36.00</strong></div><div className={styles.approvedPayout}><span>$ &nbsp; Approved Payout</span><strong>$454.00</strong></div><footer><span>Period: Jun 7 – Jun 13, 2026</span><b>Awaiting approval</b></footer></div></Modal>;
-}
-
 export default function TeamAuditorPortal({
   basePath = '/team-auditor',
   portalTitle = 'Team Auditor',
@@ -3242,10 +3298,8 @@ export default function TeamAuditorPortal({
         {page}
       </WorkspaceShell>
 
-      {modal === 'payout' ? <PayoutBreakdownModal row={selected} onClose={() => setModal(null)} /> : null}
       {modal === 'report' ? <ReportModal type={selected} onClose={() => setModal(null)} /> : null}
       {['pass', 'query', 'correction', 'escalate'].includes(modal) ? <ActionModal type={modal} audit={selected} onPassed={handleAuditPassed} onClose={() => setModal(null)} /> : null}
-      {['update', 'findings', 'resolved'].includes(modal) ? <ComplaintModal type={modal} item={selected} onClose={() => setModal(null)} /> : null}
     </>
   );
 }

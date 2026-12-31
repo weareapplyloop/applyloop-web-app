@@ -2,6 +2,7 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
 
 async function ensureApplicantRowForUser(supabase, userId, email, createdBy) {
   const { data: existing } = await supabase
@@ -128,7 +129,12 @@ export default async function handler(req, res) {
         .filter((a) => a.accountStatus === 'active');
 
       // Always include a self-assign option for Chief Applicant at top of dropdown
+      // When role is chief_applicant and supervised team exists, restrict assignable dropdown to supervised team + self
       const selfApplicant = formattedApplicants.find((a) => a.isSelf) || null;
+      const scopedPeers =
+        profile.role === 'chief_applicant' && supervisedSet.size > 0
+          ? formattedApplicants.filter((a) => !a.isSelf && supervisedSet.has(a.id))
+          : formattedApplicants.filter((a) => !a.isSelf);
       const assignableApplicants = [
         {
           id: selfApplicant ? selfApplicant.id : 'self',
@@ -138,7 +144,7 @@ export default async function handler(req, res) {
           availability: 'available',
           isSelf: true,
         },
-        ...formattedApplicants.filter((a) => !a.isSelf),
+        ...scopedPeers,
       ];
 
       // Map ALL assignments per client so every assigned applicant shows reliably
@@ -210,6 +216,12 @@ export default async function handler(req, res) {
       if (!clientId || !applicantId) {
         throw new PortalApiError(400, 'clientId and applicantId are required.');
       }
+      if (profile.role === 'chief_applicant') {
+        const scope = await getChiefApplicantScope(supabase, profile.id);
+        if (scope.applicantIds.size > 0 && !scope.applicantIds.has(applicantId)) {
+          throw new PortalApiError(403, 'You can only remove assignments for yourself or your supervised applicants.');
+        }
+      }
       const { error: delErr } = await supabase
         .from('client_applicant_assignments')
         .delete()
@@ -237,6 +249,11 @@ export default async function handler(req, res) {
         profile.id
       );
       resolvedApplicantId = selfApp.id;
+    } else if (profile.role === 'chief_applicant') {
+      const scope = await getChiefApplicantScope(supabase, profile.id);
+      if (scope.applicantIds.size > 0 && !scope.applicantIds.has(resolvedApplicantId)) {
+        throw new PortalApiError(403, 'You can only assign clients to yourself or applicants in your supervised team.');
+      }
     }
 
     if (!resolvedApplicantId) {

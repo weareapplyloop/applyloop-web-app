@@ -24,7 +24,7 @@ export default async function handler(req, res) {
 
   try {
     const { profile, supabase } = await requirePortalProfile(req);
-    if (!['team_auditor', 'chief_auditor', 'admin'].includes(profile.role)) {
+    if (!['team_auditor', 'chief_auditor', 'admin', 'owner'].includes(profile.role)) {
       throw new PortalApiError(403, 'Auditor access is required.');
     }
 
@@ -50,8 +50,8 @@ export default async function handler(req, res) {
     }
 
     if (action === 'assign') {
-      if (!['chief_auditor', 'admin'].includes(profile.role)) {
-        throw new PortalApiError(403, 'Only Chief Auditor or Admin can assign audits.');
+      if (!['chief_auditor', 'admin', 'owner'].includes(profile.role)) {
+        throw new PortalApiError(403, 'Only Chief Auditor, Admin, or Owner can assign audits.');
       }
       if (!auditorUserId) {
         throw new PortalApiError(400, 'Select an auditor to assign.');
@@ -87,6 +87,17 @@ export default async function handler(req, res) {
       throw new PortalApiError(400, 'Provide notes explaining this audit action.');
     }
 
+    // Enforce audit_rules.require_chief_approval_for_escalation for team_auditor escalations
+    let pendingChiefApproval = false;
+    if (action === 'escalate' && profile.role === 'team_auditor') {
+      const { data: rules } = await supabase
+        .from('audit_rules')
+        .select('require_chief_approval_for_escalation')
+        .eq('id', 'default')
+        .maybeSingle();
+      pendingChiefApproval = Boolean(rules?.require_chief_approval_for_escalation);
+    }
+
     const nextStatus = ACTION_STATUS_MAP[action];
     const patch = {
       status: nextStatus,
@@ -94,7 +105,13 @@ export default async function handler(req, res) {
       updated_at: new Date().toISOString(),
       ...(action === 'raise_query' ? { query_message: trimmedNotes } : {}),
       ...(action === 'request_correction' ? { correction_notes: trimmedNotes } : {}),
-      ...(action === 'escalate' ? { escalation_reason: trimmedNotes } : {}),
+      ...(action === 'escalate'
+        ? {
+            escalation_reason: pendingChiefApproval
+              ? `[Pending Chief Auditor Approval] ${trimmedNotes}`
+              : trimmedNotes,
+          }
+        : {}),
     };
 
     const { data: updated, error: updateErr } = await supabase
@@ -110,6 +127,7 @@ export default async function handler(req, res) {
 
     await supabase.from('application_audit_events').insert({
       audit_id: audit.id,
+      application_id: audit.application_id,
       actor_user_id: profile.id,
       action: ACTION_EVENT_MAP[action],
       previous_status: audit.status,
@@ -117,20 +135,43 @@ export default async function handler(req, res) {
       notes: trimmedNotes,
     });
 
+    // Surface escalations across Chief Auditor, Admin, Operations, and Owner (never visible to Clients)
+    if (action === 'escalate') {
+      try {
+        const { data: appRow } = await supabase
+          .from('applications')
+          .select('client_id, company, position')
+          .eq('id', audit.application_id)
+          .maybeSingle();
+        await supabase.from('chief_applicant_escalations').insert({
+          chief_user_id: profile.id,
+          client_id: appRow?.client_id || null,
+          title: pendingChiefApproval
+            ? `[Audit Escalation — Awaiting Chief Auditor] ${appRow?.company || 'Application'}`
+            : `[Audit Escalation] ${appRow?.company || 'Application'} — ${appRow?.position || ''}`,
+          description: trimmedNotes,
+          severity: 'high',
+          status: pendingChiefApproval ? 'open' : 'escalated_to_owner',
+        });
+      } catch {
+        // Non-fatal escalation mirror
+      }
+    }
+
     // Also add internal message on the underlying application so the applicant sees the query/correction
     if (audit.application_id) {
-      const prefix =
+      const subject =
         action === 'raise_query'
-          ? '[Audit Query]'
+          ? 'Audit Query Raised'
           : action === 'request_correction'
-            ? '[Audit Correction Required]'
-            : '[Audit Escalated]';
+            ? 'Audit Correction Required'
+            : 'Audit Escalated';
       await supabase.from('application_messages').insert({
         application_id: audit.application_id,
         sender_user_id: profile.id,
-        sender_role: profile.role,
+        subject,
+        message: trimmedNotes,
         visibility: 'internal',
-        body: `${prefix} ${trimmedNotes}`,
       });
     }
 
@@ -140,7 +181,9 @@ export default async function handler(req, res) {
           ? 'Query raised and logged.'
           : action === 'request_correction'
             ? 'Correction requested from applicant.'
-            : 'Case escalated to Chief Auditor & Owner.',
+            : pendingChiefApproval
+              ? 'Escalation logged and routed to Chief Auditor for approval.'
+              : 'Case escalated to Chief Auditor & Owner.',
       audit: updated,
     });
   } catch (error) {

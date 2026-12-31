@@ -20,6 +20,27 @@ import {
   normalizeUsage,
   recordTokenUsageAndEvaluateBudgets,
 } from './tokenTelemetry.js';
+import {
+  decryptProviderApiKey,
+  validateProviderBaseUrl,
+} from '../security/providerSecurity.js';
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error(`LLM provider request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+      timeoutErr.statusCode = 504;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export const PROVIDER_CATALOG = [
   {
@@ -107,14 +128,16 @@ export const PROVIDER_CATALOG = [
  * Live-detects models installed in a local Ollama server (http://127.0.0.1:11434/api/tags).
  */
 export async function fetchInstalledOllamaModels(baseUrl = 'http://127.0.0.1:11434/v1') {
+  if (process.env.VERCEL && !process.env.OLLAMA_BASE_URL && /127\.0\.0\.1|localhost/i.test(String(baseUrl || ''))) {
+    return { reachable: false, models: [] };
+  }
   try {
-    const origin = String(baseUrl || 'http://127.0.0.1:11434')
+    const check = validateProviderBaseUrl(baseUrl, { providerKey: 'local_ollama' });
+    if (!check.ok) return { reachable: false, models: [] };
+    const origin = String(check.url || 'http://127.0.0.1:11434')
       .replace(/\/v1\/?$/i, '')
       .replace(/\/+$/, '');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(`${origin}/api/tags`, { signal: controller.signal });
-    clearTimeout(timer);
+    const res = await fetchWithTimeout(`${origin}/api/tags`, {}, 1500);
     if (!res.ok) return { reachable: false, models: [] };
     const payload = await res.json().catch(() => ({}));
     const models = (payload?.models || [])
@@ -183,7 +206,7 @@ export async function resolveActiveLlmConfig({ supabase = null, modelId = null }
     if (!meta) return null;
     const db = rowMap.get(key);
     const requiresKey = meta.requiresApiKey !== false;
-    const rawApiKey = String(db?.api_key || process.env[meta.envKey] || '').trim();
+    const rawApiKey = String(decryptProviderApiKey(db?.api_key) || process.env[meta.envKey] || '').trim();
     if (requiresKey && !rawApiKey) return null;
     const baseUrl = String(db?.base_url || meta.defaultBaseUrl || '').replace(/\/+$/, '');
     if (!requiresKey && !baseUrl) return null;
@@ -219,7 +242,7 @@ export async function resolveActiveLlmConfig({ supabase = null, modelId = null }
     return {
       providerKey: dbDefault.provider_key,
       displayName: dbDefault.display_name,
-      apiKey: String(dbDefault.api_key || process.env[meta?.envKey || ''] || 'ollama-local').trim(),
+      apiKey: String(decryptProviderApiKey(dbDefault.api_key) || process.env[meta?.envKey || ''] || 'ollama-local').trim(),
       baseUrl: String(dbDefault.base_url || meta?.defaultBaseUrl || '').replace(/\/+$/, ''),
       model: cleanRequestedModel && !requestedProvider
         ? cleanRequestedModel
@@ -267,7 +290,14 @@ export async function callProviderDirectly({
     throw err;
   }
 
-  const resolvedBase = String(baseUrl || meta.defaultBaseUrl || '').replace(/\/+$/, '');
+  const resolvedBaseRaw = String(baseUrl || meta.defaultBaseUrl || '').replace(/\/+$/, '');
+  const baseCheck = validateProviderBaseUrl(resolvedBaseRaw, { providerKey });
+  if (!baseCheck.ok) {
+    const err = new Error(baseCheck.error);
+    err.statusCode = 400;
+    throw err;
+  }
+  const resolvedBase = baseCheck.url;
   const resolvedModel = String(model || meta.defaultModel || '').trim();
 
   // Native Local Ollama /api/chat (supports explicit num_ctx, think control, and exact token counts)
@@ -307,11 +337,15 @@ export async function callProviderDirectly({
       requestBody.think = false;
     }
 
-    const res = await fetch(`${origin}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody),
-    });
+    const res = await fetchWithTimeout(
+      `${origin}/api/chat`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      },
+      90000
+    );
 
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload?.error) {
@@ -340,21 +374,25 @@ export async function callProviderDirectly({
 
   // Anthropic Messages API
   if (providerKey === 'anthropic') {
-    const res = await fetch(`${resolvedBase || 'https://api.anthropic.com/v1'}/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
+    const res = await fetchWithTimeout(
+      `${resolvedBase || 'https://api.anthropic.com/v1'}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: resolvedModel,
+          max_tokens: maxTokens,
+          temperature,
+          ...(systemPrompt ? { system: systemPrompt } : {}),
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
       },
-      body: JSON.stringify({
-        model: resolvedModel,
-        max_tokens: maxTokens,
-        temperature,
-        ...(systemPrompt ? { system: systemPrompt } : {}),
-        messages: [{ role: 'user', content: userPrompt }],
-      }),
-    });
+      45000
+    );
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(payload?.error?.message || `Anthropic API error (${res.status}).`);
@@ -381,20 +419,24 @@ export async function callProviderDirectly({
       resolvedModel
     )}:generateContent?key=${encodeURIComponent(key)}`;
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...(systemPrompt
-          ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
-          : {}),
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature,
-          maxOutputTokens: maxTokens,
-        },
-      }),
-    });
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(systemPrompt
+            ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+            : {}),
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature,
+            maxOutputTokens: maxTokens,
+          },
+        }),
+      },
+      45000
+    );
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(payload?.error?.message || `Gemini API error (${res.status}).`);
@@ -449,11 +491,15 @@ export async function callProviderDirectly({
     body.temperature = temperature;
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
+  const res = await fetchWithTimeout(
+    endpoint,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    },
+    45000
+  );
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(

@@ -1,4 +1,4 @@
-import { ApiError, requireAdmin } from '../../../lib/auth/requireAdmin';
+import { ApiError, requireAdminOrOwner } from '../../../lib/auth/requireAdmin';
 import { resolveActiveLlmConfig } from '../../../lib/ai/llmClient';
 
 export default async function handler(req, res) {
@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { profile, supabase } = await requireAdmin(req);
+    const { profile, supabase } = await requireAdminOrOwner(req);
 
     if (req.method === 'GET') {
       const [{ data: settingsRow }, { data: profiles }, activeLlm] = await Promise.all([

@@ -1,4 +1,8 @@
 import { ApiError, requireAdmin } from '../../../../lib/auth/requireAdmin';
+
+export const config = {
+  maxDuration: 60,
+};
 import { generateTemporaryPassword } from '../../../../lib/auth/generateTemporaryPassword';
 import { buildGoogleSheetCsvUrl } from '../../../../lib/onboarding/parseExternalOnboarding';
 import { parseClientSheetInput } from '../../../../lib/clients/parseClientSheetRow';
@@ -205,10 +209,23 @@ export default async function handler(req, res) {
           await supabase.from('clients').update(clientPatch).eq('id', existingClient.id);
         }
 
+        // Merge incoming sheet answers with existing answers so prior client updates are never wiped out
+        const { data: existingOnboarding } = await supabase
+          .from('client_onboarding_forms')
+          .select('answers')
+          .eq('user_id', existingProfile.id)
+          .maybeSingle();
+
+        const priorAnswers =
+          existingOnboarding?.answers && typeof existingOnboarding.answers === 'object'
+            ? existingOnboarding.answers
+            : {};
+
         await supabase.from('client_onboarding_forms').upsert(
           {
             user_id: existingProfile.id,
             answers: {
+              ...priorAnswers,
               ...(row.onboardingAnswers || {}),
               _importSource: 'google_sheets_sync',
               _importedAt: now,

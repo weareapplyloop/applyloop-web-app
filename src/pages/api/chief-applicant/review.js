@@ -2,6 +2,7 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
 
 export default async function handler(req, res) {
   if (!['GET', 'POST'].includes(req.method)) {
@@ -15,30 +16,56 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'Chief Applicant access is required.');
     }
 
+    const isChiefScoped = profile.role === 'chief_applicant';
+    const chiefScope = isChiefScoped
+      ? await getChiefApplicantScope(supabase, profile.id)
+      : null;
+
     if (req.method === 'GET') {
+      let appsQuery = supabase
+        .from('applications')
+        .select(
+          'id, client_id, created_by, company, position, location, status, job_url, resume_name, cover_letter_name, tailored_resume_text, feedback, ats_score, recruiter_score, hiring_manager_score, applied_at, created_at, updated_at'
+        )
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      let draftsQuery = supabase
+        .from('application_drafts')
+        .select(
+          'id, client_id, applicant_id, company, position, location, status, job_url, tailored_resume_text, ats_score, fit_status, audit_status, created_at, updated_at'
+        )
+        .in('status', ['active', 'ready_to_apply'])
+        .order('updated_at', { ascending: false })
+        .limit(50);
+
+      let applicantsQuery = supabase.from('applicants').select('id, user_id');
+
+      if (isChiefScoped) {
+        if (chiefScope.applicantUserIdList.length > 0) {
+          appsQuery = appsQuery.in('created_by', chiefScope.applicantUserIdList);
+        } else {
+          appsQuery = appsQuery.eq('id', '00000000-0000-0000-0000-000000000000');
+        }
+        if (chiefScope.applicantIdList.length > 0) {
+          draftsQuery = draftsQuery.in('applicant_id', chiefScope.applicantIdList);
+          applicantsQuery = applicantsQuery.in('id', chiefScope.applicantIdList);
+        } else {
+          draftsQuery = draftsQuery.eq('id', '00000000-0000-0000-0000-000000000000');
+          applicantsQuery = applicantsQuery.eq('id', '00000000-0000-0000-0000-000000000000');
+        }
+      }
+
       const [
         { data: applications, error: appErr },
         { data: drafts },
         { data: clients },
         { data: applicants },
       ] = await Promise.all([
-        supabase
-          .from('applications')
-          .select(
-            'id, client_id, created_by, company, position, location, status, job_url, resume_name, cover_letter_name, tailored_resume_text, feedback, applied_at, created_at, updated_at'
-          )
-          .order('created_at', { ascending: false })
-          .limit(100),
-        supabase
-          .from('application_drafts')
-          .select(
-            'id, client_id, applicant_id, company, position, location, status, job_url, tailored_resume_text, ats_score, fit_status, audit_status, created_at, updated_at'
-          )
-          .in('status', ['active', 'ready_to_apply'])
-          .order('updated_at', { ascending: false })
-          .limit(50),
+        appsQuery,
+        draftsQuery,
         supabase.from('clients').select('id, user_id'),
-        supabase.from('applicants').select('id, user_id'),
+        applicantsQuery,
       ]);
 
       if (appErr) {
@@ -158,6 +185,10 @@ export default async function handler(req, res) {
         throw new PortalApiError(404, 'Workshop draft not found.');
       }
 
+      if (isChiefScoped && !chiefScope.applicantIds.has(draft.applicant_id)) {
+        throw new PortalApiError(403, 'You can only review drafts created by applicants in your supervised team.');
+      }
+
       if (action === 'escalate') {
         const text = String(notes || '').trim() || `Review escalation for ${draft.company || 'draft'} — ${draft.position || ''}`;
         await supabase.from('chief_applicant_escalations').insert({
@@ -203,6 +234,14 @@ export default async function handler(req, res) {
 
     if (findError || !app) {
       throw new PortalApiError(404, 'Application not found.');
+    }
+
+    if (
+      isChiefScoped &&
+      !chiefScope.applicantUserIds.has(app.created_by) &&
+      !chiefScope.clientIds.has(app.client_id)
+    ) {
+      throw new PortalApiError(403, 'You can only review applications belonging to your supervised team.');
     }
 
     if (action === 'approve') {
@@ -282,6 +321,9 @@ export default async function handler(req, res) {
     if (action === 'reassign') {
       if (!targetApplicantUserId) {
         throw new PortalApiError(400, 'Select an applicant to reassign to.');
+      }
+      if (isChiefScoped && !chiefScope.applicantUserIds.has(targetApplicantUserId)) {
+        throw new PortalApiError(403, 'You can only reassign applications to applicants in your supervised team.');
       }
 
       await supabase

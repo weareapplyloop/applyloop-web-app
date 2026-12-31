@@ -1,4 +1,4 @@
-import { ApiError, requireAdmin } from '../../../lib/auth/requireAdmin';
+import { ApiError, requireAdminOrOwner } from '../../../lib/auth/requireAdmin';
 import { CLIENT_PLAN_OPTIONS } from '../../../shared/config/clientPlans';
 
 export default async function handler(req, res) {
@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { supabase } = await requireAdmin(req);
+    const { supabase } = await requireAdminOrOwner(req);
 
     const [{ data: subscriptions, error: subErr }, { data: clients }] = await Promise.all([
       supabase

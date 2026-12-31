@@ -6,6 +6,10 @@ import { auditApplicationQuality } from '../../../lib/audits/auditApplicationQua
 import { ATS_BENCHMARK_THRESHOLD } from '../../../lib/ai/threeLensResumeScorer';
 import { runFreeAiThreeLensBenchmark } from '../../../lib/ai/freeAiThreeLensBenchmark';
 
+export const config = {
+  maxDuration: 60,
+};
+
 /**
  * Ensures recent submitted applications in `public.applications` have corresponding
  * `application_audits` rows so AI Audit & Audit Queue never miss live applications.

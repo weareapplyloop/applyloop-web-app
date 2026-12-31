@@ -19,7 +19,7 @@ function getAccessToken(req) {
   return token;
 }
 
-export async function requireAdmin(req) {
+export async function requireRoles(req, allowedRoles, errorMessage) {
   const accessToken = getAccessToken(req);
   const supabase = createAdminClient();
 
@@ -43,12 +43,12 @@ export async function requireAdmin(req) {
   }
 
   if (
-    !['admin', 'owner', 'operations'].includes(profile.role) ||
+    !allowedRoles.includes(profile.role) ||
     profile.account_status !== 'active'
   ) {
     throw new ApiError(
       403,
-      'You do not have permission to perform this administrative action.'
+      errorMessage || 'You do not have permission to perform this administrative action.'
     );
   }
 
@@ -58,4 +58,23 @@ export async function requireAdmin(req) {
     supabase,
     user,
   };
+}
+
+/** Owner-only guard (Payroll, Financial Controls, Platform-wide Settings) */
+export async function requireOwner(req) {
+  return requireRoles(req, ['owner'], 'Owner access is required.');
+}
+
+/** Admin or Owner guard (Revenue intelligence, System settings, Admin management) */
+export async function requireAdminOrOwner(req) {
+  return requireRoles(req, ['owner', 'admin'], 'Admin or Owner access is required.');
+}
+
+/** Operations, Admin, or Owner guard (Operational client/applicant workflows) */
+export async function requireAdmin(req) {
+  return requireRoles(
+    req,
+    ['admin', 'owner', 'operations'],
+    'You do not have permission to perform this administrative action.'
+  );
 }

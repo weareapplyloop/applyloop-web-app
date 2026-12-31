@@ -23,7 +23,7 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       return res.status(200).json({
-        canEdit: ['chief_auditor', 'admin'].includes(profile.role),
+        canEdit: ['chief_auditor', 'admin', 'owner'].includes(profile.role),
         rules: rules || {
           id: 'default',
           min_ats_score: 80,
@@ -36,8 +36,8 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!['chief_auditor', 'admin'].includes(profile.role)) {
-      throw new PortalApiError(403, 'Only Chief Auditor or Admin can modify audit rules.');
+    if (!['chief_auditor', 'admin', 'owner'].includes(profile.role)) {
+      throw new PortalApiError(403, 'Only Chief Auditor, Admin, or Owner can modify audit rules.');
     }
 
     const body = req.body || {};

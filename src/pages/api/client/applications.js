@@ -149,12 +149,19 @@ export default async function handler(req, res) {
       );
     }
 
+    const page = Math.max(1, Number(req.query?.page || 1));
+    const pageSize = Math.min(250, Math.max(10, Number(req.query?.pageSize || 100)));
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+
     const {
       data,
+      count: totalCount,
       error,
     } = await supabase
       .from('applications')
-      .select(`
+      .select(
+        `
         id,
         company,
         position,
@@ -167,9 +174,7 @@ export default async function handler(req, res) {
         preferences,
         job_url,
         resume_name,
-        tailored_resume_text,
         tailored_resume_pdf_path,
-        tailored_resume_docx_path,
         drive_resume_url,
         proof_snapshot_path,
         proof_snapshot_name,
@@ -177,23 +182,22 @@ export default async function handler(req, res) {
         proof_uploaded_at,
         cover_letter_name,
         feedback,
-        job_details,
-        qualities,
-        other_details,
         client_approval_status,
         client_approved_at,
         resume_path,
         cover_letter_path,
+        ats_score,
+        recruiter_score,
+        hiring_manager_score,
         created_at,
         updated_at
-      `)
+      `,
+        { count: 'exact' }
+      )
       .eq('client_id', client.id)
-      .order('applied_at', {
-        ascending: false,
-      })
-      .order('created_at', {
-        ascending: false,
-      });
+      .order('applied_at', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(from, to);
 
     if (error) {
       throw new ApiError(
@@ -203,37 +207,63 @@ export default async function handler(req, res) {
     }
 
     const rows = data || [];
-    const applications = await Promise.all(
-      rows.map(async (row) => {
-        const signedUrls = {};
-        try {
-          if (row.tailored_resume_pdf_path) {
-            const { data: signed } = await supabase.storage
-              .from('client-resumes')
-              .createSignedUrl(row.tailored_resume_pdf_path, 3600);
-            signedUrls.tailoredResumePdfUrl = signed?.signedUrl || '';
-          } else if (!row.drive_resume_url && row.resume_path && String(row.resume_path).toLowerCase().endsWith('.pdf')) {
-            const { data: signed } = await supabase.storage
-              .from('client-resumes')
-              .createSignedUrl(row.resume_path, 3600);
-            signedUrls.legacyResumeUrl = signed?.signedUrl || '';
+
+    // Single batch createSignedUrls call instead of N+1 per-row Storage API calls!
+    const pathsToSign = [];
+    rows.forEach((row) => {
+      if (row.tailored_resume_pdf_path) pathsToSign.push(row.tailored_resume_pdf_path);
+      else if (!row.drive_resume_url && row.resume_path && String(row.resume_path).toLowerCase().endsWith('.pdf')) {
+        pathsToSign.push(row.resume_path);
+      }
+      if (!row.drive_snapshot_url && row.proof_snapshot_path) {
+        pathsToSign.push(row.proof_snapshot_path);
+      }
+    });
+
+    const signedByPath = new Map();
+    if (pathsToSign.length > 0) {
+      try {
+        const uniquePaths = [...new Set(pathsToSign)];
+        const { data: signedBatch } = await supabase.storage
+          .from('client-resumes')
+          .createSignedUrls(uniquePaths, 3600);
+        (signedBatch || []).forEach((item) => {
+          if (item?.path && item?.signedUrl) {
+            signedByPath.set(item.path, item.signedUrl);
           }
-          if (!row.drive_snapshot_url && row.proof_snapshot_path) {
-            const { data: signed } = await supabase.storage
-              .from('client-resumes')
-              .createSignedUrl(row.proof_snapshot_path, 3600);
-            signedUrls.proofSnapshotUrl = signed?.signedUrl || '';
-          }
-        } catch {
-          // Best-effort signed URLs
-        }
-        return normalizeApplication(row, signedUrls);
+        });
+      } catch {
+        // Best-effort batch signed URLs
+      }
+    }
+
+    const applications = rows.map((row) =>
+      normalizeApplication(row, {
+        tailoredResumePdfUrl: row.tailored_resume_pdf_path
+          ? signedByPath.get(row.tailored_resume_pdf_path) || ''
+          : '',
+        legacyResumeUrl:
+          !row.tailored_resume_pdf_path && row.resume_path
+            ? signedByPath.get(row.resume_path) || ''
+            : '',
+        proofSnapshotUrl:
+          !row.drive_snapshot_url && row.proof_snapshot_path
+            ? signedByPath.get(row.proof_snapshot_path) || ''
+            : '',
       })
     );
+
+    const safeTotal = Number(totalCount ?? applications.length);
 
     return res.status(200).json({
       applications,
       stats: createStats(applications),
+      pagination: {
+        page,
+        pageSize,
+        totalCount: safeTotal,
+        totalPages: Math.max(1, Math.ceil(safeTotal / pageSize)),
+      },
     });
   } catch (error) {
     const statusCode =

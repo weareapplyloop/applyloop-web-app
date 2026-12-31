@@ -7,6 +7,11 @@ import {
   fetchInstalledOllamaModels,
   PROVIDER_CATALOG,
 } from '../../../lib/ai/llmClient';
+import {
+  decryptProviderApiKey,
+  encryptProviderApiKey,
+  validateProviderBaseUrl,
+} from '../../../lib/security/providerSecurity';
 
 function maskKey(key) {
   const raw = String(key || '').trim();
@@ -39,15 +44,19 @@ export default async function handler(req, res) {
 
       const rowMap = new Map((rows || []).map((r) => [r.provider_key, r]));
       const ollamaRow = rowMap.get('local_ollama');
-      const ollamaInfo = await fetchInstalledOllamaModels(
-        ollamaRow?.base_url || 'http://127.0.0.1:11434/v1'
-      );
+      const shouldProbeOllama = !process.env.VERCEL || Boolean(process.env.OLLAMA_BASE_URL);
+      const ollamaInfo = shouldProbeOllama
+        ? await fetchInstalledOllamaModels(
+            ollamaRow?.base_url || process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434/v1'
+          )
+        : { reachable: false, models: [] };
 
       const providers = PROVIDER_CATALOG.map((meta) => {
         const row = rowMap.get(meta.key);
         const isLocal = meta.key === 'local_ollama';
         const envKeyPresent = Boolean(String(process.env[meta.envKey] || '').trim());
-        const dbKeyPresent = Boolean(String(row?.api_key || '').trim());
+        const decryptedDbKey = decryptProviderApiKey(row?.api_key);
+        const dbKeyPresent = Boolean(decryptedDbKey);
         const installedLocalNames = isLocal ? ollamaInfo.models.map((m) => m.name) : [];
         const baseEnabledModels =
           Array.isArray(row?.enabled_models) && row.enabled_models.length > 0
@@ -85,7 +94,7 @@ export default async function handler(req, res) {
               ? `Ollama running (${installedLocalNames.length} local model${installedLocalNames.length === 1 ? '' : 's'} detected)`
               : 'Ollama not running on localhost:11434'
             : dbKeyPresent
-              ? maskKey(row.api_key)
+              ? maskKey(decryptedDbKey)
               : envKeyPresent
                 ? 'Configured in .env'
                 : '',
@@ -145,10 +154,19 @@ export default async function handler(req, res) {
           .neq('provider_key', providerKey);
       }
 
+      const rawNextBaseUrl =
+        baseUrl !== undefined
+          ? String(baseUrl || '').trim()
+          : existing?.base_url ?? meta.defaultBaseUrl;
+      const baseValidation = validateProviderBaseUrl(rawNextBaseUrl, { providerKey });
+      if (!baseValidation.ok) {
+        throw new PortalApiError(400, baseValidation.error);
+      }
+
       const nextApiKey = clearApiKey
         ? null
         : typeof apiKey === 'string' && apiKey.trim()
-          ? apiKey.trim()
+          ? encryptProviderApiKey(apiKey.trim())
           : existing?.api_key || null;
 
       const { error: upsertErr } = await supabase
@@ -158,10 +176,7 @@ export default async function handler(req, res) {
             provider_key: providerKey,
             display_name: meta.label,
             api_key: nextApiKey,
-            base_url:
-              baseUrl !== undefined
-                ? String(baseUrl || '').trim()
-                : existing?.base_url ?? meta.defaultBaseUrl,
+            base_url: baseValidation.url,
             default_model: resolvedDefaultModel,
             enabled_models: nextModels,
             is_enabled: Boolean(
@@ -200,7 +215,7 @@ export default async function handler(req, res) {
 
     const effectiveKey =
       (typeof apiKey === 'string' && apiKey.trim()) ||
-      existing?.api_key ||
+      decryptProviderApiKey(existing?.api_key) ||
       process.env[meta.envKey] ||
       (meta.requiresApiKey === false ? 'ollama-local' : '');
 
@@ -214,6 +229,10 @@ export default async function handler(req, res) {
       (typeof baseUrl === 'string' && baseUrl.trim()) ||
       existing?.base_url ||
       meta.defaultBaseUrl;
+    const baseCheck = validateProviderBaseUrl(effectiveBase, { providerKey });
+    if (!baseCheck.ok) {
+      throw new PortalApiError(400, baseCheck.error);
+    }
     const effectiveModel =
       (typeof model === 'string' && model.trim()) ||
       existing?.default_model ||

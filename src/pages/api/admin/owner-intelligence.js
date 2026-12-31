@@ -1,6 +1,6 @@
 import {
   ApiError,
-  requireAdmin,
+  requireAdminOrOwner,
 } from '../../../lib/auth/requireAdmin';
 
 const SOURCE_META = {
@@ -156,7 +156,7 @@ export default async function handler(
     const {
       profile,
       supabase,
-    } = await requireAdmin(req);
+    } = await requireAdminOrOwner(req);
 
     if (
       !['admin', 'owner'].includes(

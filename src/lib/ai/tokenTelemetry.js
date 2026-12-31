@@ -99,11 +99,33 @@ async function getApplicableBudgets(client, { userId, userRole, clientId }) {
 
 async function sumTokensForBudget(client, budget, sinceIso) {
   try {
+    // Use SQL SUM() RPC so monthly/daily totals never truncate at PostgREST's 1,000-row cap
+    const scope = budget.scope === 'platform' ? 'global' : budget.scope;
+    const scopeId =
+      scope === 'role'
+        ? String(budget.target_role || '')
+        : scope === 'user'
+        ? String(budget.target_user_id || '')
+        : scope === 'client'
+        ? String(budget.target_client_id || '')
+        : '';
+
+    const { data: rpcTotal, error: rpcErr } = await client.rpc('sum_token_usage_for_budget', {
+      p_scope: scope,
+      p_scope_id: scopeId,
+      p_since: sinceIso,
+    });
+    if (!rpcErr && rpcTotal !== null && rpcTotal !== undefined) {
+      return Number(rpcTotal) || 0;
+    }
+
+    // Fallback when RPC isn't available (e.g. mocked client in tests)
     let query = client
       .from('ai_token_usage_logs')
       .select('total_tokens')
       .eq('status', 'ok')
-      .gte('created_at', sinceIso);
+      .gte('created_at', sinceIso)
+      .limit(10000);
 
     if (budget.scope === 'role' && budget.target_role) {
       query = query.eq('user_role', budget.target_role);
@@ -313,7 +335,8 @@ export async function recordTokenUsageAndEvaluateBudgets({
             supabase: client,
             actorUserId: userId,
             clientId,
-            title: `[Token Cap Breached] ${budget.label || budget.scope} (${pct}% daily)`,
+            // Stable dedup title (no volatile % number so it alerts once per UTC day instead of spamming per 1%)
+            title: `[Daily Token Cap Breached] ${budget.label || budget.scope}`,
             description: `${budget.label || budget.scope} reached ${usedToday.toLocaleString()} / ${budget.daily_token_limit.toLocaleString()} daily tokens (${pct}%). Latest activity by ${actorName} on workflow "${workflow}" using ${provider}:${model}.`,
             severity: 'critical',
             escalateToOwner: true,
@@ -323,7 +346,7 @@ export async function recordTokenUsageAndEvaluateBudgets({
             supabase: client,
             actorUserId: userId,
             clientId,
-            title: `[Token Warning] ${budget.label || budget.scope} (${pct}% daily)`,
+            title: `[Daily Token Warning] ${budget.label || budget.scope} (>=${warnPct}%)`,
             description: `${budget.label || budget.scope} reached ${usedToday.toLocaleString()} / ${budget.daily_token_limit.toLocaleString()} daily tokens (${pct}% of daily limit). Triggered by ${actorName} on "${workflow}" (${provider}:${model}).`,
             severity: 'high',
             escalateToOwner: false,
@@ -339,8 +362,8 @@ export async function recordTokenUsageAndEvaluateBudgets({
             supabase: client,
             actorUserId: userId,
             clientId,
-            title: `[Monthly Token Cap Breached] ${budget.label || budget.scope} (${pct}%)`,
-            description: `${budget.label || budget.scope} reached ${usedMonth.toLocaleString()} / ${budget.monthly_token_limit.toLocaleString()} monthly tokens. Latest call by ${actorName} (${workflow}).`,
+            title: `[Monthly Token Cap Breached] ${budget.label || budget.scope}`,
+            description: `${budget.label || budget.scope} reached ${usedMonth.toLocaleString()} / ${budget.monthly_token_limit.toLocaleString()} monthly tokens (${pct}%). Latest call by ${actorName} (${workflow}).`,
             severity: 'critical',
             escalateToOwner: true,
           });

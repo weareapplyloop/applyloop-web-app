@@ -7,6 +7,10 @@ import { scoreTailoredResume } from '../../../lib/ai/scoreTailoredResume';
 import { isSupportedTailoredResumeModel } from '../../../lib/ai/supportedModels';
 import { estimateTokenCostUsd } from '../../../lib/ai/tokenTelemetry';
 
+export const config = {
+  maxDuration: 60,
+};
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
