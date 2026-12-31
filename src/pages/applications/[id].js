@@ -631,12 +631,24 @@ export default function ApplicationDetailPage() {
     );
   }
 
+  const normalizedJobLocation = String(application.location || '')
+    .trim()
+    .toLowerCase();
+  const workPreferencePattern =
+    /\b(remote|hybrid|on[\s-]?site|onsite|full[\s-]?time|part[\s-]?time|contract|intern|internship|temporary|temp|freelance|w2|c2c|corp[\s-]?to[\s-]?corp|permanent|relocation|sponsorship|visa)\b/i;
+
   const preferences = Array.isArray(
     application.preferences
   )
     ? application.preferences
         .map(normalizePreference)
-        .filter(Boolean)
+        .filter((item) => {
+          if (!item) return false;
+          if (!normalizedJobLocation) return true;
+          const lower = item.toLowerCase();
+          if (lower === normalizedJobLocation) return false;
+          return workPreferencePattern.test(item);
+        })
     : [];
 
   const hasDocuments =
@@ -717,6 +729,17 @@ export default function ApplicationDetailPage() {
 
                 <div className="flex items-center py-3 gap-6">
                   <div className="flex items-center gap-2 w-44 text-sm text-gray-500 shrink-0">
+                    <FiMapPin />
+                    Location
+                  </div>
+
+                  <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                    {application.location || 'N/A'}
+                  </span>
+                </div>
+
+                <div className="flex items-center py-3 gap-6">
+                  <div className="flex items-center gap-2 w-44 text-sm text-gray-500 shrink-0">
                     <FiCalendar />
                     Date
                   </div>
@@ -765,17 +788,6 @@ export default function ApplicationDetailPage() {
                       </span>
                     )}
                   </div>
-                </div>
-
-                <div className="flex items-center py-3 gap-6">
-                  <div className="flex items-center gap-2 w-44 text-sm text-gray-500 shrink-0">
-                    <FiMapPin />
-                    Location
-                  </div>
-
-                  <span className="text-sm text-gray-800 dark:text-gray-200">
-                    {application.location || 'N/A'}
-                  </span>
                 </div>
 
                 <div className="flex items-start py-3 gap-6">

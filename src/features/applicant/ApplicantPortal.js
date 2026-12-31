@@ -21,6 +21,7 @@ import {
   FiLink,
   FiLock,
   FiLogOut,
+  FiMapPin,
   FiMessageSquare,
   FiPlus,
   FiRefreshCw,
@@ -514,9 +515,9 @@ function ApplicationTable({
             <col style={{ width: '12%' }} />
             <col style={{ width: '11%' }} />
             <col style={{ width: '16%' }} />
-            <col style={{ width: '12%' }} />
+            <col style={{ width: '11%' }} />
             <col style={{ width: '10%' }} />
-            <col style={{ width: '14%' }} />
+            <col style={{ width: '15%' }} />
             <col style={{ width: '11%' }} />
             <col style={{ width: '14%' }} />
           </colgroup>
@@ -2121,7 +2122,28 @@ function PdfDocument({ name }) {
   );
 }
 
-function ApplicationDetail({ application, onBack }) {
+function ApplicationDetail({ application, client, onBack }) {
+  const normalizedJobLocation = String(application.location || '').trim().toLowerCase();
+  const clientLocationSet = new Set(
+    (Array.isArray(client?.locations) ? client.locations : [])
+      .map((loc) => String(loc || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const workPreferencePattern =
+    /\b(remote|hybrid|on[\s-]?site|onsite|full[\s-]?time|part[\s-]?time|contract|intern|internship|temporary|temp|freelance|w2|c2c|corp[\s-]?to[\s-]?corp|permanent|relocation|sponsorship|visa)\b/i;
+
+  const displayPreferences = (application.preferences || []).filter((item) => {
+    const clean = String(item || '').trim();
+    if (!clean) return false;
+    const lower = clean.toLowerCase();
+    if (normalizedJobLocation) {
+      if (lower === normalizedJobLocation) return false;
+      if (clientLocationSet.has(lower)) return false;
+      if (!workPreferencePattern.test(clean)) return false;
+    }
+    return true;
+  });
+
   return (
     <div className={styles.applicationDetail}>
       <div className={styles.detailHeader}>
@@ -2140,13 +2162,28 @@ function ApplicationDetail({ application, onBack }) {
         <FiArrowLeft /> Back to client
       </button>
       <dl className={styles.applicationMeta}>
-        <dt><FiRefreshCw /> Status</dt><dd><span className={classNames(styles.statusSelect, getStatusClass(application.status))}>{getStatusLabel(application.status)}</span></dd>
+        <dt><FiRefreshCw /> Status</dt><dd><span className={classNames(styles.statusBadge, getStatusClass(application.status))}>{getStatusLabel(application.status)}</span></dd>
         <dt><FiBriefcase /> Role</dt><dd>{application.role}</dd>
+        <dt><FiMapPin /> Location</dt><dd>{application.location || 'Not provided'}</dd>
         <dt><FiCalendar /> Date</dt><dd>{application.date}</dd>
         <dt><FiClock /> Application Time</dt><dd>{application.applicationTime}</dd>
         <dt><FiTarget /> Preferences</dt>
         <dd className={styles.preferenceTags}>
-          {(application.preferences || []).map((item, index) => <span key={item} className={classNames(styles.preferenceTag, index === 0 ? styles.preferenceBlue : index === 1 ? styles.preferencePurple : styles.preferenceYellow)}>{item}</span>)}
+          {displayPreferences.length > 0 ? (
+            displayPreferences.map((item, index) => (
+              <span
+                key={item}
+                className={classNames(
+                  styles.preferenceTag,
+                  index === 0 ? styles.preferenceBlue : index === 1 ? styles.preferencePurple : styles.preferenceYellow
+                )}
+              >
+                {item}
+              </span>
+            ))
+          ) : (
+            <span style={{ color: '#94a3b8' }}>Not specified</span>
+          )}
         </dd>
         <dt><FiLink /> Job Link</dt>
         <dd>
@@ -9588,13 +9625,6 @@ export default function ApplicantPortal() {
       const preferences = [
         client.workType,
         client.employmentType,
-        ...(
-          Array.isArray(
-            client.locations
-          )
-            ? client.locations
-            : []
-        ),
       ]
         .map(
           (value) =>
@@ -9814,7 +9844,17 @@ export default function ApplicantPortal() {
 
   let page;
   if (section === 'clients' && applicationId && selectedApplication) {
-    page = <ApplicationDetail application={selectedApplication} onBack={() => router.push(getApplicantRoute(`/applicant/clients/${selectedApplication.clientId}`))} />;
+    const applicationClient =
+      selectedClient ||
+      assignedClients.find((item) => item.id === selectedApplication.clientId) ||
+      null;
+    page = (
+      <ApplicationDetail
+        application={selectedApplication}
+        client={applicationClient}
+        onBack={() => router.push(getApplicantRoute(`/applicant/clients/${selectedApplication.clientId}`))}
+      />
+    );
   } else if (section === 'clients' && selectedClient) {
     page = (
       <ClientDetail

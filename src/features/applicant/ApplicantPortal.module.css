@@ -369,12 +369,24 @@
 }
 
 .selectPlain {
-  min-width: 116px;
-  border: 0;
-  background: transparent;
-  color: #626975;
-  font-size: 10px;
+  min-width: 196px;
+  height: 40px;
+  min-height: 40px !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important;
+  background-color: #ffffff;
+  padding: 0 38px 0 14px !important;
+  color: #1e293b;
+  font-size: 13.5px !important;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.selectPlain:hover {
+  border-color: #94a3b8 !important;
+  background-color: #f8fafc;
 }
 
 .tableWrap {
@@ -423,42 +435,68 @@
 
 .statusSelect,
 .sourceSelect {
-  border: 0;
   outline: 0;
   cursor: pointer;
 }
 
 .statusSelect {
-  max-width: 128px;
-  border-radius: 3px;
-  padding: 4px 5px;
-  font-size: 9px;
-  font-weight: 500;
+  min-width: 134px;
+  max-width: 168px;
+  height: 34px !important;
+  min-height: 34px !important;
+  border-radius: 999px !important;
+  padding: 0 32px 0 13px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2;
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+  transition: filter 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.statusSelect:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  border: 1px solid transparent;
 }
 
 .statusInterview {
-  background: #e8efff;
-  color: #1756cd;
+  background-color: #e8efff !important;
+  border-color: #bfdbfe !important;
+  color: #1756cd !important;
 }
 
 .statusWaiting {
-  background: #fff4cf;
-  color: #d49200;
+  background-color: #fef3c7 !important;
+  border-color: #fde68a !important;
+  color: #b45309 !important;
 }
 
 .statusOffer {
-  background: #dcf7e9;
-  color: #1c9b65;
+  background-color: #dcfce7 !important;
+  border-color: #bbf7d0 !important;
+  color: #15803d !important;
 }
 
 .statusRejected {
-  background: #fde7eb;
-  color: #eb3854;
+  background-color: #fee2e2 !important;
+  border-color: #fecaca !important;
+  color: #dc2626 !important;
 }
 
 .statusSubmitted {
-  background: #eaeaea;
-  color: #666;
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
 }
 
 .sourceSelect {
@@ -2129,9 +2167,12 @@
   }
 
   .statusSelect {
-    max-width: 108px;
-    padding: 3px 4px;
-    font-size: 7.5px;
+    min-width: 120px;
+    max-width: 148px;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 28px 0 11px !important;
+    font-size: 12px !important;
   }
 
   .clientCard {
@@ -2470,7 +2511,7 @@
   height: 46px;
   border-color: #cbd5e1;
   border-radius: 12px;
-  padding: 0 14px;
+  padding: 0 38px 0 14px;
   color: #334155;
   font-size: 14px;
 }
@@ -2511,10 +2552,14 @@
   text-decoration: underline;
 }
 
-.workshopPanel .field input,
-.workshopPanel .field select {
+.workshopPanel .field input {
   min-height: 46px;
   padding: 0 14px;
+}
+
+.workshopPanel .field select {
+  min-height: 46px;
+  padding: 0 38px 0 14px;
 }
 
 .workshopPanel .field textarea {
