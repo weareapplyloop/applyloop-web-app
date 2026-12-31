@@ -273,6 +273,22 @@ export default function ApplyLoopResumePreview({
 
         <hr className="my-2.5 border-0 border-t-2 border-black" />
 
+        {/* Fallback when generated output has no recognizable resume sections */}
+        {!data.summary &&
+          data.skillGroups.length === 0 &&
+          data.experience.length === 0 &&
+          data.education.length === 0 &&
+          String(resumeText || '').trim().length > 0 && (
+            <div className="my-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-left">
+              <div className="mb-1 text-xs font-bold uppercase tracking-wide text-amber-800">
+                Raw Model Output (Did Not Match Saved Template Sections)
+              </div>
+              <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[13px] text-slate-900">
+                {resumeText}
+              </pre>
+            </div>
+          )}
+
         {/* SUMMARY */}
         {data.summary && (
           <section>

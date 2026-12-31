@@ -3181,10 +3181,11 @@ function PromptTestingView() {
     };
 
   const handleLoadClientResumeIntoDraft = async (cid, source = testResumeSource) => {
-    if (!cid) {
-      setClientResumeNotice('');
-      return;
-    }
+      if (!cid) {
+        setClientResumeNotice('');
+        setDraftTestInput((current) => ({ ...current, clientContext: {} }));
+        return;
+      }
     setLoadingClientResume(true);
     setClientResumeNotice('');
     setActionError('');
@@ -4248,9 +4249,7 @@ function PromptTestingView() {
         </div>
 
         {latestVersion.status ===
-          'testing' &&
-          latestRun.reviewStatus !==
-            'pending' && (
+          'testing' && (
           <div
             className={
               styles.realVersionAction
@@ -4269,7 +4268,7 @@ function PromptTestingView() {
             </SecondaryButton>
 
             <small>
-              Runs this exact immutable prompt version again and stores a new test record.
+              Runs this prompt version again with the selected AI model and saves a new test record.
             </small>
           </div>
         )}

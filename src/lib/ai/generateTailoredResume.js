@@ -467,6 +467,20 @@ ${
     }
   );
 
+function isModelRefusalOrTooShort(text = '') {
+  const clean = String(text || '').trim();
+  if (!clean || clean.length < 220) return true;
+  if (
+    /^(?:i['’]m sorry|i am sorry|sorry,?\s+i\s+(?:can['’]t|cannot)|i\s+(?:can['’]t|cannot)\s+(?:help|assist|comply|fulfill)|as an ai\b)/i.test(
+      clean
+    ) &&
+    clean.length < 600
+  ) {
+    return true;
+  }
+  return false;
+}
+
   let completion;
   try {
     completion = await runLlmCompletion({
@@ -477,6 +491,46 @@ ${
       maxTokens: 7000,
       telemetry: telemetry || { workflow: 'tailored_resume' },
     });
+
+    // If a safety-sensitive model (such as gpt-oss:20b) returns a false-positive refusal on a huge meta-prompt,
+    // retry once with a concise, clearly authorized resume-editing system prompt while preserving Saved Template + truthfulness.
+    const firstCleaned = cleanGeneratedResume(completion?.text || '');
+    if (isModelRefusalOrTooShort(firstCleaned)) {
+      console.warn('Tailored resume model returned refusal or short text; retrying with concise authorized framing:', {
+        model,
+        chars: firstCleaned.length,
+      });
+      const conciseAuthorizedInstructions = `You are a professional career coach and resume editor helping a job candidate tailor their own real resume for a job application.
+RULES:
+1. Keep 100% factual accuracy: use ONLY employers, job titles, dates, degrees, certifications, metrics, and skills present in the candidate's SOURCE RESUME. Never invent facts.
+2. Reorder and emphasize relevant truthful experience and skills to match the TARGET JOB DESCRIPTION.
+3. Output ONLY the finished resume in clean plain text (no markdown #, no ** bold, no code fences, no commentary) using these exact section headings:
+FULL NAME
+Email | Phone | LinkedIn | City, State
+
+SUMMARY
+
+TECHNICAL SKILLS
+Category: Skill 1, Skill 2
+
+PROFESSIONAL EXPERIENCE
+Company, Location — Job Title | Dates
+• Quantified action bullet
+
+EDUCATION
+Institution, Location — Degree | Dates
+
+CERTIFICATIONS`;
+
+      completion = await runLlmCompletion({
+        modelId: targetModelForLlm,
+        systemPrompt: conciseAuthorizedInstructions,
+        userPrompt: input,
+        temperature: 0.25,
+        maxTokens: 7000,
+        telemetry: telemetry || { workflow: 'tailored_resume' },
+      });
+    }
   } catch (err) {
     console.error('Tailored resume AI provider failure:', {
       model,
@@ -493,10 +547,10 @@ ${
   const resumeText =
     cleanGeneratedResume(completion?.text || '');
 
-  if (!resumeText) {
+  if (isModelRefusalOrTooShort(resumeText)) {
     const error =
       new Error(
-        `Model "${model}" returned an empty resume. Try a shorter prompt or switch to a faster/larger model (e.g. qwen3.5:4b, qwen2.5:14b, or OpenAI/Claude).`
+        `Model "${model}" returned an invalid or refused response ("${resumeText.slice(0, 120) || 'empty'}"). Try switching to Local Ollama · qwen3.5:4b, pulling qwen2.5:14b, or using a cloud model.`
       );
 
     error.statusCode = 502;
