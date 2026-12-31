@@ -9,6 +9,7 @@ import {
   findDuplicateJobLink,
 } from '../../../lib/jobs/jobLinkDeduplication';
 import { syncApplicationArtifacts } from '../../../lib/integrations/googleWorkspaceSync';
+import { inferJobType, normalizeJobTypeLabel } from '../../../lib/applications/inferJobType';
 
 export const config = {
   api: {
@@ -217,6 +218,10 @@ function formatApplication(
     location:
       application.location ||
       '',
+    jobType:
+      inferJobType(application),
+    number:
+      `#${String(application.id || '').replace(/-/g, '').slice(0, 8).toUpperCase()}`,
     status:
       application.status,
     dashboardStatus:
@@ -281,6 +286,11 @@ function formatApplication(
       application.proof_uploaded_at || null,
     hasArchivedResumeDocx: Boolean(
       application.tailored_resume_docx_path ||
+        application.drive_resume_url
+    ),
+    hasTailoredResume: Boolean(
+      String(application.tailored_resume_text || '').trim() ||
+        application.tailored_resume_docx_path ||
         application.drive_resume_url
     ),
     driveResumeUrl:
@@ -728,6 +738,7 @@ async function listApplications(
       company,
       position,
       location,
+      job_type,
       status,
       link_source,
       role,
@@ -736,6 +747,16 @@ async function listApplications(
       job_url,
       resume_name,
       tailored_resume_text,
+      tailored_resume_docx_path,
+      drive_resume_url,
+      proof_snapshot_path,
+      proof_snapshot_name,
+      proof_confirmation_note,
+      proof_uploaded_at,
+      drive_snapshot_url,
+      tracker_sheet_synced_at,
+      sync_status,
+      sync_message,
       cover_letter_name,
       feedback,
       job_details,
@@ -1335,8 +1356,25 @@ async function createApplication(
     );
   }
 
+  const requestedJobType = normalizeJobTypeLabel(req.body?.jobType || '');
+  const resolvedJobType =
+    requestedJobType ||
+    inferJobType({
+      location: String(req.body?.location || '').trim(),
+      job_details: jobDetails,
+      preferences,
+    });
+
+  if (resolvedJobType && resolvedJobType !== '—') {
+    await supabase
+      .from('applications')
+      .update({ job_type: resolvedJobType })
+      .eq('id', application.id);
+  }
+
   const responseApplication = {
     ...application,
+    job_type: resolvedJobType && resolvedJobType !== '—' ? resolvedJobType : null,
     job_request_id:
       jobRequestId ||
       null,

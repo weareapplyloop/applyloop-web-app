@@ -50,6 +50,7 @@ import TokenObservabilityPanel from '../../shared/components/TokenObservabilityP
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
+import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicationsTracker';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -1545,6 +1546,15 @@ function WorkshopPage() {
           />
         </div>
       ))}
+
+      <UnifiedApplicationsTracker
+        selectedClientId={tabs.find((t) => t.id === activeTabId)?.clientId || ''}
+        selectedClientName={tabs.find((t) => t.id === activeTabId)?.clientName || ''}
+        showClient
+        title="Workshop Applications Tracker"
+        subtitle="Recorded applications from the Workshop feed Client, Applicant, and Chief Applicant dashboards live."
+        pageSize={8}
+      />
     </>
   );
 }

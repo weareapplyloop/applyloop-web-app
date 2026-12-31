@@ -55,6 +55,8 @@ import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
 import ApplicationProofModal from '../../shared/components/ApplicationProofModal';
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
 import FormattedJobDescriptionCard from '../../shared/components/FormattedJobDescriptionCard';
+import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicationsTracker';
+import { inferJobType } from '../../lib/applications/inferJobType';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -459,6 +461,28 @@ function StatCard({ label, value, foot, positive = false, warning = false }) {
 }
 
 function ApplicationTable({
+  records,
+  onChangeRecord,
+  onOpen,
+  search,
+  clientFilter,
+  readOnly = false,
+}) {
+  return (
+    <UnifiedApplicationsTracker
+      records={records}
+      search={search}
+      clientFilter={clientFilter}
+      showClient
+      readOnly={readOnly}
+      onChangeRecord={onChangeRecord}
+      onOpen={onOpen}
+      pageSize={8}
+    />
+  );
+}
+
+function LegacyApplicationTableUnused({
   records,
   onChangeRecord,
   onOpen,
@@ -2378,6 +2402,19 @@ function ApplicantWorkshopWorkspace(props) {
           />
         </div>
       ))}
+
+      <UnifiedApplicationsTracker
+        records={props.applications || []}
+        selectedClientId={tabs.find((t) => t.id === activeTabId)?.clientId || ''}
+        selectedClientName={tabs.find((t) => t.id === activeTabId)?.clientName || ''}
+        showClient
+        readOnly={Boolean(props.isPreview)}
+        title="Workshop Applications Tracker"
+        subtitle="Recorded applications from the Workshop automatically feed the Client, Applicant, and Chief Applicant dashboards."
+        onChangeRecord={props.onChangeRecord}
+        onOpen={props.onOpenApplication}
+        pageSize={8}
+      />
     </div>
   );
 }
@@ -2405,6 +2442,8 @@ function WorkshopPage({
   const [position, setPosition] =
     useState('');
   const [jobLocation, setJobLocation] =
+    useState('');
+  const [jobType, setJobType] =
     useState('');
   const [jobUrl, setJobUrl] =
     useState('');
@@ -5441,6 +5480,13 @@ function WorkshopPage({
             )
           : null;
 
+      const effectiveJobType =
+        jobType ||
+        inferJobType({
+          location: jobLocation,
+          jobDetails: jobDescription ? [jobDescription] : [],
+        });
+
       const recorded =
         await onRecordApplication(
           selectedClient,
@@ -5453,6 +5499,7 @@ function WorkshopPage({
           tailoredResume,
           activeDraftId,
           {
+            jobType: effectiveJobType !== '—' ? effectiveJobType : '',
             proofSnapshotBase64: proofSnapshotDataUrl || undefined,
             proofSnapshotName: proofSnapshotName || undefined,
             proofSnapshotMime: proofSnapshotMime || undefined,
@@ -5464,6 +5511,7 @@ function WorkshopPage({
         return;
       }
 
+      setJobType('');
       setProofSnapshotDataUrl('');
       setProofSnapshotName('');
       setProofConfirmationNote('');
@@ -6302,8 +6350,28 @@ function WorkshopPage({
                           .value
                       )
                   }
-                  placeholder="e.g. Remote"
+                  placeholder="e.g. Chicago, IL or Remote"
                 />
+              </div>
+
+              <div
+                className={
+                  styles.field
+                }
+              >
+                <label>
+                  Job Type
+                </label>
+
+                <select
+                  value={jobType}
+                  onChange={(event) => setJobType(event.target.value)}
+                >
+                  <option value="">Auto-detect (Remote / Hybrid / On-site)</option>
+                  <option value="Remote">Remote</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="On-site">On-site</option>
+                </select>
               </div>
 
               <div
@@ -9621,6 +9689,7 @@ export default function ApplicantPortal() {
                 company,
                 position,
                 location,
+                jobType: proofPayload?.jobType || undefined,
                 status:
                   'Submitted',
                 jobRequestId:
@@ -9845,6 +9914,9 @@ export default function ApplicantPortal() {
     page = (
       <ApplicantWorkshopWorkspace
         clients={assignedClients}
+        applications={visibleApplications}
+        onChangeRecord={changeApplication}
+        onOpenApplication={openApplication}
         onRecordApplication={
           recordApplication
         }
