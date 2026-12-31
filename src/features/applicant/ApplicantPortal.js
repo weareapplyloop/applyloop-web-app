@@ -52,6 +52,7 @@ import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
 import ApplicationProofModal from '../../shared/components/ApplicationProofModal';
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
+import FormattedJobDescriptionCard from '../../shared/components/FormattedJobDescriptionCard';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -2130,7 +2131,14 @@ function ApplicationDetail({ application, onBack }) {
         </div>
         <NotificationButton />
       </div>
-      <button type="button" className={styles.textButton} style={{ marginBottom: 17 }} onClick={onBack}><FiArrowLeft /> Back to client</button>
+      <button
+        type="button"
+        className={styles.textButton}
+        style={{ marginBottom: 16, fontSize: 13.5, fontWeight: 600, color: '#334155' }}
+        onClick={onBack}
+      >
+        <FiArrowLeft /> Back to client
+      </button>
       <dl className={styles.applicationMeta}>
         <dt><FiRefreshCw /> Status</dt><dd><span className={classNames(styles.statusSelect, getStatusClass(application.status))}>{getStatusLabel(application.status)}</span></dd>
         <dt><FiBriefcase /> Role</dt><dd>{application.role}</dd>
@@ -2161,41 +2169,10 @@ function ApplicationDetail({ application, onBack }) {
         canUploadProof
       />
 
-      <section className={styles.copySection}>
-        <h3>Job Description</h3>
-        {(application.jobDetails || []).length > 0 ? (
-          <div
-            style={{
-              marginTop: 10,
-              borderRadius: 12,
-              border: '1px solid #e2e8f0',
-              background: '#fff',
-              padding: '20px 22px',
-              boxShadow: '0 1px 3px rgba(15,23,42,0.03)',
-            }}
-          >
-            {application.jobDetails.map((item, index) => (
-              <div
-                key={`${index}-${String(item).slice(0, 24)}`}
-                style={{
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  fontSize: 13.5,
-                  lineHeight: 1.7,
-                  color: '#334155',
-                  marginBottom: index < application.jobDetails.length - 1 ? 14 : 0,
-                }}
-              >
-                {item}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p style={{ marginTop: 8, fontSize: 13, color: '#64748b' }}>
-            No job description recorded for this application.
-          </p>
-        )}
-      </section>
+      <FormattedJobDescriptionCard
+        jobDetails={application.jobDetails || []}
+        title="Job Description"
+      />
 
       {(application.qualities || []).length > 0 && (
         <section className={styles.copySection}>

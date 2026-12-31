@@ -7,6 +7,7 @@ import {
   FiEye,
   FiFileText,
   FiFolder,
+  FiLock,
   FiX,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
@@ -152,14 +153,29 @@ export default function ApplicationAttachmentsBar({
               <FiFileText />
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
-                Tailored Resume
+              <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <span>Tailored Resume</span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: '#f1f5f9',
+                    color: '#475569',
+                    fontSize: 11,
+                    fontWeight: 600,
+                  }}
+                >
+                  <FiLock size={10} /> Submitted · Locked
+                </span>
               </div>
               <div
                 style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   color: '#64748b',
-                  marginTop: 2,
+                  marginTop: 3,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -279,10 +295,10 @@ export default function ApplicationAttachmentsBar({
               {hasProof ? <FiCheckCircle /> : <FiCamera />}
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+              <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0f172a' }}>
                 Submission Confirmation Proof
               </div>
-              <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+              <div style={{ fontSize: 13, color: '#64748b', marginTop: 3 }}>
                 {hasProof
                   ? proofInfo?.proofSnapshotName || 'Verified confirmation snapshot on file'
                   : canUploadProof
@@ -370,8 +386,11 @@ export default function ApplicationAttachmentsBar({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-                  Tailored Resume — {application?.company} ({application?.role || application?.position})
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>Tailored Resume — {application?.company} ({application?.role || application?.position})</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 999, background: '#f1f5f9', color: '#475569', fontSize: 11.5, fontWeight: 600 }}>
+                    <FiLock size={11} /> Submitted · Read-Only
+                  </span>
                 </h2>
               </div>
               <button
@@ -387,7 +406,7 @@ export default function ApplicationAttachmentsBar({
               clientInfo={{ fullName: application?.client || proofInfo?.clientName || '' }}
               accessToken={accessToken}
               fileNameBase={`${application?.client || 'Client'}_${application?.company || 'Application'}_Resume`}
-              editable={canUploadProof}
+              editable={false}
             />
           </div>
         </div>

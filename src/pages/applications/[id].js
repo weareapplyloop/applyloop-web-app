@@ -19,6 +19,7 @@ import DashboardLayout from '../../shared/components/DashboardLayout';
 import ApproveModal from '../../shared/components/ApproveModal';
 import ClientWorkRating from '../../shared/components/ClientWorkRating';
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
+import FormattedJobDescriptionCard from '../../shared/components/FormattedJobDescriptionCard';
 import { createClient } from '../../lib/supabase/client';
 
 async function getAccessToken() {
@@ -842,31 +843,10 @@ export default function ApplicationDetailPage() {
                 canUploadProof={false}
               />
 
-              <div className="mt-6">
-                <h2 className="text-sm font-bold text-gray-900 dark:text-white mb-3">
-                  Job Description
-                </h2>
-
-                {Array.isArray(application.jobDetails) &&
-                application.jobDetails.length > 0 ? (
-                  <div className="rounded-xl border border-gray-100 bg-gray-50 px-5 py-4 dark:border-gray-700 dark:bg-gray-900/20">
-                    {application.jobDetails.map(
-                      (detail, index) => (
-                        <p
-                          key={`${index}-${detail}`}
-                          className="whitespace-pre-wrap text-sm leading-6 text-gray-700 dark:text-gray-300"
-                        >
-                          {detail}
-                        </p>
-                      )
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400">
-                    No job description recorded.
-                  </p>
-                )}
-              </div>
+              <FormattedJobDescriptionCard
+                jobDetails={application.jobDetails || []}
+                title="Job Description"
+              />
 
               <div className="flex flex-wrap justify-end gap-3 mt-6">
                 {isClientPreview ? (
