@@ -1358,28 +1358,41 @@ function TeamQualityPage() {
 
   return (
     <div className={styles.stack}>
-      <PageTitle title="Team Quality Scores" subtitle="Live quality pass rates aggregated from completed audits" />
+      <PageTitle title="Team Quality Scores" subtitle="Live quality pass rates, ATS benchmarks, and complaint counts aggregated from completed audits" />
       <Card className={styles.tableCard}>
-        <div className={styles.tableSectionTitle}><h2>Team Quality Performance</h2><p>Individual applicant quality pass rates and revision counts</p></div>
+        <div className={styles.tableSectionTitle}><h2>Team Quality Performance</h2><p>Individual applicant quality pass rates, average ATS scores, complaints, and revision counts</p></div>
         {loading ? (
-          <p style={{ padding: 16 }}>Loading team quality scores...</p>
+          <p className={styles.complaintEmpty}>Loading team quality scores...</p>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
-              <thead><tr><th>APPLICANT</th><th>TOTAL AUDITS</th><th>PASSED</th><th>REVISIONS</th><th>ESCALATIONS</th><th>PASS RATE</th></tr></thead>
+              <thead><tr><th>APPLICANT</th><th>AUDITS</th><th>AVG ATS</th><th>COMPLAINTS</th><th>REVISIONS</th><th>ESCALATIONS</th><th>PASS RATE</th></tr></thead>
               <tbody>
                 {scores.map((row) => (
                   <tr key={row.applicantUserId}>
                     <td><strong>{row.name}</strong><small>{row.email}</small></td>
                     <td>{row.totalAudits}</td>
-                    <td>{row.passed}</td>
+                    <td>
+                      {typeof row.avgAts === 'number' ? (
+                        <Badge tone={row.avgAts >= 90 ? 'green' : row.avgAts >= 80 ? 'orange' : 'red'}>
+                          {row.avgAts}/100
+                        </Badge>
+                      ) : (
+                        <Badge tone="gray">—</Badge>
+                      )}
+                    </td>
+                    <td>
+                      <Badge tone={(row.complaintsCount || 0) > 0 ? 'red' : 'gray'}>
+                        {row.complaintsCount || 0}
+                      </Badge>
+                    </td>
                     <td>{row.revisions}</td>
                     <td>{row.escalations}</td>
                     <td><Badge tone={row.passRate >= 85 ? 'green' : row.passRate >= 70 ? 'orange' : 'red'}>{row.passRate}%</Badge></td>
                   </tr>
                 ))}
                 {scores.length === 0 && (
-                  <tr><td colSpan="6">No audited applicant records yet.</td></tr>
+                  <tr><td colSpan="7">No audited applicant records yet.</td></tr>
                 )}
               </tbody>
             </table>
@@ -1392,11 +1405,19 @@ function TeamQualityPage() {
 
 function ComplaintsPage() {
   const [items, setItems] = useState([]);
+  const [clientOptions, setClientOptions] = useState([]);
+  const [applicantOptions, setApplicantOptions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [applicantId, setApplicantId] = useState('');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState('medium');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const loadComplaints = async () => {
     setLoading(true);
@@ -1409,6 +1430,8 @@ function ComplaintsPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Unable to load complaints.');
       setItems(data.complaints || []);
+      setClientOptions(data.options?.clients || []);
+      setApplicantOptions(data.options?.applicants || []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -1420,89 +1443,242 @@ function ComplaintsPage() {
     loadComplaints();
   }, []);
 
+  const handleSelectClient = (nextClientId) => {
+    setClientId(nextClientId);
+    const found = clientOptions.find((c) => c.id === nextClientId);
+    if (found?.assignedApplicantId && !applicantId) {
+      setApplicantId(found.assignedApplicantId);
+    }
+  };
+
   const createComplaint = async () => {
-    if (!subject.trim() || !description.trim()) return;
+    if (!subject.trim() || !description.trim()) {
+      setError('Please enter both a subject and complaint description.');
+      return;
+    }
     setError('');
+    setNotice('');
+    setSubmitting(true);
     try {
       const token = await getAuditorAccessToken();
       const res = await fetch('/api/audits/complaints', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subject, description, severity }),
+        body: JSON.stringify({
+          clientId: clientId || null,
+          applicantId: applicantId || null,
+          subject,
+          description,
+          severity,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Unable to log complaint.');
       setSubject('');
       setDescription('');
+      setClientId('');
+      setApplicantId('');
+      setSeverity('medium');
+      setNotice('Complaint logged and synced to Audit Analytics & Trends.');
       await loadComplaints();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const updateComplaint = async (id, status) => {
+    setError('');
     try {
       const token = await getAuditorAccessToken();
-      await fetch('/api/audits/complaints', {
+      const res = await fetch('/api/audits/complaints', {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, status }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Unable to update complaint.');
+      }
       await loadComplaints();
     } catch (err) {
       setError(err.message);
     }
   };
 
+  const openCount = items.filter((i) => i.status === 'open').length;
+  const investigatingCount = items.filter((i) => i.status === 'investigating').length;
+  const escalatedCount = items.filter((i) => i.status === 'escalated').length;
+  const resolvedCount = items.filter((i) => i.status === 'resolved').length;
+
+  const filteredItems = items.filter((item) => {
+    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    return [
+      item.subject,
+      item.description,
+      item.clientName,
+      item.applicantName,
+      item.severity,
+      item.status,
+    ]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
+
+  const complaintMetrics = [
+    { icon: FiAlertCircle, title: 'Open Complaints', value: String(openCount), note: 'Awaiting triage', tone: 'blue' },
+    { icon: FiClock, title: 'Investigating', value: String(investigatingCount), note: 'Under active review', tone: 'orange' },
+    { icon: FiAlertTriangle, title: 'Escalated', value: String(escalatedCount), note: 'Requires leadership action', tone: 'red', noteTone: escalatedCount > 0 ? 'red' : 'neutral' },
+    { icon: FiCheckCircle, title: 'Resolved', value: String(resolvedCount), note: 'Closed cases', tone: 'green', noteTone: 'green' },
+  ];
+
   return (
     <div className={styles.stack}>
-      <PageTitle
-        title="Client Complaint Center"
-        subtitle="Log, investigate, escalate, and resolve client quality complaints"
-        action={
-          <div className={styles.compactStats}>
-            <div><span>Active</span><strong>{items.filter((i) => i.status !== 'resolved').length}</strong></div>
-            <div><span>Resolved</span><strong className={styles.greenText}>{items.filter((i) => i.status === 'resolved').length}</strong></div>
+      <div className={styles.metricsGrid}>
+        {complaintMetrics.map((item) => <DashboardMetricCard key={item.title} item={item} />)}
+      </div>
+
+      {error && <Card><p className={styles.redText} style={{ margin: 0, fontSize: 13 }}>{error}</p></Card>}
+      {notice && <Card><p className={styles.greenText} style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>{notice}</p></Card>}
+
+      <Card className={styles.complaintFormCard}>
+        <div className={styles.complaintFormHead}>
+          <div>
+            <h2>Log New Client Complaint</h2>
+            <p>Link the complaining client and assigned applicant so complaints automatically roll up into Analytics &amp; Trends.</p>
           </div>
-        }
-      />
-      {error && <Card><p className={styles.redText}>{error}</p></Card>}
-      <Card>
-        <h2 className={styles.workflowTitle}>Log New Client Complaint</h2>
+          <Badge tone={severity === 'critical' || severity === 'high' ? 'red' : severity === 'medium' ? 'orange' : 'blue'}>
+            {severity.toUpperCase()} PRIORITY
+          </Badge>
+        </div>
+
         <div className={styles.formGrid}>
-          <FormField label="Subject"><input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g., Incorrect resume version submitted" /></FormField>
-          <FormField label="Severity">
-            <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
+          <FormField label="Client">
+            <select value={clientId} onChange={(e) => handleSelectClient(e.target.value)}>
+              <option value="">Select complaining client (optional)...</option>
+              {clientOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{c.email ? ` (${c.email})` : ''}
+                </option>
+              ))}
             </select>
           </FormField>
-          <FormField label="Description" full><textarea rows="3" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the complaint details..." /></FormField>
+
+          <FormField label="Applicant Involved">
+            <select value={applicantId} onChange={(e) => setApplicantId(e.target.value)}>
+              <option value="">Select applicant (auto-fills from client)...</option>
+              {applicantOptions.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}{a.email ? ` (${a.email})` : ''}
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          <FormField label="Subject">
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="e.g., Incorrect resume version submitted or slow velocity"
+            />
+          </FormField>
+
+          <FormField label="Severity">
+            <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <option value="low">Low — Minor feedback</option>
+              <option value="medium">Medium — Quality issue</option>
+              <option value="high">High — Urgent client dissatisfaction</option>
+              <option value="critical">Critical — Immediate escalation</option>
+            </select>
+          </FormField>
+
+          <FormField label="Description" full>
+            <textarea
+              rows="3"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe what happened, which job/resume was affected, and what the client reported..."
+            />
+          </FormField>
         </div>
-        <Button onClick={createComplaint}>Log Complaint</Button>
+
+        <div className={styles.complaintFormFooter}>
+          <span className={styles.complaintFormHint}>
+            All logged complaints are immediately tracked under <strong>Analytics &amp; Trends</strong> and visible to Chief Auditor &amp; Operations.
+          </span>
+          <Button icon={FiSend} onClick={createComplaint} disabled={submitting}>
+            {submitting ? 'Logging...' : 'Log Complaint'}
+          </Button>
+        </div>
       </Card>
-      <ClientApplicantChatsOversight
-        title="Client ↔ Applicant Message Audit Trail"
-        subtitle="Audit live conversations between Clients and Applicants for compliance and complaint investigation."
-      />
+
       <Card className={styles.complaintsCard}>
+        <div className={styles.complaintToolbar}>
+          <div className={styles.filterPills}>
+            {[
+              ['all', `All (${items.length})`],
+              ['open', `Open (${openCount})`],
+              ['investigating', `Investigating (${investigatingCount})`],
+              ['escalated', `Escalated (${escalatedCount})`],
+              ['resolved', `Resolved (${resolvedCount})`],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+                className={cx(styles.filterPill, statusFilter === key && styles.filterPillActive)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className={styles.inlineSearch}>
+            <FiSearch />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by client, applicant, or subject..."
+            />
+          </div>
+        </div>
+
         {loading ? (
-          <p>Loading complaints...</p>
-        ) : items.length === 0 ? (
-          <p>No client complaints logged yet.</p>
+          <div className={styles.complaintEmpty}>Loading logged complaints...</div>
+        ) : filteredItems.length === 0 ? (
+          <div className={styles.complaintEmpty}>
+            {items.length === 0
+              ? 'No client complaints logged yet. Use the form above to record any client quality or communication issues.'
+              : 'No complaints match the current filter.'}
+          </div>
         ) : (
-          items.map((item) => (
+          filteredItems.map((item) => (
             <div className={styles.complaintRow} key={item.id}>
               <div className={styles.complaintIcon}><FiMessageSquare /></div>
               <div className={styles.complaintBody}>
                 <div className={styles.complaintTop}>
-                  <Badge tone={item.severity === 'critical' || item.severity === 'high' ? 'red' : 'orange'}>{item.severity}</Badge>
-                  <Badge tone={item.status === 'resolved' ? 'green' : 'blue'}>{item.status}</Badge>
+                  <Badge tone={item.severity === 'critical' || item.severity === 'high' ? 'red' : item.severity === 'medium' ? 'orange' : 'blue'}>
+                    {String(item.severity || 'medium').toUpperCase()}
+                  </Badge>
+                  <Badge tone={item.status === 'resolved' ? 'green' : item.status === 'escalated' ? 'red' : 'blue'}>
+                    {String(item.status || 'open').replace(/_/g, ' ').toUpperCase()}
+                  </Badge>
+                  {item.created_at && (
+                    <span className={styles.incidentTime}>{formatAuditAge(item.created_at)}</span>
+                  )}
                 </div>
                 <h3>{item.subject}</h3>
                 <p>{item.description}</p>
+                <div className={styles.complaintMeta}>
+                  <span><FiUser /> Client: <strong>{item.clientName || 'Not linked'}</strong></span>
+                  <span><FiUsers /> Applicant: <strong>{item.applicantName || 'Not linked'}</strong></span>
+                  {item.applicationCompany && (
+                    <span><FiFileText /> App: <strong>{item.applicationCompany}</strong></span>
+                  )}
+                </div>
                 {item.status !== 'resolved' && (
                   <div className={styles.complaintActions}>
                     <button type="button" onClick={() => updateComplaint(item.id, 'investigating')}>Investigate</button>
@@ -1515,6 +1691,11 @@ function ComplaintsPage() {
           ))
         )}
       </Card>
+
+      <ClientApplicantChatsOversight
+        title="Client ↔ Applicant Message Audit Trail"
+        subtitle="Audit live conversations between Clients and Applicants for compliance and complaint investigation."
+      />
     </div>
   );
 }
@@ -1574,16 +1755,55 @@ function ReportsPage() {
         </Card>
         <Card className={styles.reportCard}>
           <div className={cx(styles.reportIcon, styles.report_green)}><FiUsers /></div>
-          <h3>Team Quality Scores Export</h3>
-          <p>{analytics?.teamQualityScores?.length ?? 0} applicant quality summaries ready to export.</p>
+          <h3>Applicant Issues &amp; Quality Export</h3>
+          <p>{analytics?.applicantIssues?.length ?? 0} applicant quality &amp; issue summaries ready to export.</p>
           <Button
             tone="outline"
             icon={FiDownload}
             onClick={() =>
               downloadCsv(
-                `applyloop-team-quality-${new Date().toISOString().slice(0, 10)}.csv`,
-                ['Applicant', 'Email', 'Total Audits', 'Passed', 'Revisions', 'Escalations', 'Pass Rate (%)'],
-                (analytics?.teamQualityScores || []).map((s) => [s.name, s.email, s.totalAudits, s.passed, s.revisions, s.escalations, s.passRate])
+                `applyloop-applicant-issues-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Applicant', 'Email', 'Total Apps', 'Avg ATS', 'ATS < 90', 'Missing Snapshots', 'Complaints', 'Revisions', 'Escalations', 'Pass Rate (%)', 'Risk Level'],
+                (analytics?.applicantIssues || []).map((s) => [
+                  s.name,
+                  s.email,
+                  s.totalApps,
+                  s.avgAts ?? '',
+                  s.belowAts90Count,
+                  s.missingSnapshotCount,
+                  s.complaintsCount,
+                  s.revisions,
+                  s.escalations,
+                  s.passRate,
+                  s.riskLevel,
+                ])
+              )
+            }
+          >
+            Download CSV
+          </Button>
+        </Card>
+        <Card className={styles.reportCard}>
+          <div className={cx(styles.reportIcon, styles.report_red)}><FiMessageSquare /></div>
+          <h3>Client Complaints &amp; Risk Export</h3>
+          <p>{analytics?.clientComplaintsTracker?.length ?? 0} client complaint &amp; satisfaction summaries ready to export.</p>
+          <Button
+            tone="outline"
+            icon={FiDownload}
+            onClick={() =>
+              downloadCsv(
+                `applyloop-client-complaints-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Client', 'Assigned Applicant', 'Total Complaints', 'Open Complaints', 'Avg ATS', 'Client Rating', 'Declined Apps', 'Risk Level'],
+                (analytics?.clientComplaintsTracker || []).map((c) => [
+                  c.name,
+                  c.assignedApplicantName,
+                  c.totalComplaints,
+                  c.openComplaints,
+                  c.avgAts ?? '',
+                  c.avgRating ?? '',
+                  c.declinedCount,
+                  c.riskLevel,
+                ])
               )
             }
           >
@@ -1598,42 +1818,452 @@ function ReportsPage() {
 function AnalyticsPage() {
   const { user } = useAuth();
   const [analytics, setAnalytics] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [windowDays, setWindowDays] = useState(30);
+  const [applicantFilter, setApplicantFilter] = useState('issues');
+  const [clientFilter, setClientFilter] = useState('complaining');
+  const [search, setSearch] = useState('');
+
+  const loadAnalytics = async (days = windowDays) => {
+    setLoading(true);
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch(`/api/audits/analytics?days=${days}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) setAnalytics(data);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const token = await getAuditorAccessToken();
-        const res = await fetch('/api/audits/analytics', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (active && res.ok) setAnalytics(data);
-      } catch {
-        // ignore
-      }
-    })();
-    return () => { active = false; };
-  }, []);
+    loadAnalytics(windowDays);
+  }, [windowDays]);
 
   const summary = analytics?.summary || {};
+  const applicantIssues = analytics?.applicantIssues || [];
+  const clientComplaintsTracker = analytics?.clientComplaintsTracker || [];
+  const issueCategories = analytics?.issueCategories || [];
+  const scoreBenchmarks = analytics?.scoreBenchmarks || [];
+  const weeklyTrend = analytics?.weeklyTrend || [];
+  const recentIncidents = analytics?.recentIncidents || [];
+
+  const q = search.trim().toLowerCase();
+
+  const visibleApplicants = applicantIssues.filter((item) => {
+    if (applicantFilter === 'issues' && item.totalIssueCount === 0) return false;
+    if (!q) return true;
+    return [item.name, item.email, ...(item.issueTags || []), ...(item.clientsComplaining || [])]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const visibleClients = clientComplaintsTracker.filter((item) => {
+    if (clientFilter === 'complaining' && item.totalComplaints === 0 && !item.hasFriction) return false;
+    if (!q) return true;
+    return [item.name, item.email, item.assignedApplicantName, item.latestComplaint?.subject]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
   const liveMetrics = [
-    { title: 'Pass Rate', value: `${summary.passRate ?? 0}%`, note: `${summary.passed ?? 0} passed`, tone: 'green', noteTone: 'green', icon: FiCheckCircle },
-    { title: 'Pending Queue', value: String(summary.pending ?? 0), note: 'Awaiting audit', tone: 'blue', icon: FiClock },
-    { title: 'Revisions Requested', value: String(summary.revisionRequested ?? 0), note: 'Sent back to applicants', tone: 'orange', icon: FiAlertCircle },
-    { title: 'Escalated Cases', value: String(summary.escalated ?? 0), note: `${summary.openComplaints ?? 0} open complaints`, tone: 'red', noteTone: 'red', icon: FiAlertTriangle },
+    {
+      title: 'Applicants With Issues',
+      value: String(summary.applicantsWithIssuesCount ?? 0),
+      note: `${summary.belowAts90Total ?? 0} apps ATS < 90 · ${summary.missingSnapshotTotal ?? 0} missing proof`,
+      tone: (summary.applicantsWithIssuesCount ?? 0) > 0 ? 'red' : 'green',
+      noteTone: (summary.applicantsWithIssuesCount ?? 0) > 0 ? 'red' : 'green',
+      icon: FiUsers,
+    },
+    {
+      title: 'Clients Complaining',
+      value: String(summary.clientsComplainingCount ?? 0),
+      note: `${summary.openComplaints ?? 0} open · ${summary.resolvedComplaints ?? 0} resolved`,
+      tone: (summary.openComplaints ?? 0) > 0 ? 'red' : 'blue',
+      noteTone: (summary.openComplaints ?? 0) > 0 ? 'red' : 'neutral',
+      icon: FiMessageSquare,
+    },
+    {
+      title: 'Avg ATS Benchmark',
+      value: typeof summary.avgAts === 'number' ? `${summary.avgAts}/100` : '—',
+      note: `Rec ${summary.avgRecruiter ?? '—'} · HM ${summary.avgHiringManager ?? '—'} (Target ≥ 90)`,
+      tone: (summary.avgAts ?? 0) >= 90 ? 'green' : 'orange',
+      noteTone: (summary.avgAts ?? 0) >= 90 ? 'green' : 'red',
+      icon: FiTarget,
+    },
+    {
+      title: 'Audit Pass Rate',
+      value: `${summary.passRate ?? 0}%`,
+      note: `${summary.passed ?? 0} passed · ${summary.revisionRequested ?? 0} rev · ${summary.escalated ?? 0} esc`,
+      tone: (summary.passRate ?? 0) >= 85 ? 'green' : 'orange',
+      noteTone: (summary.passRate ?? 0) >= 85 ? 'green' : 'neutral',
+      icon: FiCheckCircle,
+    },
   ];
+
+  const maxCategoryCount = Math.max(1, ...issueCategories.map((c) => c.count || 0));
+  const trendValues = weeklyTrend.map((w) => (typeof w.avgAts === 'number' ? w.avgAts : 0));
+  const trendLabels = weeklyTrend.map((w) => w.label);
+  const hasTrendData = trendValues.some((v) => v > 0);
 
   return (
     <div className={styles.stack}>
-      <PageTitle title="Analytics & Trends" subtitle="Live quality audit telemetry" />
+      <div className={styles.analyticsTopBar}>
+        <div className={styles.windowGroup}>
+          {[
+            [7, 'Last 7d'],
+            [30, 'Last 30d'],
+            [90, 'Last 90d'],
+            [0, 'All Time'],
+          ].map(([days, label]) => (
+            <button
+              key={days}
+              type="button"
+              onClick={() => setWindowDays(days)}
+              className={cx(styles.windowBtn, windowDays === days && styles.windowBtnActive)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className={styles.inlineSearch}>
+          <FiSearch />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search applicant, client, or issue..."
+          />
+        </div>
+      </div>
+
       <div className={styles.metricsGrid}>
         {liveMetrics.map((item) => <DashboardMetricCard key={item.title} item={item} />)}
       </div>
-      <Card>
-        <div className={styles.sectionHead}><h2>Quality Pass Rate Overview</h2></div>
-        <MiniLineChart />
-      </Card>
+
+      {/* 1. Which Applicants Had Issues & Which Clients Are Complaining */}
+      <div className={styles.analyticsGridTwo}>
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>Applicants With Issues</h2>
+              <p>Ranked by complaints, ATS &lt; 90 flags, missing snapshots, duplicate resumes, revisions, and declines.</p>
+            </div>
+            <div className={styles.filterPills}>
+              <button
+                type="button"
+                onClick={() => setApplicantFilter('issues')}
+                className={cx(styles.filterPill, applicantFilter === 'issues' && styles.filterPillActive)}
+              >
+                Issues Only ({applicantIssues.filter((a) => a.totalIssueCount > 0).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setApplicantFilter('all')}
+                className={cx(styles.filterPill, applicantFilter === 'all' && styles.filterPillActive)}
+              >
+                All ({applicantIssues.length})
+              </button>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className={styles.complaintEmpty}>Loading applicant issue telemetry...</div>
+          ) : visibleApplicants.length === 0 ? (
+            <div className={styles.complaintEmpty}>
+              {applicantFilter === 'issues'
+                ? 'No applicants currently have open quality issues in this window.'
+                : 'No applicant activity found.'}
+            </div>
+          ) : (
+            <div className={styles.issueCardList}>
+              {visibleApplicants.map((item) => (
+                <div
+                  key={item.applicantUserId}
+                  className={cx(
+                    styles.issueEntityCard,
+                    item.riskLevel === 'critical'
+                      ? styles.issueEntityCritical
+                      : item.riskLevel === 'warning'
+                      ? styles.issueEntityWarning
+                      : styles.issueEntityHealthy
+                  )}
+                >
+                  <div className={styles.issueEntityTop}>
+                    <div className={styles.issueEntityIdentity}>
+                      <strong>{item.name}</strong>
+                      <span>{item.email || 'Applicant'} · {item.totalApps} app{item.totalApps === 1 ? '' : 's'} · {item.totalAudits} audit{item.totalAudits === 1 ? '' : 's'}</span>
+                    </div>
+                    <Badge tone={item.riskLevel === 'critical' ? 'red' : item.riskLevel === 'warning' ? 'orange' : 'green'}>
+                      {item.riskLevel === 'critical' ? 'HIGH RISK' : item.riskLevel === 'warning' ? 'NEEDS ATTENTION' : 'HEALTHY'}
+                    </Badge>
+                  </div>
+
+                  <div className={styles.issueStatsRow}>
+                    <span className={cx(styles.miniStatChip, typeof item.avgAts === 'number' && item.avgAts < 90 ? styles.miniStatChipDanger : styles.miniStatChipSuccess)}>
+                      ATS: {item.avgAts ?? '—'}
+                    </span>
+                    <span className={styles.miniStatChip}>Rec: {item.avgRecruiter ?? '—'}</span>
+                    <span className={styles.miniStatChip}>HM: {item.avgHiringManager ?? '—'}</span>
+                    <span className={cx(styles.miniStatChip, item.complaintsCount > 0 && styles.miniStatChipDanger)}>
+                      Complaints: {item.complaintsCount}
+                    </span>
+                    <span className={cx(styles.miniStatChip, item.missingSnapshotCount > 0 && styles.miniStatChipWarn)}>
+                      No Proof: {item.missingSnapshotCount}
+                    </span>
+                    {item.avgClientRating !== null && (
+                      <span className={cx(styles.miniStatChip, item.avgClientRating <= 3 ? styles.miniStatChipDanger : styles.miniStatChipSuccess)}>
+                        Rating: {item.avgClientRating}★
+                      </span>
+                    )}
+                  </div>
+
+                  {item.issueTags.length > 0 && (
+                    <div className={styles.issueTagRow}>
+                      {item.issueTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className={cx(
+                            styles.issueTag,
+                            !tag.includes('Complaint') && !tag.includes('Escalation') && !tag.includes('Duplicate') && !tag.includes('ATS')
+                              ? styles.issueTagWarn
+                              : ''
+                          )}
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {item.clientsComplaining.length > 0 && (
+                    <p className={styles.issueSubNote}>
+                      <strong>Complaining Client(s):</strong> {item.clientsComplaining.join(', ')}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>Clients Complaining &amp; Friction Risk</h2>
+              <p>Shows which clients filed complaints, gave low ratings, or have below-benchmark applications.</p>
+            </div>
+            <div className={styles.filterPills}>
+              <button
+                type="button"
+                onClick={() => setClientFilter('complaining')}
+                className={cx(styles.filterPill, clientFilter === 'complaining' && styles.filterPillActive)}
+              >
+                Flagged ({clientComplaintsTracker.filter((c) => c.totalComplaints > 0 || c.hasFriction).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setClientFilter('all')}
+                className={cx(styles.filterPill, clientFilter === 'all' && styles.filterPillActive)}
+              >
+                All ({clientComplaintsTracker.length})
+              </button>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className={styles.complaintEmpty}>Loading client complaint &amp; risk tracker...</div>
+          ) : visibleClients.length === 0 ? (
+            <div className={styles.complaintEmpty}>
+              {clientFilter === 'complaining'
+                ? 'No clients have complaints or friction flags in this window.'
+                : 'No clients found.'}
+            </div>
+          ) : (
+            <div className={styles.issueCardList}>
+              {visibleClients.map((client) => (
+                <div
+                  key={client.clientId}
+                  className={cx(
+                    styles.issueEntityCard,
+                    client.riskLevel === 'critical'
+                      ? styles.issueEntityCritical
+                      : client.riskLevel === 'warning'
+                      ? styles.issueEntityWarning
+                      : styles.issueEntityHealthy
+                  )}
+                >
+                  <div className={styles.issueEntityTop}>
+                    <div className={styles.issueEntityIdentity}>
+                      <strong>{client.name}</strong>
+                      <span>Assigned Applicant: <strong>{client.assignedApplicantName}</strong> · {client.totalApps} app{client.totalApps === 1 ? '' : 's'}</span>
+                    </div>
+                    <Badge tone={client.openComplaints > 0 ? 'red' : client.riskLevel === 'warning' ? 'orange' : 'green'}>
+                      {client.openComplaints > 0
+                        ? `${client.openComplaints} OPEN COMPLAINT${client.openComplaints === 1 ? '' : 'S'}`
+                        : client.totalComplaints > 0
+                        ? `${client.totalComplaints} RESOLVED`
+                        : client.riskLevel === 'warning'
+                        ? 'FRICTION RISK'
+                        : 'SATISFIED'}
+                    </Badge>
+                  </div>
+
+                  <div className={styles.issueStatsRow}>
+                    <span className={cx(styles.miniStatChip, client.totalComplaints > 0 && styles.miniStatChipDanger)}>
+                      Complaints: {client.totalComplaints}
+                    </span>
+                    <span className={cx(styles.miniStatChip, typeof client.avgAts === 'number' && client.avgAts < 90 ? styles.miniStatChipDanger : styles.miniStatChipSuccess)}>
+                      Avg ATS: {client.avgAts ?? '—'}
+                    </span>
+                    <span className={cx(styles.miniStatChip, client.belowAts90Count > 0 && styles.miniStatChipWarn)}>
+                      ATS &lt; 90: {client.belowAts90Count}
+                    </span>
+                    <span className={cx(styles.miniStatChip, client.declinedCount > 0 && styles.miniStatChipWarn)}>
+                      Declined: {client.declinedCount}
+                    </span>
+                    {client.avgRating !== null && (
+                      <span className={cx(styles.miniStatChip, client.avgRating <= 3 ? styles.miniStatChipDanger : styles.miniStatChipSuccess)}>
+                        Rating: {client.avgRating}★
+                      </span>
+                    )}
+                  </div>
+
+                  {client.latestComplaint ? (
+                    <p className={styles.issueSubNote}>
+                      <strong>Latest Complaint ({String(client.latestComplaint.severity || '').toUpperCase()}):</strong>{' '}
+                      {client.latestComplaint.subject} — <em>{client.latestComplaint.status}</em>
+                    </p>
+                  ) : client.latestRatingNote ? (
+                    <p className={styles.issueSubNote}>
+                      <strong>Client Rating Feedback:</strong> {client.latestRatingNote}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* 2. Root-Cause Issue Breakdown + 3-Lens Quality Health */}
+      <div className={styles.analyticsGridTwo}>
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>Root-Cause Issue Breakdown</h2>
+              <p>What is driving quality defects across the platform right now.</p>
+            </div>
+          </div>
+          <div className={styles.barList}>
+            {issueCategories.map((cat) => {
+              const pct = cat.count > 0 ? Math.max(6, Math.round((cat.count / maxCategoryCount) * 100)) : 0;
+              const fillColor =
+                cat.tone === 'red' ? '#e11d48' : cat.tone === 'orange' ? '#f59e0b' : cat.tone === 'purple' ? '#7c3aed' : '#2563eb';
+              return (
+                <div key={cat.key}>
+                  <div className={styles.barItemHead}>
+                    <span>{cat.label}</span>
+                    <strong>{cat.count}</strong>
+                  </div>
+                  <div className={styles.barTrack}>
+                    <div className={styles.barFill} style={{ width: `${pct}%`, backgroundColor: fillColor }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>3-Lens Quality &amp; Compliance Benchmarks</h2>
+              <p>Live platform averages across ATS, Recruiter, Hiring Manager, proof, and audit resolution.</p>
+            </div>
+          </div>
+          <div className={styles.barList}>
+            {scoreBenchmarks.map((bm) => {
+              const fillColor =
+                bm.tone === 'green' ? '#10b981' : bm.tone === 'red' ? '#e11d48' : bm.tone === 'orange' ? '#f59e0b' : '#2563eb';
+              return (
+                <div key={bm.label}>
+                  <div className={styles.barItemHead}>
+                    <span>{bm.label}</span>
+                    <strong>{bm.hasData ? `${bm.value}%` : 'No data yet'}</strong>
+                  </div>
+                  <div className={styles.barTrack}>
+                    <div className={styles.barFill} style={{ width: `${bm.hasData ? bm.value : 0}%`, backgroundColor: fillColor }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+
+      {/* 3. Live 6-Week ATS Quality Trend & Recent Incidents */}
+      <div className={styles.analyticsGridTwo}>
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>6-Week ATS Quality Trend</h2>
+              <p>Weekly average ATS score across submitted applications (benchmark target: 90).</p>
+            </div>
+          </div>
+          {hasTrendData ? (
+            <MiniLineChart
+              values={trendValues}
+              labels={trendLabels}
+              color="#2563eb"
+              min={0}
+              max={100}
+            />
+          ) : (
+            <div className={styles.complaintEmpty}>No scored applications in the past 6 weeks yet.</div>
+          )}
+        </Card>
+
+        <Card className={styles.analyticsCard}>
+          <div className={styles.analyticsCardHead}>
+            <div>
+              <h2>Recent Complaints, Escalations &amp; Audit Flags</h2>
+              <p>Unified live timeline across complaints, staff escalations, audit revisions, and low ratings.</p>
+            </div>
+          </div>
+          {recentIncidents.length === 0 ? (
+            <div className={styles.complaintEmpty}>No complaints, escalations, or audit incidents recorded yet.</div>
+          ) : (
+            <div className={styles.issueCardList}>
+              {recentIncidents.slice(0, 8).map((inc) => (
+                <div key={inc.id} className={styles.incidentRow}>
+                  <div>
+                    <div className={styles.complaintTop}>
+                      <Badge tone={inc.severity === 'critical' || inc.severity === 'high' ? 'red' : 'orange'}>
+                        {inc.type}
+                      </Badge>
+                      <Badge tone={inc.status === 'resolved' ? 'green' : 'blue'}>
+                        {String(inc.status || '').replace(/_/g, ' ')}
+                      </Badge>
+                    </div>
+                    <h4>{inc.title}</h4>
+                    <p>{inc.detail}</p>
+                    <p style={{ marginTop: 4, color: '#64748b', fontSize: 11.5 }}>
+                      Client: <strong>{inc.clientName}</strong> · Applicant: <strong>{inc.applicantName}</strong>
+                    </p>
+                  </div>
+                  <span className={styles.incidentTime}>{formatAuditAge(inc.createdAt)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
       {user?.role === USER_ROLES.CHIEF_AUDITOR && (
         <TokenObservabilityPanel compact />
       )}

@@ -2,6 +2,7 @@ import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
+import { buildAuditAnalytics } from '../../../lib/audits/buildAuditAnalytics';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -11,43 +12,105 @@ export default async function handler(req, res) {
 
   try {
     const { profile, supabase } = await requirePortalProfile(req);
-    if (!['team_auditor', 'chief_auditor', 'admin', 'owner'].includes(profile.role)) {
+    if (!['team_auditor', 'chief_auditor', 'admin', 'owner', 'operations', 'chief_applicant'].includes(profile.role)) {
       throw new PortalApiError(403, 'Auditor access is required.');
     }
+
+    const daysParam = Number(req.query?.days ?? 30);
+    const windowDays = Number.isFinite(daysParam) && daysParam > 0 ? Math.min(daysParam, 365) : 0;
+    const sinceIso =
+      windowDays > 0 ? new Date(Date.now() - windowDays * 86400000).toISOString() : null;
 
     let auditsQuery = supabase
       .from('application_audits')
       .select(
-        'id, application_id, auditor_user_id, status, ai_scan_score, audit_notes, created_at, updated_at, applications(id, company, position, applicant_user_id, client_user_id, status)'
+        'id, application_id, auditor_user_id, status, ai_scan_score, audit_notes, escalation_reason, correction_notes, created_at, updated_at, applications(id, company, position, applicant_user_id, client_user_id, status)'
       )
       .order('updated_at', { ascending: false })
-      .limit(200);
+      .limit(1000);
 
-    if (profile.role === 'team_auditor') {
-      auditsQuery = auditsQuery.eq('auditor_user_id', profile.id);
+    let appsQuery = supabase
+      .from('applications')
+      .select(
+        'id, company, position, status, applicant_user_id, client_user_id, ats_score, recruiter_score, hiring_manager_score, proof_snapshot_path, resume_content_hash, tailored_resume_text, job_description, created_at'
+      )
+      .order('created_at', { ascending: false })
+      .limit(5000);
+
+    let complaintsQuery = supabase
+      .from('client_complaints')
+      .select('id, client_id, applicant_id, application_id, subject, description, severity, status, findings, resolution_notes, created_at, resolved_at')
+      .order('created_at', { ascending: false })
+      .limit(500);
+
+    let escalationsQuery = supabase
+      .from('chief_applicant_escalations')
+      .select('id, client_id, applicant_id, title, description, severity, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(500);
+
+    if (sinceIso) {
+      auditsQuery = auditsQuery.gte('updated_at', sinceIso);
+      appsQuery = appsQuery.gte('created_at', sinceIso);
+      complaintsQuery = complaintsQuery.gte('created_at', sinceIso);
+      escalationsQuery = escalationsQuery.gte('created_at', sinceIso);
     }
 
-    const [{ data: audits }, { data: complaints }, { data: teamAuditors }] =
-      await Promise.all([
-        auditsQuery,
-        supabase.from('client_complaints').select('id, status, severity, created_at').limit(100),
-        supabase
-          .from('profiles')
-          .select('id, full_name, email, role')
-          .in('role', ['team_auditor', 'chief_auditor'])
-          .eq('account_status', 'active'),
-      ]);
+    const [
+      { data: audits },
+      { data: applications },
+      { data: complaints },
+      { data: escalations },
+      { data: ratings },
+      { data: clients },
+      { data: applicants },
+      { data: assignments },
+      { data: teamAuditors },
+    ] = await Promise.all([
+      auditsQuery,
+      appsQuery,
+      complaintsQuery,
+      escalationsQuery,
+      supabase
+        .from('applicant_client_ratings')
+        .select('id, client_id, applicant_id, rating, note, created_at, updated_at')
+        .limit(500),
+      supabase
+        .from('clients')
+        .select('id, user_id, status, allow_static_resume')
+        .limit(500),
+      supabase
+        .from('applicants')
+        .select('id, user_id, work_email, availability')
+        .limit(500),
+      supabase
+        .from('client_applicant_assignments')
+        .select('client_id, applicant_id, status')
+        .limit(1000),
+      supabase
+        .from('profiles')
+        .select('id, full_name, email, role')
+        .in('role', ['team_auditor', 'chief_auditor'])
+        .eq('account_status', 'active'),
+    ]);
 
     const auditList = audits || [];
+    const appList = applications || [];
+    const clientList = clients || [];
+    const applicantList = applicants || [];
+
     const userIds = [
       ...new Set(
-        auditList
-          .flatMap((a) => [
+        [
+          ...auditList.flatMap((a) => [
             a.auditor_user_id,
             a.applications?.applicant_user_id,
             a.applications?.client_user_id,
-          ])
-          .filter(Boolean)
+          ]),
+          ...appList.flatMap((a) => [a.applicant_user_id, a.client_user_id]),
+          ...clientList.map((c) => c.user_id),
+          ...applicantList.map((a) => a.user_id),
+        ].filter(Boolean)
       ),
     ];
 
@@ -57,38 +120,32 @@ export default async function handler(req, res) {
         : { data: [] };
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
-    const passed = auditList.filter((a) => a.status === 'passed').length;
-    const pending = auditList.filter((a) => ['pending', 'in_review'].includes(a.status)).length;
-    const revisionRequested = auditList.filter((a) => a.status === 'revision_requested').length;
-    const escalated = auditList.filter((a) => a.status === 'escalated').length;
-    const decided = passed + revisionRequested + escalated;
-    const passRate = decided > 0 ? Math.round((passed / decided) * 100) : 0;
-
-    // Aggregate per-applicant quality scores
-    const byApplicant = new Map();
-    auditList.forEach((a) => {
-      const uid = a.applications?.applicant_user_id;
-      if (!uid) return;
-      const cur = byApplicant.get(uid) || {
-        applicantUserId: uid,
-        name: profileMap.get(uid)?.full_name || 'Applicant',
-        email: profileMap.get(uid)?.email || '',
-        totalAudits: 0,
-        passed: 0,
-        revisions: 0,
-        escalations: 0,
-      };
-      cur.totalAudits += 1;
-      if (a.status === 'passed') cur.passed += 1;
-      if (a.status === 'revision_requested') cur.revisions += 1;
-      if (a.status === 'escalated') cur.escalations += 1;
-      byApplicant.set(uid, cur);
+    const computed = buildAuditAnalytics({
+      audits: auditList,
+      applications: appList,
+      complaints: complaints || [],
+      escalations: escalations || [],
+      ratings: ratings || [],
+      clients: clientList,
+      applicants: applicantList,
+      profiles: profiles || [],
+      assignments: assignments || [],
     });
 
-    const teamQualityScores = Array.from(byApplicant.values())
+    const teamQualityScores = computed.applicantIssues
+      .filter((item) => item.hasAudits || item.totalApps > 0)
       .map((item) => ({
-        ...item,
-        passRate: item.totalAudits > 0 ? Math.round((item.passed / item.totalAudits) * 100) : 0,
+        applicantUserId: item.applicantUserId,
+        name: item.name,
+        email: item.email,
+        totalAudits: item.totalAudits,
+        passed: item.passed,
+        revisions: item.revisions,
+        escalations: item.escalations,
+        passRate: item.passRate,
+        avgAts: item.avgAts,
+        complaintsCount: item.complaintsCount,
+        riskLevel: item.riskLevel,
       }))
       .sort((a, b) => b.passRate - a.passRate);
 
@@ -107,15 +164,14 @@ export default async function handler(req, res) {
     }));
 
     return res.status(200).json({
-      summary: {
-        totalAudits: auditList.length,
-        pending,
-        passed,
-        revisionRequested,
-        escalated,
-        passRate,
-        openComplaints: (complaints || []).filter((c) => c.status !== 'resolved').length,
-      },
+      windowDays,
+      summary: computed.summary,
+      scoreBenchmarks: computed.scoreBenchmarks,
+      applicantIssues: computed.applicantIssues,
+      clientComplaintsTracker: computed.clientComplaintsTracker,
+      issueCategories: computed.issueCategories,
+      weeklyTrend: computed.weeklyTrend,
+      recentIncidents: computed.recentIncidents,
       reviews,
       teamQualityScores,
       auditors: (teamAuditors || []).map((t) => ({
