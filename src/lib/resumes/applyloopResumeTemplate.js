@@ -81,7 +81,8 @@ function isLocationLike(text = '') {
   const s = cleanLine(text);
   if (!s) return false;
   if (/^(?:remote|hybrid|on-?site|usa|united states|uk|canada|australia)$/i.test(s)) return true;
-  if (/^[A-Za-z .'-]+,\s*(?:[A-Z]{2}|[A-Za-z .'-]{2,24})$/.test(s)) return true;
+  const withoutWorkMode = s.replace(/\s*\((?:remote|hybrid|on-?site)\)\s*$/i, '').trim();
+  if (/^[A-Za-z .'-]+,\s*(?:[A-Z]{2}|[A-Za-z .'-]{2,24})$/.test(withoutWorkMode)) return true;
   return false;
 }
 
@@ -347,6 +348,12 @@ function parseExperienceLines(lines) {
         bullets: [],
       };
       entries.push(current);
+      continue;
+    }
+
+    // Plain non-bullet line: standalone location right after company -> set location (not title!)
+    if (current && current.company && !current.location && current.bullets.length === 0 && isLocationLike(line)) {
+      current.location = line;
       continue;
     }
 
