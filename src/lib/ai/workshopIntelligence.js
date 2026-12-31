@@ -11,8 +11,6 @@
  * to a fast, deterministic NLP analyzer so the workflow always runs reliably.
  */
 
-import { runLlmCompletion } from './llmClient.js';
-
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'will', 'you', 'your',
   'our', 'have', 'has', 'had', 'not', 'but', 'all', 'any', 'can', 'who', 'what', 'when',
@@ -419,6 +417,10 @@ export async function analyzeWorkshopMatchAndJD(params) {
   }
 
   try {
+    if (typeof window !== 'undefined') {
+      return baseline;
+    }
+    const { runLlmCompletion } = await import('./llmClient.js');
     const llmResult = await runLlmCompletion({
       systemPrompt: `You are ApplyLoop's concise Job Match & Job Description Decomposition engine.
 Decompose the Job Description, extract and rank the top 12-16 most important keywords/skills by hiring impact, and compute concise scores.

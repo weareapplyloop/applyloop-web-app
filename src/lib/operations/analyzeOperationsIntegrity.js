@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import crypto from 'crypto';
 import {
   ATS_BENCHMARK_THRESHOLD,
   computeThreeLensScores,

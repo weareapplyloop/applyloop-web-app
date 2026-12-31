@@ -1,5 +1,4 @@
-import crypto from 'node:crypto';
-import net from 'node:net';
+import crypto from 'crypto';
 
 const ENC_PREFIX = 'enc:v1:';
 
@@ -50,6 +49,14 @@ export function decryptProviderApiKey(storedValue) {
   }
 }
 
+function parseIpv4(host) {
+  const parts = host.split('.');
+  if (parts.length !== 4) return null;
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return null;
+  return nums;
+}
+
 function isPrivateOrMetadataIp(hostname) {
   const clean = String(hostname || '')
     .trim()
@@ -65,20 +72,20 @@ function isPrivateOrMetadataIp(hostname) {
     return true;
   }
 
-  const ipVersion = net.isIP(clean);
-  if (ipVersion === 4) {
-    const [a, b] = clean.split('.').map(Number);
+  const v4 = parseIpv4(clean);
+  if (v4) {
+    const [a, b] = v4;
     if (a === 10) return true; // 10.0.0.0/8
     if (a === 127) return true; // 127.0.0.0/8 loopback
     if (a === 0) return true; // 0.0.0.0/8
-    if (a === 169 && b === 254) return true; // AWS/GCP/Azure metadata 169.254.0.0/16
+    if (a === 169 && b === 254) return true; // Cloud metadata 169.254.0.0/16
     if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
     if (a === 192 && b === 168) return true; // 192.168.0.0/16
     if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
     return false;
   }
 
-  if (ipVersion === 6) {
+  if (clean.includes(':')) {
     if (
       clean === '::1' ||
       clean === '::' ||

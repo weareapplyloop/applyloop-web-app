@@ -3,7 +3,7 @@ import {
   clampScore,
   computeThreeLensScores,
 } from './threeLensResumeScorer.js';
-import { listLocalOllamaModels, runLlmCompletion } from './llmClient.js';
+import { fetchInstalledOllamaModels, runLlmCompletion } from './llmClient.js';
 
 /**
  * Picks a zero-cost ($0.00) Local Ollama model when available so bulk AI scoring
@@ -11,8 +11,8 @@ import { listLocalOllamaModels, runLlmCompletion } from './llmClient.js';
  */
 export async function resolveFreeLocalAiModel() {
   try {
-    const { available, models } = await listLocalOllamaModels();
-    if (!available || !Array.isArray(models) || models.length === 0) {
+    const { reachable, models } = await fetchInstalledOllamaModels();
+    if (!reachable || !Array.isArray(models) || models.length === 0) {
       return null;
     }
     const preferredOrder = ['qwen3.5:4b', 'llama3.1:8b', 'qwen2.5:7b', 'qwen2.5:14b', 'gpt-oss:20b'];
