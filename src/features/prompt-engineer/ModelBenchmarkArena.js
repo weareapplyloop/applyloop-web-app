@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   FiAward,
   FiCheckCircle,
+  FiChevronDown,
+  FiChevronUp,
   FiCpu,
   FiFileText,
   FiPlay,
@@ -12,6 +15,7 @@ import {
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
+import AiRunProgressBanner from '../../shared/components/AiRunProgressBanner';
 
 async function apiRequest(path, options = {}) {
   const supabase = createClient();
@@ -39,6 +43,40 @@ async function apiRequest(path, options = {}) {
   }
   return payload;
 }
+
+const SELECT_STYLE = {
+  appearance: 'none',
+  WebkitAppearance: 'none',
+  height: 42,
+  borderRadius: 9,
+  border: '1px solid #cbd5e1',
+  backgroundColor: '#fff',
+  backgroundImage:
+    'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23475569\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpolyline points=\'6 9 12 15 18 9\'%3E%3C/polyline%3E%3C/svg%3E")',
+  backgroundRepeat: 'no-repeat',
+  backgroundPosition: 'right 12px center',
+  backgroundSize: '15px',
+  padding: '0 38px 0 13px',
+  fontSize: 13,
+  fontWeight: 500,
+  color: '#0f172a',
+  cursor: 'pointer',
+  outline: 'none',
+  boxSizing: 'border-box',
+};
+
+const INPUT_STYLE = {
+  height: 42,
+  borderRadius: 9,
+  border: '1px solid #cbd5e1',
+  padding: '0 13px',
+  fontSize: 13,
+  color: '#0f172a',
+  background: '#fff',
+  outline: 'none',
+  boxSizing: 'border-box',
+  width: '100%',
+};
 
 function ScorePill({ value }) {
   const n = Number(value || 0);
@@ -81,19 +119,28 @@ export default function ModelBenchmarkArena({
   const [enforceSavedTemplate, setEnforceSavedTemplate] = useState(true);
 
   const [selectedModels, setSelectedModels] = useState([]);
+  const [showUnconfiguredModels, setShowUnconfiguredModels] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [previewModelId, setPreviewModelId] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const abortRef = useRef(null);
 
-  // Auto-select up to 2 configured models (preferring local Ollama + first configured cloud/HF model)
+  const readyModels = models.filter((m) => m.configured);
+  const otherModels = models.filter((m) => !m.configured);
+
+  // Auto-select up to 2 truly ready models (preferring fast local models over vision-only models)
   useEffect(() => {
     if (selectedModels.length > 0 || models.length === 0) return;
-    const configured = models.filter((m) => m.configured);
-    const defaults = (configured.length > 0 ? configured : models).slice(0, 2).map((m) => m.id);
+    const preferred = [...readyModels].sort((a, b) => {
+      const aVision = /vision/i.test(a.id) ? 1 : 0;
+      const bVision = /vision/i.test(b.id) ? 1 : 0;
+      return aVision - bVision;
+    });
+    const defaults = (preferred.length > 0 ? preferred : models).slice(0, 2).map((m) => m.id);
     setSelectedModels(defaults);
-  }, [models, selectedModels.length]);
+  }, [models, readyModels.length, selectedModels.length]);
 
   useEffect(() => {
     if (selectedPromptVersionId || prompts.length === 0) return;
@@ -146,6 +193,15 @@ export default function ModelBenchmarkArena({
     });
   };
 
+  const handleCancelBenchmark = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setRunning(false);
+    setError('Benchmark run cancelled.');
+  };
+
   const handleRunBenchmark = async () => {
     setError('');
     if (selectedModels.length === 0) {
@@ -161,11 +217,14 @@ export default function ModelBenchmarkArena({
       return;
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     setRunning(true);
     setResult(null);
     try {
       const data = await apiRequest('/api/prompt-engineer/benchmark', {
         method: 'POST',
+        signal: controller.signal,
         body: JSON.stringify({
           modelIds: selectedModels,
           promptVersionId: selectedPromptVersionId || undefined,
@@ -183,8 +242,11 @@ export default function ModelBenchmarkArena({
       const firstOk = (data.ranked || []).find((r) => r.status === 'ok');
       setPreviewModelId(firstOk?.modelId || '');
     } catch (err) {
-      setError(err.message || 'Benchmark failed.');
+      if (err?.name !== 'AbortError') {
+        setError(err.message || 'Benchmark failed.');
+      }
     } finally {
+      abortRef.current = null;
       setRunning(false);
     }
   };
@@ -193,49 +255,45 @@ export default function ModelBenchmarkArena({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Intro Banner */}
+      {/* Header Banner */}
       <div
         style={{
           background: 'linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%)',
           border: '1px solid #c7d2fe',
           borderRadius: 14,
-          padding: '18px 22px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 14,
+          padding: '20px 24px',
         }}
       >
-        <div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FiAward color="#4f46e5" /> Multi-Model Resume Benchmark &amp; Scoring Arena
-          </div>
-          <div style={{ fontSize: 13, color: '#475569', marginTop: 4 }}>
-            Run the exact same Client Resume + Job Description across up to 5 models (Local Ollama, Hugging Face Free, OpenAI, Claude, Gemini, Groq) and score them objectively on <strong>ATS/JD Match (40%)</strong>, <strong>Factual Integrity (35%)</strong>, and <strong>Saved ApplyLoop Template Compliance (25%)</strong>.
-          </div>
+        <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <FiAward color="#4f46e5" /> Multi-Model Resume Benchmark &amp; Scoring Arena
+        </div>
+        <div style={{ fontSize: 13, color: '#475569', marginTop: 5, lineHeight: 1.55 }}>
+          Compare up to 5 models side-by-side on the exact same Client Resume &amp; Job Description and score them objectively on{' '}
+          <strong>ATS &amp; JD Match (40%)</strong>, <strong>Factual Integrity (35%)</strong>, and{' '}
+          <strong>Saved ApplyLoop Template Compliance (25%)</strong>.
         </div>
       </div>
 
-      {/* Setup Card */}
+      {/* Main Setup Card */}
       <section
         style={{
           background: '#fff',
           border: '1px solid #e2e8f0',
           borderRadius: 14,
-          padding: '22px 24px',
+          padding: '24px 26px',
+          boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 18,
+          gap: 22,
         }}
       >
-        {/* Row 1: Client Dropdown + Prompt Selector */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {/* Row 1: Client Dropdown & Prompt Template */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <label style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
               <FiUser size={13} /> Load Resume from Client (or Paste Below)
             </label>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <select
                 value={selectedClientId}
                 onChange={(e) => {
@@ -243,15 +301,7 @@ export default function ModelBenchmarkArena({
                   setSelectedClientId(cid);
                   if (cid) handleLoadClientResume(cid, resumeSourceType);
                 }}
-                style={{
-                  flex: 1,
-                  height: 40,
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  padding: '0 10px',
-                  fontSize: 13,
-                  background: '#fff',
-                }}
+                style={{ ...SELECT_STYLE, flex: 1, minWidth: 210 }}
               >
                 <option value="">— Paste resume manually —</option>
                 {clients.map((c) => (
@@ -269,40 +319,25 @@ export default function ModelBenchmarkArena({
                     setResumeSourceType(src);
                     handleLoadClientResume(selectedClientId, src);
                   }}
-                  style={{
-                    width: 145,
-                    height: 40,
-                    borderRadius: 8,
-                    border: '1px solid #cbd5e1',
-                    padding: '0 8px',
-                    fontSize: 12.5,
-                    background: '#f8fafc',
-                  }}
+                  style={{ ...SELECT_STYLE, width: 195, backgroundColor: '#f8fafc' }}
                 >
-                  <option value="tailored">Tailored Resume</option>
-                  <option value="original">Original Resume</option>
+                  <option value="tailored">Use Tailored Resume</option>
+                  <option value="original">Use Original Resume</option>
                 </select>
               )}
             </div>
-            {loadingClientResume && <span style={{ fontSize: 12, color: '#2563eb' }}>Loading client resume...</span>}
-            {clientResumeNotice && <span style={{ fontSize: 12, color: '#047857' }}>{clientResumeNotice}</span>}
+            {loadingClientResume && <span style={{ fontSize: 12, color: '#2563eb' }}>Loading client resume…</span>}
+            {clientResumeNotice && <span style={{ fontSize: 12, color: '#047857', fontWeight: 600 }}>{clientResumeNotice}</span>}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <label style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
               <FiFileText size={13} /> Prompt Template to Evaluate
             </label>
             <select
               value={selectedPromptVersionId}
               onChange={(e) => setSelectedPromptVersionId(e.target.value)}
-              style={{
-                height: 40,
-                borderRadius: 8,
-                border: '1px solid #cbd5e1',
-                padding: '0 10px',
-                fontSize: 13,
-                background: '#fff',
-              }}
+              style={{ ...SELECT_STYLE, width: '100%' }}
             >
               <option value="">ApplyLoop Default Tailoring Prompt</option>
               {prompts
@@ -313,7 +348,7 @@ export default function ModelBenchmarkArena({
                   </option>
                 ))}
             </select>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: '#334155', marginTop: 2 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#334155', marginTop: 2, cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={enforceSavedTemplate}
@@ -324,79 +359,142 @@ export default function ModelBenchmarkArena({
           </div>
         </div>
 
-        {/* Row 2: Model Checkboxes (pick up to 5) */}
-        <div>
-          <div style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <FiCpu size={13} /> Select Models to Compare &amp; Score ({selectedModels.length}/5 selected)
+        {/* Row 2: Clean Ready-to-Run Model Cards + Collapsible More Cloud Models */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <FiCpu size={14} color="#2563eb" /> Ready-to-Run Models ({selectedModels.length}/5 selected)
             </span>
-            <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 500 }}>
-              Green badge = Ready now · Includes Local Ollama ($0.00) &amp; Hugging Face Free
-            </span>
+            <Link href="/prompt-engineer/models" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+              Manage API Keys &amp; Local Models →
+            </Link>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {models.map((m) => {
-              const checked = selectedModels.includes(m.id);
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => toggleModel(m.id)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 12px',
-                    borderRadius: 9,
-                    border: checked ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                    background: checked ? '#eff6ff' : '#fff',
-                    color: checked ? '#1d4ed8' : '#334155',
-                    fontSize: 12.5,
-                    fontWeight: checked ? 700 : 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span>{m.label}</span>
-                  {m.configured ? (
-                    <span style={{ fontSize: 10.5, padding: '2px 6px', borderRadius: 999, background: '#dcfce7', color: '#15803d', fontWeight: 700 }}>
-                      Ready
+
+          {readyModels.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
+              {readyModels.map((m) => {
+                const checked = selectedModels.includes(m.id);
+                const isLocal = m.provider === 'local_ollama';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleModel(m.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '12px 14px',
+                      borderRadius: 11,
+                      border: checked ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                      background: checked ? '#eff6ff' : '#fff',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'border-color 0.15s ease, background 0.15s ease',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: checked ? '#1d4ed8' : '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {m.id.replace(/^[^:]+:/, '')}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>
+                        {isLocal ? 'Local Ollama · $0.00 Free' : m.provider.toUpperCase()}
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: 999,
+                        background: checked ? '#2563eb' : '#dcfce7',
+                        color: checked ? '#fff' : '#15803d',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {checked ? 'Selected ✓' : 'Ready'}
                     </span>
-                  ) : (
-                    <span style={{ fontSize: 10.5, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#64748b' }}>
-                      Add Key
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, color: '#92400e' }}>
+              No configured models detected yet. Start Ollama locally or add an API key in{' '}
+              <Link href="/prompt-engineer/models" style={{ fontWeight: 700, color: '#1d4ed8' }}>Models &amp; APIs</Link>.
+            </div>
+          )}
+
+          {otherModels.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowUnconfiguredModels((v) => !v)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  border: '1px solid #e2e8f0',
+                  background: '#f8fafc',
+                  color: '#475569',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {showUnconfiguredModels ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+                {showUnconfiguredModels ? 'Hide' : 'Show'} {otherModels.length} additional cloud / unpulled models
+              </button>
+
+              {showUnconfiguredModels && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  {otherModels.map((m) => {
+                    const checked = selectedModels.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => toggleModel(m.id)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '6px 11px',
+                          borderRadius: 8,
+                          border: checked ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                          background: checked ? '#eff6ff' : '#fff',
+                          color: checked ? '#1d4ed8' : '#475569',
+                          fontSize: 12,
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span>{m.label}</span>
+                        <span style={{ fontSize: 10.5, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#64748b' }}>
+                          {m.provider === 'local_ollama' ? 'Not Pulled' : 'Needs Key'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Row 3: Role Metadata */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-          <input
-            value={company}
-            onChange={(e) => setCompany(e.target.value)}
-            placeholder="Target Company (e.g. Stripe)"
-            style={{ height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
-          />
-          <input
-            value={position}
-            onChange={(e) => setPosition(e.target.value)}
-            placeholder="Target Position (e.g. Senior Security Analyst)"
-            style={{ height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
-          />
-          <input
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Location (e.g. Remote US)"
-            style={{ height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
-          />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+          <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Target Company (e.g. Endeavor AI)" style={INPUT_STYLE} />
+          <input value={position} onChange={(e) => setPosition(e.target.value)} placeholder="Target Position (e.g. Forward Deployed Engineer)" style={INPUT_STYLE} />
+          <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Location (e.g. Chicago / Remote)" style={INPUT_STYLE} />
         </div>
 
         {/* Row 4: Resume & JD Textareas */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
               Source Resume (Auto-loaded from Client or Pasted)
             </span>
@@ -405,17 +503,19 @@ export default function ModelBenchmarkArena({
               onChange={(e) => setSourceResumeText(e.target.value)}
               placeholder="Select a Client above to pull their Tailored Resume, or paste resume text here..."
               style={{
-                minHeight: 190,
-                borderRadius: 9,
+                minHeight: 200,
+                borderRadius: 10,
                 border: '1px solid #cbd5e1',
-                padding: 12,
+                padding: 13,
                 fontSize: 12.5,
+                lineHeight: 1.55,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                 resize: 'vertical',
+                outline: 'none',
               }}
             />
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
               Target Job Description
             </span>
@@ -424,20 +524,30 @@ export default function ModelBenchmarkArena({
               onChange={(e) => setJobDescription(e.target.value)}
               placeholder="Paste the full Job Description here..."
               style={{
-                minHeight: 190,
-                borderRadius: 9,
+                minHeight: 200,
+                borderRadius: 10,
                 border: '1px solid #cbd5e1',
-                padding: 12,
+                padding: 13,
                 fontSize: 12.5,
+                lineHeight: 1.55,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                 resize: 'vertical',
+                outline: 'none',
               }}
             />
           </label>
         </div>
 
+        {/* Live Progress & ETA Banner */}
+        <AiRunProgressBanner
+          active={running}
+          title={`Benchmarking & Scoring ${selectedModels.length} Model${selectedModels.length === 1 ? '' : 's'} Side-by-Side`}
+          modelLabels={selectedModels}
+          onCancel={handleCancelBenchmark}
+        />
+
         {error && (
-          <div style={{ padding: '10px 14px', borderRadius: 9, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 }}>
+          <div style={{ padding: '11px 14px', borderRadius: 9, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 }}>
             {error}
           </div>
         )}
@@ -462,34 +572,33 @@ export default function ModelBenchmarkArena({
             }}
           >
             <FiPlay size={14} />
-            {running ? `Running & Scoring ${selectedModels.length} Models...` : `Run & Score ${selectedModels.length} Model${selectedModels.length === 1 ? '' : 's'}`}
+            {running ? `Benchmarking ${selectedModels.length} Model${selectedModels.length === 1 ? '' : 's'}…` : `Run & Score ${selectedModels.length} Model${selectedModels.length === 1 ? '' : 's'}`}
           </button>
         </div>
       </section>
 
-      {/* Benchmark Results Table + Saved Template Preview */}
+      {/* Benchmark Results */}
       {result && (
         <section
           style={{
             background: '#fff',
             border: '1px solid #e2e8f0',
             borderRadius: 14,
-            padding: '22px 24px',
+            padding: '24px 26px',
+            boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
             display: 'flex',
             flexDirection: 'column',
             gap: 18,
           }}
         >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-                Benchmark Results — Ranked Best to Worst
-              </h3>
-              <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#64748b' }}>
-                {result.winnerModelId ? `Winner: ${result.winnerModelId}` : 'No model succeeded.'}
-                {result.bestFreeModelId ? ` · Best Zero-Cost Local/Free: ${result.bestFreeModelId}` : ''}
-              </p>
-            </div>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+              Benchmark Results — Ranked Best to Worst
+            </h3>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+              {result.winnerModelId ? `🏆 Overall Winner: ${result.winnerModelId}` : 'No model succeeded.'}
+              {result.bestFreeModelId ? ` · Best Zero-Cost Local/Free: ${result.bestFreeModelId}` : ''}
+            </p>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -497,7 +606,7 @@ export default function ModelBenchmarkArena({
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                   {['Rank', 'Model / Provider', 'Overall', 'ATS & JD', 'Factual Integrity', 'Template', 'Speed & Cost', 'Preview'].map((h) => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 12px', fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                    <th key={h} style={{ textAlign: 'left', padding: '11px 12px', fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
                       {h}
                     </th>
                   ))}
@@ -619,7 +728,6 @@ export default function ModelBenchmarkArena({
                 </button>
               </div>
 
-              {/* Template Checklist Chips */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {(previewRow.scores.templateChecks || []).map((chk) => (
                   <span

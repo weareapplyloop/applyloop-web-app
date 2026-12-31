@@ -440,7 +440,7 @@ ${
 
   const selectedModel =
     resolveTailoredResumeModel(
-      modelId || (activeLlm ? `${activeLlm.provider}:${activeLlm.model}` : null)
+      modelId || (activeLlm ? `${activeLlm.providerKey}:${activeLlm.model}` : null)
     );
 
   const model =
@@ -448,14 +448,16 @@ ${
 
   const targetModelForLlm =
     modelId
-      ? selectedModel.requestModel || modelId
-      : `${activeLlm.provider}:${activeLlm.model}`;
+      ? modelId.includes(':') && ['local_ollama', 'openai', 'anthropic', 'gemini', 'groq', 'huggingface', 'openrouter', 'custom'].includes(modelId.split(':')[0])
+        ? modelId
+        : selectedModel.requestModel || modelId
+      : `${activeLlm.providerKey}:${activeLlm.model}`;
 
   console.log(
     'Tailored resume AI request:',
     {
       model,
-      provider: activeLlm.provider,
+      provider: activeLlm.providerKey,
       instructionChars:
         instructions.length,
       inputChars:
@@ -478,13 +480,13 @@ ${
   } catch (err) {
     console.error('Tailored resume AI provider failure:', {
       model,
-      provider: activeLlm.provider,
+      provider: activeLlm.providerKey,
       message: err?.message || 'Unknown provider error',
     });
     const error = new Error(
       err?.message || 'The tailored resume could not be generated right now.'
     );
-    error.statusCode = 502;
+    error.statusCode = err?.statusCode || 502;
     throw error;
   }
 
@@ -494,7 +496,7 @@ ${
   if (!resumeText) {
     const error =
       new Error(
-        'The AI service returned an empty resume. Please try again.'
+        `Model "${model}" returned an empty resume. Try a shorter prompt or switch to a faster/larger model (e.g. qwen3.5:4b, qwen2.5:14b, or OpenAI/Claude).`
       );
 
     error.statusCode = 502;
@@ -514,7 +516,7 @@ ${
 
     model: completion?.model || model,
 
-    provider: completion?.provider || activeLlm.provider,
+    provider: completion?.provider || activeLlm.providerKey,
 
     usage: completion?.usage || null,
 

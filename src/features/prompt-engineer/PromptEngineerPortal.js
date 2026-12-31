@@ -49,6 +49,7 @@ import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
+import AiRunProgressBanner from '../../shared/components/AiRunProgressBanner';
 import LlmProvidersPanel from './LlmProvidersPanel';
 import ModelBenchmarkArena from './ModelBenchmarkArena';
 import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
@@ -3638,7 +3639,7 @@ function PromptTestingView() {
                           setTestResumeSource(src);
                           handleLoadClientResumeIntoDraft(selectedTestClientId, src);
                         }}
-                        style={{ width: 170 }}
+                        style={{ minWidth: 215, width: 215 }}
                       >
                         <option value="tailored">Use Tailored Resume</option>
                         <option value="original">Use Original Resume</option>
@@ -3704,6 +3705,12 @@ function PromptTestingView() {
                   />
                 </label>
               </section>
+
+              <AiRunProgressBanner
+                active={actionLoading === 'run-test'}
+                title="Running Live Prompt Test"
+                modelLabels={selectedModelId ? [selectedModelId] : []}
+              />
 
               {actionMessage && (
                 <div
@@ -4428,6 +4435,12 @@ function PromptTestingView() {
             {actionMessage}
           </div>
         )}
+
+        <AiRunProgressBanner
+          active={actionLoading === 'rerun-test'}
+          title="Running Another Live Prompt Test"
+          modelLabels={selectedModelId ? [selectedModelId] : []}
+        />
 
         {actionError && (
           <div

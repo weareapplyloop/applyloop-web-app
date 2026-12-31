@@ -99,76 +99,85 @@ export default async function handler(req, res) {
       };
     }
 
-    // Run every selected model in parallel and score each resume objectively
-    const settled = await Promise.all(
-      modelIds.map(async (modelId) => {
-        const startedAt = Date.now();
-        try {
-          const generated = await generateTailoredResumeText({
-            sourceResumeText,
-            company,
-            position,
-            location,
-            jobDescription,
-            clientContext,
-            managedPrompt,
-            modelId,
-            factualValidationMode: 'report',
-            enforceSavedTemplate,
-            telemetry: {
-              userId: profile.id,
-              userRole: profile.role,
-              clientId,
-              workflow: 'model_benchmark',
-            },
-          });
+    const runOneModel = async (modelId) => {
+      const startedAt = Date.now();
+      try {
+        const generated = await generateTailoredResumeText({
+          sourceResumeText,
+          company,
+          position,
+          location,
+          jobDescription,
+          clientContext,
+          managedPrompt,
+          modelId,
+          factualValidationMode: 'report',
+          enforceSavedTemplate,
+          telemetry: {
+            userId: profile.id,
+            userRole: profile.role,
+            clientId,
+            workflow: 'model_benchmark',
+          },
+        });
 
-          const latencyMs = Date.now() - startedAt;
-          const scores = scoreTailoredResume({
-            sourceResumeText,
-            generatedResumeText: generated.resumeText,
-            jobDescription,
-            company,
-            position,
-          });
+        const latencyMs = Date.now() - startedAt;
+        const scores = scoreTailoredResume({
+          sourceResumeText,
+          generatedResumeText: generated.resumeText,
+          jobDescription,
+          company,
+          position,
+        });
 
-          const promptTokens = generated.usage?.promptTokens || 0;
-          const completionTokens = generated.usage?.completionTokens || 0;
-          const totalTokens = generated.usage?.totalTokens || promptTokens + completionTokens;
-          const estimatedCostUsd = estimateTokenCostUsd({
-            provider: generated.provider,
-            model: generated.model,
-            promptTokens,
-            completionTokens,
-          });
+        const promptTokens = generated.usage?.promptTokens || 0;
+        const completionTokens = generated.usage?.completionTokens || 0;
+        const totalTokens = generated.usage?.totalTokens || promptTokens + completionTokens;
+        const estimatedCostUsd = estimateTokenCostUsd({
+          provider: generated.provider,
+          model: generated.model,
+          promptTokens,
+          completionTokens,
+        });
 
-          return {
-            modelId,
-            provider: generated.provider,
-            resolvedModel: generated.model,
-            status: 'ok',
-            latencyMs,
-            promptTokens,
-            completionTokens,
-            totalTokens,
-            estimatedCostUsd,
-            scores,
-            resumeText: generated.resumeText,
-          };
-        } catch (err) {
-          return {
-            modelId,
-            provider: modelId.includes(':') ? modelId.split(':')[0] : 'unknown',
-            resolvedModel: modelId,
-            status: 'error',
-            latencyMs: Date.now() - startedAt,
-            error: err?.message || 'Model run failed.',
-            scores: null,
-            resumeText: '',
-          };
-        }
-      })
-    );
+        return {
+          modelId,
+          provider: generated.provider,
+          resolvedModel: generated.model,
+          status: 'ok',
+          latencyMs,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          estimatedCostUsd,
+          scores,
+          resumeText: generated.resumeText,
+        };
+      } catch (err) {
+        return {
+          modelId,
+          provider: modelId.includes(':') ? modelId.split(':')[0] : 'unknown',
+          resolvedModel: modelId,
+          status: 'error',
+          latencyMs: Date.now() - startedAt,
+          error: err?.message || 'Model run failed.',
+          scores: null,
+          resumeText: '',
+        };
+      }
+    };
+
+    // Run cloud models in parallel, and local_ollama models sequentially so Ollama never thrashes GPU VRAM
+    const localIds = modelIds.filter((id) => id.startsWith('local_ollama:'));
+    const cloudIds = modelIds.filter((id) => !id.startsWith('local_ollama:'));
+
+    const cloudPromise = Promise.all(cloudIds.map((id) => runOneModel(id)));
+    const localResults = [];
+    for (const id of localIds) {
+      localResults.push(await runOneModel(id));
+    }
+    const cloudResults = await cloudPromise;
+    const settled = [...localResults, ...cloudResults];
 
     const ranked = [...settled].sort((a, b) => {
       if (a.status !== 'ok' && b.status === 'ok') return 1;

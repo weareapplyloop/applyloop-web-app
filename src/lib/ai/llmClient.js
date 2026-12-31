@@ -270,6 +270,74 @@ export async function callProviderDirectly({
   const resolvedBase = String(baseUrl || meta.defaultBaseUrl || '').replace(/\/+$/, '');
   const resolvedModel = String(model || meta.defaultModel || '').trim();
 
+  // Native Local Ollama /api/chat (supports explicit num_ctx, think control, and exact token counts)
+  if (providerKey === 'local_ollama') {
+    const origin = (resolvedBase || 'http://127.0.0.1:11434')
+      .replace(/\/v1\/?$/i, '')
+      .replace(/\/+$/, '');
+
+    // Compact massive >24k-char prompts so local 32k context windows run fast and never overflow
+    let effectiveSystemPrompt = String(systemPrompt || '');
+    if (effectiveSystemPrompt.length > 24000) {
+      const head = effectiveSystemPrompt.slice(0, 11000);
+      const tail = effectiveSystemPrompt.slice(-12000);
+      effectiveSystemPrompt = `${head}\n\n[... middle instructions condensed for local context window ...]\n\n${tail}`;
+    }
+
+    const messages = [];
+    if (effectiveSystemPrompt) messages.push({ role: 'system', content: effectiveSystemPrompt });
+    messages.push({ role: 'user', content: String(userPrompt || '') });
+
+    const isGptOss = /^gpt-oss/i.test(resolvedModel);
+    const isThinkingModel = /qwen3|deepseek-r1|qwq/i.test(resolvedModel);
+
+    const requestBody = {
+      model: resolvedModel,
+      stream: false,
+      messages,
+      options: {
+        num_ctx: 32768,
+        num_predict: Math.min(4096, Math.max(512, Number(maxTokens) || 3000)),
+        temperature,
+      },
+    };
+    if (isGptOss) {
+      requestBody.think = 'low';
+    } else if (isThinkingModel) {
+      requestBody.think = false;
+    }
+
+    const res = await fetch(`${origin}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestBody),
+    });
+
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload?.error) {
+      const err = new Error(
+        payload?.error || `Local Ollama API error (${res.status}). Make sure Ollama is running and "${resolvedModel}" is installed.`
+      );
+      err.statusCode = res.status >= 400 && res.status < 500 ? 400 : 502;
+      throw err;
+    }
+
+    const text = String(payload?.message?.content || '').trim();
+    const usage = normalizeUsage({
+      promptTokens: payload?.prompt_eval_count,
+      completionTokens: payload?.eval_count,
+      fallbackPromptText: `${effectiveSystemPrompt}\n${userPrompt}`,
+      fallbackCompletionText: text,
+    });
+
+    return {
+      text,
+      model: payload?.model || resolvedModel,
+      provider: 'local_ollama',
+      usage,
+    };
+  }
+
   // Anthropic Messages API
   if (providerKey === 'anthropic') {
     const res = await fetch(`${resolvedBase || 'https://api.anthropic.com/v1'}/messages`, {

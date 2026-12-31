@@ -106,10 +106,21 @@ export default async function handler(req, res) {
     }
 
     const configuredKeySet = new Set(configuredProviders.map((p) => p.providerKey));
-    const models = baseModels.map((m) => ({
-      ...m,
-      configured: configuredKeySet.has(m.provider),
-    }));
+    const installedOllamaNames = new Set((ollamaInfo.models || []).map((m) => m.name));
+    const models = baseModels.map((m) => {
+      if (m.provider === 'local_ollama') {
+        const bareName = m.id.replace(/^local_ollama:/, '');
+        return {
+          ...m,
+          configured: ollamaInfo.reachable && installedOllamaNames.has(bareName),
+          installedLocally: installedOllamaNames.has(bareName),
+        };
+      }
+      return {
+        ...m,
+        configured: configuredKeySet.has(m.provider),
+      };
+    });
 
     return res.status(200).json({
       models,

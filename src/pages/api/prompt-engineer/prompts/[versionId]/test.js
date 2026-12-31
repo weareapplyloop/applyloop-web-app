@@ -599,9 +599,10 @@ export default async function handler(
       .status(statusCode)
       .json({
         error:
-          statusCode === 502
+          error?.message ||
+          (statusCode === 502
             ? 'The AI service could not complete the prompt test.'
-            : 'Unable to test prompt.',
+            : 'Unable to test prompt.'),
       });
   }
 }
