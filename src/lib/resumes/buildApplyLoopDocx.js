@@ -121,6 +121,7 @@ export async function buildApplyLoopDocxBuffer(rawData = {}) {
     data.email ? { text: data.email, linkStyle: true } : null,
     data.phone ? { text: data.phone, linkStyle: false } : null,
     data.linkedin ? { text: data.linkedin, linkStyle: true } : null,
+    data.location ? { text: data.location, linkStyle: false } : null,
   ].filter(Boolean);
 
   contactItems.forEach((item, idx) => {

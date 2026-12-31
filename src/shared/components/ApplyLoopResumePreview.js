@@ -107,6 +107,7 @@ export default function ApplyLoopResumePreview({
       data.email ? `<span class="link">${escapeHtml(data.email)}</span>` : '',
       data.phone ? `<span>${escapeHtml(data.phone)}</span>` : '',
       data.linkedin ? `<span class="link">${escapeHtml(data.linkedin)}</span>` : '',
+      data.location ? `<span>${escapeHtml(data.location)}</span>` : '',
     ].filter(Boolean);
 
     const html = `<!doctype html>
@@ -268,6 +269,8 @@ export default function ApplyLoopResumePreview({
             {data.linkedin && (
               <span className="text-[#1155cc] underline">{data.linkedin}</span>
             )}
+            {(data.email || data.phone || data.linkedin) && data.location && <span>|</span>}
+            {data.location && <span>{data.location}</span>}
           </div>
         </div>
 

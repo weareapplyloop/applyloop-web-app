@@ -134,3 +134,64 @@ test('Nit-picky Assumed-Declined Audit flags missing critical keywords and weak 
   assert.ok(audit.recommendations.length > 0);
   assert.ok(audit.atsScore >= 25 && audit.atsScore <= 100);
 });
+
+test('parseResumeTextToTemplate parses Title-Case Company – Title headers, Unicode spaces, single-line Education, and filters placeholder certifications', () => {
+  const llmOutput = `TOLULOPE "TOLU" A. ODETOLA
+tolulopeodetola16@gmail.com | https://www.linkedin.com/in/odetolatolulope/ | Saint Joseph, MI
+
+SUMMARY
+Artificial Intelligence Engineer with 6+ years of experience designing ML products.
+
+TECHNICAL SKILLS
+Programming & Querying: Python, C, C++, SQL, Bash
+
+PROFESSIONAL EXPERIENCE
+Cencora (Remote) – AI Developer
+August\u202f2025\u202f–\u202fPresent
+• Built enterprise data pipelines in Databricks.
+• Led enterprise AI research initiatives.
+Whirlpool Corporation – AI Engineer
+August\u202f2022\u202f–\u202fJuly\u202f2025
+• Led RMC machine-learning solution across 205,000+ dryers.
+Tennessee Technological University – Artificial Intelligence Research Assistant
+September\u202f2017\u202f–\u202fAugust\u202f2022
+• Researched FPGA acceleration for deep-learning kernels.
+Boston Scientific – Artificial Intelligence Engineering Intern
+May\u202f2021\u202f–\u202fAugust\u202f2021
+• Investigated ARIMA and DeepAR forecasting.
+Venture Garden Group – Artificial Intelligence Engineer
+January\u202f2016\u202f–\u202fAugust\u202f2017
+• Created time-series forecasting models in Python.
+
+EDUCATION
+Tennessee Technological University – Ph.D. in Electrical and Computer Engineering
+Tennessee Technological University – Master of Science in Electrical and Computer Engineering
+
+CERTIFICATIONS
+(Only those listed in the source resume; none are present.)`;
+
+  const parsed = parseResumeTextToTemplate(llmOutput);
+
+  assert.equal(parsed.location, 'Saint Joseph, MI');
+  assert.equal(parsed.experience.length, 5);
+  assert.deepEqual(
+    parsed.experience.map((e) => e.company),
+    [
+      'Cencora',
+      'Whirlpool Corporation',
+      'Tennessee Technological University',
+      'Boston Scientific',
+      'Venture Garden Group',
+    ]
+  );
+  assert.equal(parsed.experience[0].location, 'Remote');
+  assert.equal(parsed.experience[0].title, 'AI Developer');
+  assert.equal(parsed.experience[0].dates, 'August 2025 – Present');
+  assert.equal(parsed.experience[1].title, 'AI Engineer');
+  assert.equal(parsed.experience[1].dates, 'August 2022 – July 2025');
+  assert.ok(!parsed.experience[0].bullets.join(' ').includes('Whirlpool'));
+  assert.equal(parsed.education.length, 2);
+  assert.equal(parsed.education[0].institution, 'Tennessee Technological University');
+  assert.match(parsed.education[0].degree, /Ph\.D\./);
+  assert.equal(parsed.certifications.length, 0);
+});

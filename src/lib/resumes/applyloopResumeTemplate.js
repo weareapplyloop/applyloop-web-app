@@ -9,7 +9,8 @@ const SECTION_PATTERNS = [
 
 function cleanLine(line) {
   return String(line || '')
-    .replace(/\u00a0/g, ' ')
+    .replace(/[\u00a0\u202f\u2009\u2007\u200a]/g, ' ')
+    .replace(/\u2011/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -76,6 +77,38 @@ function stripBullet(line) {
   return cleanLine(line).replace(/^(?:[•●▪■○◦]|[-*])\s*/, '').trim();
 }
 
+function isLocationLike(text = '') {
+  const s = cleanLine(text);
+  if (!s) return false;
+  if (/^(?:remote|hybrid|on-?site|usa|united states|uk|canada|australia)$/i.test(s)) return true;
+  if (/^[A-Za-z .'-]+,\s*(?:[A-Z]{2}|[A-Za-z .'-]{2,24})$/.test(s)) return true;
+  return false;
+}
+
+function extractParenLocation(text = '') {
+  const match = cleanLine(text).match(/^(.+?)\s*\(([^()]{2,40})\)\s*$/);
+  if (match && isLocationLike(match[2])) {
+    return { name: match[1].trim(), location: match[2].trim() };
+  }
+  return { name: cleanLine(text), location: '' };
+}
+
+function splitCompanyLocationComma(text = '') {
+  const s = cleanLine(text);
+  // e.g. "Acme Corp, Austin, TX" or "Acme Corp, Remote"
+  const cityState = s.match(/^(.+?),\s*([A-Z][a-zA-Z .'-]+,\s*[A-Z]{2})$/);
+  if (cityState) {
+    return { company: cityState[1].trim(), location: cityState[2].trim() };
+  }
+  const trailingLoc = s.match(/^(.+?),\s*(Remote|Hybrid|On-?site|[A-Z][a-zA-Z .'-]+,\s*[A-Za-z]+)$/i);
+  if (trailingLoc) {
+    return { company: trailingLoc[1].trim(), location: trailingLoc[2].trim() };
+  }
+  return extractParenLocation(s).location
+    ? { company: extractParenLocation(s).name, location: extractParenLocation(s).location }
+    : { company: s, location: '' };
+}
+
 function looksLikeCompanyLine(line) {
   const cleaned = cleanLine(line);
   if (!cleaned || isBulletLine(cleaned)) return false;
@@ -88,10 +121,123 @@ function looksLikeCompanyLine(line) {
   return /\s[-–—−]\s+[A-Z][a-z]+,\s*[A-Z]{2}\b/.test(cleaned);
 }
 
+function looksLikeJobHeaderLine(line, nextLine = '') {
+  const cleaned = cleanLine(line);
+  if (!cleaned || isBulletLine(cleaned) || cleaned.length > 135) return false;
+  if (looksLikeCompanyLine(cleaned)) return true;
+  if (DATE_RANGE_REGEX.test(cleaned)) return true;
+
+  // Next line is a standalone date range or title+date line -> this line is definitely a job header!
+  if (nextLine && DATE_RANGE_REGEX.test(cleanLine(nextLine)) && !isBulletLine(nextLine)) {
+    return true;
+  }
+
+  // Contains structured separator ("Company – Title" or "Company | Location") without ending in sentence punctuation
+  if (!/[.!?]$/.test(cleaned) && (/\s+[–—−-]\s+/.test(cleaned) || /\s*\|\s*/.test(cleaned))) {
+    return true;
+  }
+
+  return false;
+}
+
+function parseJobHeaderLine(line) {
+  const cleaned = cleanLine(line);
+  let working = cleaned;
+  let dates = '';
+
+  const dateMatch = working.match(DATE_RANGE_REGEX);
+  if (dateMatch) {
+    dates = dateMatch[0].trim();
+    working = working
+      .replace(dateMatch[0], '')
+      .replace(/[,\s|–—−-]+$/g, '')
+      .replace(/^[,\s|–—−-]+/g, '')
+      .trim();
+  }
+
+  // Pure date-only line
+  if (!working && dates) {
+    return { kind: 'dates_only', company: '', location: '', title: '', dates };
+  }
+
+  // Split by pipe first if present (e.g. "Company | Location" or "Title | Dates")
+  if (/\s*\|\s*/.test(working)) {
+    const parts = working.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      if (isLocationLike(parts[1]) && !parts[2]) {
+        const base = splitCompanyLocationComma(parts[0]);
+        return {
+          kind: 'company_loc',
+          company: base.company,
+          location: parts[1] || base.location,
+          title: '',
+          dates,
+        };
+      }
+      if (parts.length >= 3) {
+        const base = splitCompanyLocationComma(parts[0]);
+        return {
+          kind: 'full',
+          company: base.company,
+          location: isLocationLike(parts[1]) ? parts[1] : base.location,
+          title: isLocationLike(parts[1]) ? parts.slice(2).join(' | ') : parts.slice(1).join(' | '),
+          dates,
+        };
+      }
+      const base = splitCompanyLocationComma(parts[0]);
+      return {
+        kind: 'full',
+        company: base.company,
+        location: base.location,
+        title: parts[1],
+        dates,
+      };
+    }
+  }
+
+  // Split by dash separator ("Company, Location — Job Title" or "Company (Remote) – Job Title" or "Company — City, ST")
+  const dashMatch = working.match(/^(.+?)\s+[–—−-]\s+(.+)$/);
+  if (dashMatch) {
+    const left = dashMatch[1].trim();
+    const right = dashMatch[2].trim();
+    if (isLocationLike(right)) {
+      const base = extractParenLocation(left);
+      return { kind: 'company_loc', company: base.name, location: right, title: '', dates };
+    }
+    const base = splitCompanyLocationComma(left);
+    return {
+      kind: 'full',
+      company: base.company,
+      location: base.location,
+      title: right,
+      dates,
+    };
+  }
+
+  // Tab or wide-space separated columns ("COMPANY    City, ST" or "Title    Dates")
+  const tabParts = working.split(/\t+|\s{3,}/).map((p) => p.trim()).filter(Boolean);
+  if (tabParts.length >= 2) {
+    if (isLocationLike(tabParts[1])) {
+      return { kind: 'company_loc', company: tabParts[0], location: tabParts.slice(1).join(' '), title: '', dates };
+    }
+    const base = splitCompanyLocationComma(tabParts[0]);
+    return { kind: 'full', company: base.company, location: base.location, title: tabParts.slice(1).join(' '), dates };
+  }
+
+  // Single fragment with dates -> usually "Job Title  Aug 2022 - Jul 2025"
+  if (dates) {
+    return { kind: 'title_dates', company: '', location: '', title: working, dates };
+  }
+
+  // Plain company line
+  const base = splitCompanyLocationComma(working);
+  return { kind: 'company_only', company: base.company, location: base.location, title: '', dates: '' };
+}
+
 function splitCompanyAndLocation(line) {
   const cleaned = cleanLine(line);
   const dashMatch = cleaned.match(/^(.+?)\s+[-–—−]\s+([^–—-]+)$/);
-  if (dashMatch) {
+  if (dashMatch && isLocationLike(dashMatch[2])) {
     return {
       company: dashMatch[1].trim(),
       location: dashMatch[2].trim(),
@@ -104,7 +250,7 @@ function splitCompanyAndLocation(line) {
       location: tabParts.slice(1).join(' ').trim(),
     };
   }
-  return { company: cleaned, location: '' };
+  return splitCompanyLocationComma(cleaned);
 }
 
 function splitTitleAndDates(line) {
@@ -114,8 +260,8 @@ function splitTitleAndDates(line) {
     const dates = dateMatch[0].trim();
     const title = cleaned
       .replace(dateMatch[0], '')
-      .replace(/[,\s|–—-]+$/g, '')
-      .replace(/^[,\s|–—-]+/g, '')
+      .replace(/[,\s|–—−-]+$/g, '')
+      .replace(/^[,\s|–—−-]+/g, '')
       .trim();
     return { title, dates };
   }
@@ -125,6 +271,14 @@ function splitTitleAndDates(line) {
 function parseExperienceLines(lines) {
   const entries = [];
   let current = null;
+
+  const findNextNonEmpty = (startIdx) => {
+    for (let j = startIdx + 1; j < lines.length; j += 1) {
+      const candidate = cleanLine(lines[j]);
+      if (candidate) return candidate;
+    }
+    return '';
+  };
 
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
@@ -143,36 +297,60 @@ function parseExperienceLines(lines) {
       continue;
     }
 
-    const hasDate = DATE_RANGE_REGEX.test(line);
-    const isCompany = looksLikeCompanyLine(line);
+    const nextLine = findNextNonEmpty(i);
 
-    if (isCompany) {
-      const { company, location } = splitCompanyAndLocation(line);
-      // If previous entry just captured title+dates with no company yet (PDF format: Title+Date then COMPANY)
-      if (current && !current.company && current.title && current.bullets.length === 0) {
-        current.company = company;
-        if (location) current.location = location;
-      } else {
-        current = { company, location, title: '', dates: '', bullets: [] };
-        entries.push(current);
+    if (looksLikeJobHeaderLine(line, nextLine)) {
+      const parsed = parseJobHeaderLine(line);
+
+      // Attach standalone dates line directly to the just-opened job header!
+      if (parsed.kind === 'dates_only') {
+        if (current && !current.dates && current.bullets.length === 0) {
+          current.dates = parsed.dates;
+        } else {
+          current = { company: '', location: '', title: '', dates: parsed.dates, bullets: [] };
+          entries.push(current);
+        }
+        continue;
       }
+
+      // Attach Title + Dates line to the just-opened Company line!
+      if (parsed.kind === 'title_dates') {
+        if (current && current.company && !current.title && current.bullets.length === 0) {
+          current.title = parsed.title;
+          current.dates = parsed.dates;
+        } else {
+          current = { company: '', location: '', title: parsed.title, dates: parsed.dates, bullets: [] };
+          entries.push(current);
+        }
+        continue;
+      }
+
+      // Attach Company line if previous line was Title+Dates (PDF reverse order)
+      if (
+        (parsed.kind === 'company_loc' || parsed.kind === 'company_only') &&
+        current &&
+        !current.company &&
+        current.title &&
+        current.bullets.length === 0
+      ) {
+        current.company = parsed.company;
+        if (parsed.location) current.location = parsed.location;
+        continue;
+      }
+
+      // Start a fresh job entry!
+      current = {
+        company: parsed.company,
+        location: parsed.location,
+        title: parsed.title,
+        dates: parsed.dates,
+        bullets: [],
+      };
+      entries.push(current);
       continue;
     }
 
-    if (hasDate) {
-      const { title, dates } = splitTitleAndDates(line);
-      // If previous entry has company + no title yet (DOCX template format: COMPANY then Title+Date)
-      if (current && current.company && !current.title && current.bullets.length === 0) {
-        current.title = title;
-        current.dates = dates;
-      } else {
-        current = { company: '', location: '', title, dates, bullets: [] };
-        entries.push(current);
-      }
-      continue;
-    }
-
-    // Continuation of previous bullet or title
+    // Plain non-bullet line: continuation of a bullet ONLY if we already have bullets and it isn't a new job header
     if (current && current.bullets.length > 0) {
       current.bullets[current.bullets.length - 1] =
         `${current.bullets[current.bullets.length - 1]} ${line}`.trim();
@@ -183,7 +361,8 @@ function parseExperienceLines(lines) {
       current.company = company;
       if (location) current.location = location;
     } else {
-      current = { company: line, location: '', title: '', dates: '', bullets: [] };
+      const { company, location } = splitCompanyAndLocation(line);
+      current = { company, location, title: '', dates: '', bullets: [] };
       entries.push(current);
     }
   }
@@ -197,19 +376,38 @@ function parseEducationLines(lines) {
   const entries = [];
   let current = null;
 
+  const DEGREE_REGEX =
+    /\b(bachelor|master|b\.?s\.?|b\.?a\.?|m\.?s\.?|m\.?b\.?a\.?|m\.?s\.?l\.?|ph\.?d\.?|associate|diploma|doctor(?:ate)?|j\.?d\.?|degree)\b/i;
+
   for (const raw of lines) {
     const line = cleanLine(raw).replace(/^[•●▪■*-]\s*/, '');
     if (!line) continue;
 
-    const looksLikeDegree =
-      /\b(bachelor|master|b\.?s\.?|b\.?a\.?|m\.?s\.?|m\.?b\.?a\.?|m\.?s\.?l\.?|ph\.?d\.?|associate|diploma|doctor|j\.?d\.?|degree)\b/i.test(
-        line
-      );
+    // Single-line education: "Institution, Location — Degree | Dates" or "Institution – Ph.D. in ..."
+    const dashOrPipe = line.match(/^(.+?)\s+(?:[–—−-]|\|)\s+(.+)$/);
+    if (dashOrPipe && DEGREE_REGEX.test(dashOrPipe[2])) {
+      const left = splitCompanyLocationComma(dashOrPipe[1]);
+      const right = splitTitleAndDates(dashOrPipe[2]);
+      current = {
+        institution: left.company,
+        location: left.location,
+        degree: right.title || dashOrPipe[2].trim(),
+        dates: right.dates,
+      };
+      entries.push(current);
+      continue;
+    }
+
+    const looksLikeDegree = DEGREE_REGEX.test(line);
 
     if (looksLikeDegree && current && !current.degree) {
       const { title, dates } = splitTitleAndDates(line);
       current.degree = title || line;
       if (dates && !current.dates) current.dates = dates;
+    } else if (looksLikeDegree && (!current || current.degree)) {
+      const { title, dates } = splitTitleAndDates(line);
+      current = { institution: '', location: '', degree: title || line, dates };
+      entries.push(current);
     } else if (!looksLikeDegree && (looksLikeCompanyLine(line) || !current || current.degree)) {
       const { company, location } = splitCompanyAndLocation(line);
       const { title, dates } = splitTitleAndDates(company);
@@ -225,7 +423,7 @@ function parseEducationLines(lines) {
     }
   }
 
-  return entries;
+  return entries.filter((e) => e.institution || e.degree);
 }
 
 /**
@@ -290,8 +488,15 @@ export function parseResumeTextToTemplate(rawText, clientInfo = {}) {
     cleanLine(clientInfo.linkedinUrl || clientInfo.linkedin) ||
     (linkedinMatch ? linkedinMatch[0].replace(/^https?:\/\//i, '') : '');
 
+  const headerPipeParts = headerText
+    .split(/[\n|]/)
+    .map(cleanLine)
+    .filter(Boolean);
+  const guessedLocation =
+    headerPipeParts.find((part) => !part.includes('@') && !/linkedin\.com/i.test(part) && isLocationLike(part)) || '';
+
   const location =
-    cleanLine(clientInfo.currentLocation || clientInfo.location) || '';
+    cleanLine(clientInfo.currentLocation || clientInfo.location) || guessedLocation;
 
   const summary = buckets.summary.map(cleanLine).filter(Boolean).join(' ');
   const skillGroups = splitSkillsLines(buckets.skills);
@@ -357,7 +562,13 @@ export function normalizeTemplateData(input = {}) {
       .filter((edu) => edu.institution || edu.degree),
     certifications: safeArray(input.certifications)
       .map((c) => cleanLine(c))
-      .filter(Boolean),
+      .filter(
+        (c) =>
+          Boolean(c) &&
+          !/^\(?\s*(?:none|n\/a|not applicable|no certifications|only those listed.*none|none are present|include only if present)\b/i.test(
+            c
+          )
+      ),
     languages: safeArray(input.languages)
       .map((l) => cleanLine(l))
       .filter(Boolean),

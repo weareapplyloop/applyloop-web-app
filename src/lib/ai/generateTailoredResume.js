@@ -333,15 +333,16 @@ Category Name 1: Skill A, Skill B, Skill C
 Category Name 2: Skill D, Skill E, Skill F
 
 PROFESSIONAL EXPERIENCE
-Company Name, City, State — Job Title | Start Date – End Date
+COMPANY NAME | City, State (or Remote)
+Job Title | Month Year – Month Year (or Present)
 • Quantified achievement bullet starting with a strong action verb
 • Quantified achievement bullet starting with a strong action verb
 
 EDUCATION
-Institution Name, Location — Degree | Dates
+Institution Name, City, State — Degree | Dates
 
 CERTIFICATIONS
-• Certification Name (include only if present in source resume)`
+(Only include the CERTIFICATIONS section if the source resume actually lists certifications. If none exist, omit the CERTIFICATIONS heading completely — never write placeholder notes.)`
     : '';
 
   const instructions = `${baseComposedInstructions}${savedTemplateRule}`.trim();
@@ -514,13 +515,14 @@ TECHNICAL SKILLS
 Category: Skill 1, Skill 2
 
 PROFESSIONAL EXPERIENCE
-Company, Location — Job Title | Dates
+COMPANY NAME | City, State (or Remote)
+Job Title | Month Year – Month Year (or Present)
 • Quantified action bullet
 
 EDUCATION
-Institution, Location — Degree | Dates
+Institution Name, Location — Degree | Dates
 
-CERTIFICATIONS`;
+Only include a CERTIFICATIONS section if certifications are explicitly present in the source resume (omit the heading entirely if none exist).`;
 
       completion = await runLlmCompletion({
         modelId: targetModelForLlm,
