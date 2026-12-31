@@ -43,10 +43,22 @@ import {
   USER_ROLES,
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import ClientDirectChatPanel from '../../shared/components/ClientDirectChatPanel';
+import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
+import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import {
-  STATUS_OPTIONS,
-} from '../../data/applicantData';
+  WorkshopMatchAndDecompPanel,
+  WorkshopNitPickyAuditPanel,
+} from './WorkshopIntelligencePanels';
 import styles from './ApplicantPortal.module.css';
+
+const STATUS_OPTIONS = [
+  'Interview Scheduled',
+  'Offer Received',
+  'Waiting',
+  'Rejected',
+  'Submitted',
+];
 
 const classNames = (...values) => values.filter(Boolean).join(' ');
 
@@ -149,9 +161,15 @@ const normalizeAssignedClient = (
     'Not provided',
   state:
     client.state || '',
+  timezone:
+    client.timezone || '',
   gender:
     client.gender ||
     'Not provided',
+  dateOfBirth:
+    client.dateOfBirth || '',
+  ethnicity:
+    client.ethnicity || '',
   disability:
     client.disability ||
     'Not provided',
@@ -213,6 +231,18 @@ const normalizeAssignedClient = (
   yearsExperience:
     client.yearsExperience ||
     'Not provided',
+  seniorityLevel:
+    client.seniorityLevel || '',
+  resumeTailoringStyle:
+    client.resumeTailoringStyle || '',
+  excludedCompanies:
+    Array.isArray(client.excludedCompanies)
+      ? client.excludedCompanies
+      : [],
+  priorityCompanies:
+    Array.isArray(client.priorityCompanies)
+      ? client.priorityCompanies
+      : [],
   linkedinUrl:
     client.linkedinUrl || '',
   portfolioUrl:
@@ -220,12 +250,30 @@ const normalizeAssignedClient = (
   additionalPreferences:
     client.additionalPreferences ||
     'Not provided',
+  mainFolderUrl:
+    client.mainFolderUrl || '',
+  resumeFolderUrl:
+    client.resumeFolderUrl || '',
+  trackingSheetUrl:
+    client.trackingSheetUrl || '',
+  tailoredResumeUrl:
+    client.tailoredResumeUrl || '',
+  resumeDriveLink:
+    client.resumeDriveLink || '',
+  lastUpdatedAt:
+    client.lastUpdatedAt || null,
   jobRequests:
     Array.isArray(client.jobRequests)
       ? client.jobRequests
       : [],
   hasResume:
     Boolean(client.hasResume),
+  hasOriginalResume:
+    Boolean(client.hasOriginalResume),
+  hasTailoredResume:
+    Boolean(client.hasTailoredResume),
+  tailoredResumeUpdatedAt:
+    client.tailoredResumeUpdatedAt || null,
   onboardingStatus:
     client.onboardingStatus ||
     'not_started',
@@ -618,6 +666,8 @@ function Dashboard({
         showHeading={false}
         showNotification={false}
       />
+
+      <ClientChangeFlagsBanner compact />
 
       <div
         className={
@@ -1453,12 +1503,39 @@ function ClientsPage({
 }
 
 function ReadonlyField({ label, value, copy = false }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const text = String(value || '').trim();
+    if (!text || text === 'Not provided') return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
   return (
     <div className={styles.field}>
       <label>{label}</label>
       <div className={copy ? styles.fieldWithIcon : undefined}>
         <input readOnly value={value || ''} />
-        {copy && <FiCopy />}
+        {copy && (
+          <button
+            type="button"
+            className={`${styles.copyIconButton} absolute`}
+            onClick={handleCopy}
+            title={copied ? 'Copied' : `Copy ${label}`}
+            aria-label={copied ? `${label} copied` : `Copy ${label}`}
+            style={{
+              color: copied ? '#16a34a' : undefined,
+            }}
+          >
+            {copied ? <FiCheckCircle /> : <FiCopy />}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1467,8 +1544,27 @@ function ReadonlyField({ label, value, copy = false }) {
 function ClientDetail({
   client,
   onBack,
+  onRefresh,
+  isRefreshing = false,
   showInternalNotes = false,
 }) {
+  const updatedLabel = client.lastUpdatedAt
+    ? new Date(client.lastUpdatedAt).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
+  const hasArtifacts = Boolean(
+    client.mainFolderUrl ||
+      client.resumeFolderUrl ||
+      client.trackingSheetUrl ||
+      client.tailoredResumeUrl ||
+      client.resumeDriveLink
+  );
+
   return (
     <>
       <div className={styles.detailHeader}>
@@ -1476,11 +1572,37 @@ function ClientDetail({
           <button type="button" className={styles.backButton} onClick={onBack}><FiArrowLeft /></button>
           <div>
             <h1 className={styles.detailTitle}>{client.name}</h1>
-            <p className={styles.detailSubtitle}>{client.role}</p>
+            <p className={styles.detailSubtitle}>
+              {client.role}
+              {updatedLabel ? ` · Synced from client profile (${updatedLabel})` : ''}
+            </p>
           </div>
         </div>
-        <NotificationButton />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              className={styles.secondaryButton}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '8px 14px',
+                borderRadius: 10,
+                fontSize: 13,
+              }}
+              title="Fetch latest client profile, preferences, and resume"
+            >
+              <FiRefreshCw />
+              {isRefreshing ? 'Syncing…' : 'Refresh Client Info'}
+            </button>
+          )}
+          <NotificationButton />
+        </div>
       </div>
+      <ClientChangeFlagsBanner clientId={client.id} compact />
       <div
         className={classNames(
           styles.statsGrid,
@@ -1544,9 +1666,11 @@ function ClientDetail({
             </div>
 
             <p>
-              {client.hasResume
-                ? 'Current resume version available'
-                : 'No resume is currently available'}
+              {client.hasTailoredResume
+                ? 'Original + ApplyLoop Tailored Master Resume ready'
+                : client.hasResume
+                  ? 'Original resume available (master template pending)'
+                  : 'No resume is currently available'}
             </p>
           </div>
 
@@ -1577,36 +1701,41 @@ function ClientDetail({
           </div>
         </div>
       </section>
-      <div className={styles.formGrid}>
-        <ReadonlyField label="Full Name" value={client.name} copy />
-        <ReadonlyField label="Gender" value={client.gender} />
-        <ReadonlyField label="Email Address" value={client.email} copy />
-        <ReadonlyField label="Phone Number" value={client.phone} copy />
-        <ReadonlyField label="Nationality" value={client.nationality} />
-        <ReadonlyField label="State/Province" value={client.state} />
-        <ReadonlyField label="Disability" value={client.disability} />
-        <ReadonlyField label="Veteran" value={client.veteran} />
-      </div>
+      <section className={styles.formSection}>
+        <h3>Personal Information</h3>
+        <div className={styles.formGrid}>
+          <ReadonlyField label="Full Name" value={client.name} copy />
+          <ReadonlyField label="Gender" value={client.gender} />
+          <ReadonlyField label="Email Address" value={client.email} copy />
+          <ReadonlyField label="Phone Number" value={client.phone || 'Not provided'} copy />
+          <ReadonlyField label="Nationality" value={client.nationality} />
+          <ReadonlyField label="State/Province" value={client.state || 'Not provided'} />
+          <ReadonlyField label="Disability" value={client.disability} />
+          <ReadonlyField label="Veteran" value={client.veteran} />
+          {client.dateOfBirth && (
+            <ReadonlyField label="Date of Birth" value={client.dateOfBirth} copy />
+          )}
+          {client.ethnicity && (
+            <ReadonlyField label="Ethnicity / Race" value={client.ethnicity} />
+          )}
+          {client.timezone && (
+            <ReadonlyField label="Time Zone" value={client.timezone} />
+          )}
+        </div>
+      </section>
       <section className={styles.formSection}>
         <h3>Job Search Preferences</h3>
         <div className={styles.formGrid}>
           <ReadonlyField
             label="Current Location"
             value={client.currentLocation}
+            copy
           />
           <ReadonlyField
             label="Target Markets"
             value={
               client.targetMarkets.length > 0
                 ? client.targetMarkets.join(', ')
-                : 'Not provided'
-            }
-          />
-          <ReadonlyField
-            label="Target Roles"
-            value={
-              client.targetRoles.length > 0
-                ? client.targetRoles.join(', ')
                 : 'Not provided'
             }
           />
@@ -1638,6 +1767,18 @@ function ClientDetail({
             label="Preferred Duration"
             value={client.duration}
           />
+          {client.seniorityLevel && (
+            <ReadonlyField
+              label="Seniority Level"
+              value={client.seniorityLevel}
+            />
+          )}
+          {client.resumeTailoringStyle && (
+            <ReadonlyField
+              label="Resume Tailoring Preference"
+              value={client.resumeTailoringStyle}
+            />
+          )}
 
           <div className={styles.field}>
             <label>Location Preferences</label>
@@ -1656,8 +1797,186 @@ function ClientDetail({
               )}
             </div>
           </div>
+
+          <div className={styles.field} style={{ gridColumn: '1 / -1' }}>
+            <label>Target Roles ({client.targetRoles.length})</label>
+            <div className={styles.locationPills}>
+              {client.targetRoles.length > 0 ? (
+                client.targetRoles.map((role) => (
+                  <span key={role}>{role}</span>
+                ))
+              ) : (
+                <span>Not provided</span>
+              )}
+            </div>
+          </div>
+
+          {client.priorityCompanies.length > 0 && (
+            <div className={styles.field}>
+              <label>Priority Companies</label>
+              <div className={styles.locationPills}>
+                {client.priorityCompanies.map((company) => (
+                  <span key={company}>{company}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {client.excludedCompanies.length > 0 && (
+            <div className={styles.field}>
+              <label>Excluded Companies</label>
+              <div className={styles.locationPills}>
+                {client.excludedCompanies.map((company) => (
+                  <span key={company}>{company}</span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
+
+      {hasArtifacts && (
+        <section className={styles.formSection}>
+          <h3>Client Workspace Artifacts</h3>
+          <div className={styles.formGrid}>
+            {client.tailoredResumeUrl && (
+              <div className={styles.field}>
+                <label>Tailored Master Resume (Link)</label>
+                <a
+                  href={client.tailoredResumeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #bfdbfe',
+                    background: '#eff6ff',
+                    color: '#1e50c3',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <FiExternalLink /> Open Tailored Resume Link
+                </a>
+              </div>
+            )}
+            {client.mainFolderUrl && (
+              <div className={styles.field}>
+                <label>Main Client Folder</label>
+                <a
+                  href={client.mainFolderUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#1e50c3',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <FiExternalLink /> Open Main Client Folder
+                </a>
+              </div>
+            )}
+            {client.resumeFolderUrl && (
+              <div className={styles.field}>
+                <label>Resume Folder</label>
+                <a
+                  href={client.resumeFolderUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#1e50c3',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <FiExternalLink /> Open Resume Folder
+                </a>
+              </div>
+            )}
+            {client.trackingSheetUrl && (
+              <div className={styles.field}>
+                <label>Application Tracking Sheet</label>
+                <a
+                  href={client.trackingSheetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#1e50c3',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <FiExternalLink /> Open Tracking Sheet
+                </a>
+              </div>
+            )}
+            {client.resumeDriveLink && (
+              <div className={styles.field}>
+                <label>Submitted Resume Link</label>
+                <a
+                  href={client.resumeDriveLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#1e50c3',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <FiExternalLink /> Open Submitted Resume
+                </a>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className={styles.formSection}>
         <h3>Authorization and Experience</h3>
@@ -1753,7 +2072,21 @@ function ApplicationDetail({ application, onBack }) {
         <dd className={styles.preferenceTags}>
           {(application.preferences || []).map((item, index) => <span key={item} className={classNames(styles.preferenceTag, index === 0 ? styles.preferenceBlue : index === 1 ? styles.preferencePurple : styles.preferenceYellow)}>{item}</span>)}
         </dd>
-        <dt><FiLink /> Job Link</dt><dd><u>{application.jobLink}</u></dd>
+        <dt><FiLink /> Job Link</dt>
+        <dd>
+          {application.jobLink && /^https?:\/\//i.test(application.jobLink) ? (
+            <a
+              href={application.jobLink}
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#1f56c6', textDecoration: 'underline', wordBreak: 'break-all' }}
+            >
+              {application.jobLink}
+            </a>
+          ) : (
+            <span>{application.jobLink || 'Not provided'}</span>
+          )}
+        </dd>
       </dl>
       <div className={styles.documentRow}>
         <PdfDocument
@@ -1980,6 +2313,12 @@ function WorkshopPage({
     draftError,
     setDraftError,
   ] = useState('');
+
+  const [workshopAnalysis, setWorkshopAnalysis] = useState(null);
+  const [isAnalyzingWorkshop, setIsAnalyzingWorkshop] = useState(false);
+  const [workshopAnalysisError, setWorkshopAnalysisError] = useState('');
+  const [workshopAccessToken, setWorkshopAccessToken] = useState('');
+  const [resumePreviewTab, setResumePreviewTab] = useState('template');
 
   const jobLinkHandoffRef =
     useRef('');
@@ -3681,8 +4020,62 @@ function WorkshopPage({
         '';
     };
 
+  const runWorkshopAutoAnalyze = async () => {
+    if (!selectedClientId || String(jobDescription || '').trim().length < 50) {
+      return;
+    }
+
+    setIsAnalyzingWorkshop(true);
+    setWorkshopAnalysisError('');
+    try {
+      const token = await getApplicantAccessToken();
+      setWorkshopAccessToken(token);
+      const response = await fetch('/api/applicant/workshop-analyze', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          clientId: selectedClientId,
+          draftId: activeDraftIdRef.current || '',
+          company: companyName,
+          position,
+          location: jobLocation,
+          jobUrl,
+          jobDescription,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.error || 'Could not analyze job description.');
+      }
+      setWorkshopAnalysis(result);
+    } catch (err) {
+      setWorkshopAnalysisError(err?.message || 'Could not analyze job description.');
+    } finally {
+      setIsAnalyzingWorkshop(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedClientId || String(jobDescription || '').trim().length < 50) {
+      setWorkshopAnalysis(null);
+      setWorkshopAnalysisError('');
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      runWorkshopAutoAnalyze();
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClientId, jobDescription, jobUrl, companyName, position, jobLocation]);
+
   const openClientResume =
-    async () => {
+    async (version = 'preferred') => {
+      const safeVersion = typeof version === 'string' ? version : 'preferred';
       if (
         !selectedClient?.hasResume
       ) {
@@ -3715,12 +4108,13 @@ function WorkshopPage({
       try {
         const accessToken =
           await getApplicantAccessToken();
+        setWorkshopAccessToken(accessToken);
 
         const response =
           await fetch(
             `/api/applicant/clients/${encodeURIComponent(
               selectedClient.id
-            )}/resume`,
+            )}/resume?version=${encodeURIComponent(safeVersion)}`,
             {
               headers: {
                 Authorization:
@@ -4860,11 +5254,19 @@ function WorkshopPage({
           jobUrl,
           jobDescription,
           completedJobRequestId,
-          tailoredResume
+          tailoredResume,
+          activeDraftId
         );
 
       if (!recorded) {
         return;
+      }
+
+      if (activeDraftId) {
+        setApplicationDrafts((current) =>
+          current.filter((item) => item.id !== activeDraftId)
+        );
+        setActiveDraftId('');
       }
 
       setTailoredResume('');
@@ -5463,28 +5865,49 @@ function WorkshopPage({
               </p>
             </div>
 
-            <button
-              type="button"
-              data-no-glance
-              className={
-                styles.resumeLink
-              }
-              onClick={
-                openClientResume
-              }
-              disabled={
-                isOpeningResume ||
-                !selectedClient.hasResume ||
-                isPreview
-              }
-            >
-              {isOpeningResume
-                ? 'Opening...'
-                : selectedClient
-                    .hasResume
-                  ? "Client's Resume"
-                  : 'Resume Unavailable'}
-            </button>
+            <div className="flex shrink-0 flex-col gap-2">
+              {selectedClient.tailoredResumeUrl && (
+                <a
+                  href={selectedClient.tailoredResumeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={styles.resumeLink}
+                  style={{ textDecoration: 'none', textAlign: 'center' }}
+                >
+                  Tailored Resume Link ↗
+                </a>
+              )}
+              {selectedClient.hasTailoredResume && !selectedClient.tailoredResumeUrl && (
+                <button
+                  type="button"
+                  data-no-glance
+                  className={styles.resumeLink}
+                  onClick={() => openClientResume('tailored')}
+                  disabled={isOpeningResume || isPreview}
+                >
+                  {isOpeningResume ? 'Opening...' : 'Tailored Master Resume'}
+                </button>
+              )}
+              <button
+                type="button"
+                data-no-glance
+                className={styles.resumeLink}
+                onClick={() => openClientResume('original')}
+                disabled={
+                  isOpeningResume ||
+                  !selectedClient.hasResume ||
+                  isPreview
+                }
+              >
+                {isOpeningResume
+                  ? 'Opening...'
+                  : selectedClient.hasOriginalResume
+                    ? 'Original Resume'
+                    : selectedClient.hasResume
+                      ? "Client's Resume"
+                      : 'Resume Unavailable'}
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -5694,11 +6117,19 @@ function WorkshopPage({
                         .value
                     )
                 }
-                placeholder="Paste the complete job description here..."
+                placeholder="Paste the complete job description here — Job Match, JD Match, Resume Skill Match, and Ranked Keyword Decomposition will appear automatically..."
               />
 
             </div>
           </section>
+
+          <WorkshopMatchAndDecompPanel
+            analysis={workshopAnalysis}
+            isAnalyzing={isAnalyzingWorkshop}
+            error={workshopAnalysisError}
+            onReanalyze={runWorkshopAutoAnalyze}
+            canAnalyze={Boolean(selectedClientId && String(jobDescription || '').trim().length >= 50)}
+          />
 
           <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
             <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
@@ -6130,20 +6561,45 @@ function WorkshopPage({
               </button>
 
               <div className="pr-12">
-                <div className="flex items-center gap-2">
-                  <FiCheckCircle className="text-emerald-600" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FiCheckCircle className="text-emerald-600" />
 
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Tailored Resume
-                    Preview
-                  </h3>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Tailored Resume Preview
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setResumePreviewTab('template')}
+                      className={classNames(
+                        'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                        resumePreviewTab === 'template'
+                          ? 'bg-[#1E50C3] text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      )}
+                    >
+                      ApplyLoop Template Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResumePreviewTab('edit')}
+                      className={classNames(
+                        'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                        resumePreviewTab === 'edit'
+                          ? 'bg-[#1E50C3] text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      )}
+                    >
+                      Edit Plain Text
+                    </button>
+                  </div>
                 </div>
 
                 <p className="mt-1 text-xs text-slate-500">
-                  Review and edit the
-                  Hugging Face
-                  generated version
-                  before applying.
+                  Generated using the latest deployed Prompt Engineering prompt and formatted in ApplyLoop&apos;s Master Word Template.
                 </p>
               </div>
 
@@ -6157,27 +6613,34 @@ function WorkshopPage({
                 </div>
               )}
 
-              <textarea
-                value={
-                  tailoredResume
-                }
-                onChange={
-                  (event) => {
-                    setTailoredResume(
-                      event.target
-                        .value
-                    );
-
-                    setResumeReviewed(
-                      false
-                    );
-                  }
-                }
-                rows={26}
-                spellCheck
-                className="mt-4 min-h-[520px] w-full resize-y rounded-xl border border-slate-200 bg-white p-5 font-sans text-sm leading-6 text-slate-800 outline-none focus:border-blue-500"
-                aria-label="Tailored resume preview"
-              />
+              {resumePreviewTab === 'template' ? (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <ApplyLoopResumePreview
+                    resumeText={tailoredResume}
+                    clientInfo={{
+                      fullName: selectedClient?.name || '',
+                      email: selectedClient?.email || '',
+                      phone: selectedClient?.phone || '',
+                      linkedinUrl: selectedClient?.linkedinUrl || '',
+                      currentLocation: selectedClient?.currentLocation || '',
+                    }}
+                    accessToken={workshopAccessToken}
+                    fileNameBase={`${selectedClient?.name || 'Client'}-${companyName || 'Tailored'}-Resume`}
+                  />
+                </div>
+              ) : (
+                <textarea
+                  value={tailoredResume}
+                  onChange={(event) => {
+                    setTailoredResume(event.target.value);
+                    setResumeReviewed(false);
+                  }}
+                  rows={26}
+                  spellCheck
+                  className="mt-4 min-h-[520px] w-full resize-y rounded-xl border border-slate-200 bg-white p-5 font-sans text-sm leading-6 text-slate-800 outline-none focus:border-blue-500"
+                  aria-label="Tailored resume preview"
+                />
+              )}
 
               <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <button
@@ -6297,6 +6760,18 @@ function WorkshopPage({
                     Improve Resume
                   </button>
                 </div>
+              )}
+
+              {atsAuditCompleted && (
+                <WorkshopNitPickyAuditPanel
+                  atsAudit={activeDraft?.atsAudit}
+                  canImprove={canGenerateTailoredResume}
+                  onImprove={() =>
+                    generateTailoredResume({
+                      improve: true,
+                    })
+                  }
+                />
               )}
 
               {resumeAnalysisNeedsRefresh && (
@@ -6703,6 +7178,20 @@ function FeedbackPage({
           type="button"
           className={classNames(
             styles.tab,
+            tab === 'chat' &&
+              styles.tabActive
+          )}
+          onClick={() =>
+            setTab('chat')
+          }
+        >
+          Client Chat
+        </button>
+
+        <button
+          type="button"
+          className={classNames(
+            styles.tab,
             tab === 'client' &&
               styles.tabActive
           )}
@@ -6729,7 +7218,9 @@ function FeedbackPage({
         </button>
       </div>
 
-      {tab === 'client' ? (
+      {tab === 'chat' ? (
+        <ClientDirectChatPanel readOnly={isPreview} />
+      ) : tab === 'client' ? (
         <div
           className={
             styles.feedbackList
@@ -7505,10 +7996,27 @@ function SettingsPage({
   const [savingNotificationKey, setSavingNotificationKey] = useState('');
 
   useEffect(() => {
+    const parts = (user?.name || '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    setProfile({
+      firstName: parts[0] || '',
+      lastName: parts.slice(1).join(' '),
+      email: user?.email || '',
+      phone: user?.phone || '',
+      country: user?.country || '',
+      timezone: user?.timezone || '',
+    });
     setEmailNotifications(
       user?.emailNotifications ?? true
     );
   }, [
+    user?.name,
+    user?.email,
+    user?.phone,
+    user?.country,
+    user?.timezone,
     user?.emailNotifications,
   ]);
   const [
@@ -7692,7 +8200,7 @@ function SettingsPage({
   const update = (key, value) => setProfile((current) => ({ ...current, [key]: value }));
 
   const handleNotificationChange = async (key, value) => {
-    if (savingNotificationKey) {
+    if (savingNotificationKey || isPreview) {
       return;
     }
 
@@ -7707,14 +8215,8 @@ function SettingsPage({
         [key]: value,
       });
 
-      if (!result.success) {
-        if (key === 'emailNotifications') {
-          setEmailNotifications(!value);
-        }
-
-        if (key === 'pushNotifications') {
-          setPushNotifications(!value);
-        }
+      if (!result.success && key === 'emailNotifications') {
+        setEmailNotifications(!value);
       }
     } finally {
       setSavingNotificationKey('');
@@ -8083,6 +8585,10 @@ export default function ApplicantPortal() {
     setIsLoadingAssignedClients,
   ] = useState(false);
   const [
+    clientRefreshTick,
+    setClientRefreshTick,
+  ] = useState(0);
+  const [
     assignedClientsError,
     setAssignedClientsError,
   ] = useState('');
@@ -8140,6 +8646,7 @@ export default function ApplicantPortal() {
             await fetch(
               endpoint,
               {
+                cache: 'no-store',
                 headers: {
                   Authorization:
                     `Bearer ${accessToken}`,
@@ -8258,14 +8765,27 @@ export default function ApplicantPortal() {
 
     loadAssignedClients();
 
+    const handleWindowFocus = () => {
+      if (document.visibilityState === 'visible') {
+        loadAssignedClients();
+      }
+    };
+
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleWindowFocus);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleWindowFocus);
     };
   }, [
     isApplicantPreview,
     previewApplicantId,
     router.isReady,
+    router.asPath,
     user?.role,
+    clientRefreshTick,
   ]);
 
   useEffect(() => {
@@ -8699,7 +9219,8 @@ export default function ApplicantPortal() {
       jobUrl,
       jobDescription,
       jobRequestId = '',
-      tailoredResumeText = ''
+      tailoredResumeText = '',
+      draftId = ''
     ) => {
       const company =
         String(
@@ -8837,6 +9358,9 @@ export default function ApplicantPortal() {
                   'Submitted',
                 jobRequestId:
                   jobRequestId ||
+                  undefined,
+                draftId:
+                  draftId ||
                   undefined,
                 role:
                   position,
@@ -9007,6 +9531,10 @@ export default function ApplicantPortal() {
             )
           )
         }
+        onRefresh={() =>
+          setClientRefreshTick((tick) => tick + 1)
+        }
+        isRefreshing={isLoadingAssignedClients}
         showInternalNotes={
           isApplicantPreview
         }

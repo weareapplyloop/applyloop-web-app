@@ -1,18 +1,24 @@
+import { CLIENT_PLANS } from '../../shared/config/clientPlans';
+
 const DAY_MS =
   24 * 60 * 60 * 1000;
 
-const PLAN_LABELS = {
-  basic: 'Basic',
-  standard: 'Standard',
-  premium: 'Premium',
-  quarterly: 'Quarterly',
-};
+const PLAN_LABELS = Object.fromEntries(
+  Object.values(CLIENT_PLANS).map((plan) => [plan.value, plan.label])
+);
 
-const PRICE_BY_PLAN = {
-  basic: 15000,
-  standard: 20000,
-  premium: 25000,
-  quarterly: 0,
+const PRICE_BY_PLAN = Object.fromEntries(
+  Object.values(CLIENT_PLANS).map((plan) => [
+    plan.value,
+    Math.round(Number(plan.price || 0) * 100),
+  ])
+);
+
+const PERIOD_MONTHS_BY_PLAN = {
+  basic: 1,
+  standard: 1,
+  premium: 1,
+  quarterly: 3,
 };
 
 function dateKey(value = new Date()) {
@@ -60,14 +66,26 @@ function addDays(
   return dateKey(date);
 }
 
-function addOneMonth(value) {
+function addMonths(value, months = 1) {
   const date = dateFromKey(value);
 
   date.setUTCMonth(
-    date.getUTCMonth() + 1
+    date.getUTCMonth() + months
   );
 
   return dateKey(date);
+}
+
+export function getPlanPeriodMonths(plan) {
+  return (
+    PERIOD_MONTHS_BY_PLAN[
+      String(plan || '').toLowerCase()
+    ] || 1
+  );
+}
+
+export function addPlanPeriod(value, plan) {
+  return addMonths(value, getPlanPeriodMonths(plan));
 }
 
 export function getPlanLabel(plan) {
@@ -116,7 +134,7 @@ export async function loadClientSubscription(
 
   const today = dateKey();
   const periodEnd =
-    addOneMonth(today);
+    addPlanPeriod(today, client.plan);
 
   const {
     data: created,

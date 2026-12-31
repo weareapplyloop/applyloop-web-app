@@ -21,6 +21,7 @@ import {
   USER_ROLES,
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import styles from './LinkerPortal.module.css';
 
 const classNames = (...values) =>
@@ -228,6 +229,10 @@ function DashboardPage({
           )
         )}
       </section>
+
+      <div style={{ marginTop: 16 }}>
+        <ClientTailoredResumesPanel compact />
+      </div>
 
       <section
         className={styles.figmaDashboardTable}
@@ -1292,7 +1297,7 @@ function ApplicantsPage({
 
                       <td>
                         <Link
-                          href="/linker/record-link"
+                          href={`/linker/record-link?applicantId=${encodeURIComponent(applicant.id)}`}
                           className={
                             styles
                               .applicantAction

@@ -5,6 +5,9 @@ import {
 import {
   generateTemporaryPassword,
 } from '../../../../lib/auth/generateTemporaryPassword';
+import {
+  formatApplicantWelcomeMessage,
+} from '../../../../lib/applicants/formatApplicantWelcomeMessage';
 
 const ALLOWED_AVAILABILITY = new Set([
   'available',
@@ -636,6 +639,13 @@ async function createApplicant(req, res) {
       );
     }
 
+    const welcomeMessage = formatApplicantWelcomeMessage({
+      fullName,
+      email,
+      temporaryPassword,
+      dailyTarget: activeTasks,
+    });
+
     return res.status(201).json({
       message:
         'Applicant created successfully.',
@@ -667,6 +677,8 @@ async function createApplicant(req, res) {
       credentials: {
         email,
         temporaryPassword,
+        welcomeMessage,
+        applicantId: applicant.id,
       },
     });
   } catch (error) {

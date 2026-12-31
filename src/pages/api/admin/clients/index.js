@@ -16,6 +16,12 @@ import {
 import {
   getClientPlan,
 } from '../../../../shared/config/clientPlans';
+import {
+  formatClientWelcomeMessage,
+} from '../../../../lib/clients/formatWelcomeMessage';
+import {
+  inferStateFromAddress,
+} from '../../../../lib/clients/buildCanonicalClientProfile';
 
 export const config = {
   api: {
@@ -122,12 +128,9 @@ function createResumeFilename(originalFilename) {
   return `${Date.now()}-${safeBaseName || 'resume'}${extension}`;
 }
 
-function validateResume(resume) {
+function validateOptionalResume(resume) {
   if (!resume) {
-    throw new ApiError(
-      400,
-      'A PDF, DOC, or DOCX resume is required.'
-    );
+    return null;
   }
 
   if (!ALLOWED_RESUME_TYPES.has(resume.mimetype)) {
@@ -216,7 +219,13 @@ async function listClients(req, res) {
         gender,
         portfolio_url,
         linkedin_url,
+        main_folder_url,
+        resume_folder_url,
+        tracking_sheet_url,
         resume_path,
+        tailored_resume_path,
+        tailored_resume_url,
+        tailored_resume_updated_at,
         ${canAccessInternalNotes ? 'notes,' : ''}
         status,
         priority,
@@ -568,6 +577,14 @@ async function listClients(req, res) {
       ? storedResumeName.replace(/^\d+-/, '')
       : null;
 
+    const storedTailoredName = client.tailored_resume_path
+      ? basename(client.tailored_resume_path)
+      : null;
+
+    const tailoredResumeFilename = storedTailoredName
+      ? storedTailoredName.replace(/^\d+-/, '')
+      : null;
+
     return {
       id: client.id,
       userId: client.user_id,
@@ -595,8 +612,17 @@ async function listClients(req, res) {
       gender: client.gender || '',
       portfolioUrl: client.portfolio_url || '',
       linkedinUrl: client.linkedin_url || '',
+      mainFolderUrl: client.main_folder_url || '',
+      resumeFolderUrl: client.resume_folder_url || '',
+      trackingSheetUrl: client.tracking_sheet_url || '',
       resumeFilename,
       hasResume: Boolean(client.resume_path),
+      tailoredResumeFilename,
+      tailoredResumeUrl: client.tailored_resume_url || '',
+      hasTailoredResume: Boolean(
+        client.tailored_resume_path || client.tailored_resume_url
+      ),
+      tailoredResumeUpdatedAt: client.tailored_resume_updated_at || null,
       ...(canAccessInternalNotes
         ? {
             notes: client.notes || '',
@@ -692,6 +718,37 @@ async function createClient(req, res) {
       'LinkedIn URL'
     );
 
+    const mainFolderUrl = validateOptionalUrl(
+      getField(fields, 'mainFolderUrl'),
+      'Main Client Folder URL'
+    );
+
+    const resumeFolderUrl = validateOptionalUrl(
+      getField(fields, 'resumeFolderUrl'),
+      'Resume Folder URL'
+    );
+
+    const trackingSheetUrl = validateOptionalUrl(
+      getField(fields, 'trackingSheetUrl'),
+      'Application Tracking Sheet URL'
+    );
+
+    const autoAssignApplicant =
+      getField(fields, 'autoAssignApplicant') === 'true';
+
+    let onboardingAnswers = null;
+    const rawOnboardingJson = getField(fields, 'onboardingAnswersJson');
+    if (rawOnboardingJson) {
+      try {
+        const parsed = JSON.parse(rawOnboardingJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          onboardingAnswers = parsed;
+        }
+      } catch {
+        onboardingAnswers = null;
+      }
+    }
+
     const selectedPlan = getClientPlan(
       getField(fields, 'plan').toLowerCase()
     );
@@ -703,7 +760,7 @@ async function createClient(req, res) {
       );
     }
 
-    resume = validateResume(resume);
+    resume = validateOptionalResume(resume);
 
     const temporaryPassword =
       generateTemporaryPassword();
@@ -734,6 +791,7 @@ async function createClient(req, res) {
         email,
         full_name: fullName,
         phone,
+        country: onboardingAnswers?.primaryCountry || null,
         role: 'user_client',
         account_status: 'active',
       });
@@ -754,31 +812,33 @@ async function createClient(req, res) {
       );
     }
 
-    const originalFilename =
-      resume.originalFilename || 'resume.pdf';
+    if (resume) {
+      const originalFilename =
+        resume.originalFilename || 'resume.pdf';
 
-    const resumeFilename =
-      createResumeFilename(originalFilename);
+      const resumeFilename =
+        createResumeFilename(originalFilename);
 
-    resumePath = `${createdUserId}/${resumeFilename}`;
+      resumePath = `${createdUserId}/${resumeFilename}`;
 
-    const resumeBuffer = await readFile(resume.filepath);
+      const resumeBuffer = await readFile(resume.filepath);
 
-    const { error: uploadError } = await supabase.storage
-      .from('client-resumes')
-      .upload(resumePath, resumeBuffer, {
-        cacheControl: '3600',
-        contentType: resume.mimetype,
-        upsert: false,
-      });
+      const { error: uploadError } = await supabase.storage
+        .from('client-resumes')
+        .upload(resumePath, resumeBuffer, {
+          cacheControl: '3600',
+          contentType: resume.mimetype,
+          upsert: false,
+        });
 
-    if (uploadError) {
-      console.error('Unable to upload client resume:', uploadError);
+      if (uploadError) {
+        console.error('Unable to upload client resume:', uploadError);
 
-      throw new ApiError(
-        500,
-        'The client resume could not be uploaded.'
-      );
+        throw new ApiError(
+          500,
+          'The client resume could not be uploaded.'
+        );
+      }
     }
 
     const {
@@ -794,8 +854,24 @@ async function createClient(req, res) {
         interviews: 0,
         assigned_team: assignedTeam,
         gender,
+        address: onboardingAnswers?.currentLocation || null,
+        state_province:
+          onboardingAnswers?.state ||
+          inferStateFromAddress(onboardingAnswers?.currentLocation) ||
+          null,
+        disability:
+          onboardingAnswers?.usEeoDisability ||
+          onboardingAnswers?.disability ||
+          null,
+        veteran:
+          onboardingAnswers?.usEeoVeteran ||
+          onboardingAnswers?.veteran ||
+          null,
         portfolio_url: portfolioUrl,
         linkedin_url: linkedinUrl,
+        main_folder_url: mainFolderUrl,
+        resume_folder_url: resumeFolderUrl,
+        tracking_sheet_url: trackingSheetUrl,
         resume_path: resumePath,
         ...(canAccessInternalNotes
           ? {
@@ -829,19 +905,99 @@ async function createClient(req, res) {
       );
     }
 
+    if (onboardingAnswers) {
+      const nowIso = new Date().toISOString();
+      await supabase.from('client_onboarding_forms').upsert(
+        {
+          user_id: createdUserId,
+          answers: onboardingAnswers,
+          current_question: 1,
+          status: 'submitted',
+          started_at: nowIso,
+          last_saved_at: nowIso,
+          submitted_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+    }
+
+    let autoAssignedApplicantName = '';
+    if (autoAssignApplicant) {
+      const [{ data: activeApplicants }, { data: existingAssigns }] =
+        await Promise.all([
+          supabase
+            .from('applicants')
+            .select('id, user_id, availability_status')
+            .eq('status', 'active'),
+          supabase
+            .from('client_applicant_assignments')
+            .select('applicant_id'),
+        ]);
+
+      if (activeApplicants?.length) {
+        const loadMap = new Map();
+        (existingAssigns || []).forEach((a) => {
+          loadMap.set(a.applicant_id, (loadMap.get(a.applicant_id) || 0) + 1);
+        });
+        const sorted = [...activeApplicants].sort(
+          (a, b) =>
+            Number(b.availability_status !== 'unavailable') -
+              Number(a.availability_status !== 'unavailable') ||
+            (loadMap.get(a.id) || 0) - (loadMap.get(b.id) || 0)
+        );
+        const picked = sorted[0];
+        if (picked) {
+          const { error: assignErr } = await supabase
+            .from('client_applicant_assignments')
+            .upsert(
+              {
+                client_id: client.id,
+                applicant_id: picked.id,
+                target_applications: Math.min(selectedPlan.applicationLimit, 100),
+              },
+              { onConflict: 'client_id,applicant_id' }
+            );
+          if (!assignErr) {
+            const { data: appProf } = await supabase
+              .from('profiles')
+              .select('full_name')
+              .eq('id', picked.user_id)
+              .maybeSingle();
+            autoAssignedApplicantName = appProf?.full_name || 'Assigned Applicant';
+          }
+        }
+      }
+    }
+
+    const welcomeMessage = formatClientWelcomeMessage({
+      fullName,
+      email,
+      temporaryPassword,
+      mainFolderUrl: mainFolderUrl || '',
+      resumeFolderUrl: resumeFolderUrl || '',
+      trackingSheetUrl: trackingSheetUrl || '',
+    });
+
     return res.status(201).json({
-      message: 'Client created successfully.',
+      message: autoAssignedApplicantName
+        ? `Client created and auto-assigned to ${autoAssignedApplicantName}.`
+        : 'Client created successfully.',
       client: {
         ...client,
         email,
         fullName,
         phone,
+        mainFolderUrl: mainFolderUrl || '',
+        resumeFolderUrl: resumeFolderUrl || '',
+        trackingSheetUrl: trackingSheetUrl || '',
+        autoAssignedApplicantName,
         planLabel: selectedPlan.label,
         planPrice: selectedPlan.price,
       },
       credentials: {
         email,
         temporaryPassword,
+        welcomeMessage,
       },
     });
   } catch (error) {

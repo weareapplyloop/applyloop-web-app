@@ -5,6 +5,7 @@ import {
   getApplicantLineManager,
 } from '../../../lib/applicants/getLineManager';
 import { buildApplicantLeaderboard } from '../../../lib/applicants/buildApplicantLeaderboard';
+import { resolveCanonicalClientProfile } from '../../../lib/clients/buildCanonicalClientProfile';
 
 class ApiError extends Error {
   constructor(statusCode, message) {
@@ -407,12 +408,19 @@ async function getClients(req, res) {
           gender,
           portfolio_url,
           linkedin_url,
+          main_folder_url,
+          resume_folder_url,
+          tracking_sheet_url,
           resume_path,
+          tailored_resume_path,
+          tailored_resume_url,
+          tailored_resume_updated_at,
           address,
           state_province,
           disability,
           veteran,
-          status
+          status,
+          updated_at
         `)
         .in('id', clientIds),
     supabase
@@ -588,7 +596,9 @@ async function getClients(req, res) {
           email,
           full_name,
           phone,
-          country
+          country,
+          timezone,
+          updated_at
         `)
         .in('id', userIds);
 
@@ -622,7 +632,9 @@ async function getClients(req, res) {
           user_id,
           answers,
           status,
-          submitted_at
+          submitted_at,
+          last_saved_at,
+          updated_at
         `)
         .in('user_id', userIds);
 
@@ -905,28 +917,15 @@ async function getClients(req, res) {
             client.user_id
           );
 
-        const answers =
-          onboarding?.answers || {};
+        const canonical = resolveCanonicalClientProfile({
+          profile,
+          client,
+          onboarding,
+        });
 
-        const targetRoles =
-          getTargetRoles(answers);
-
-        const preferredLocations =
-          parseList(
-            answers.settingsLocations ??
-              answers.preferredLocations
-          );
-
-        const targetMarkets =
-          Array.isArray(
-            answers.targetMarkets
-          )
-            ? answers.targetMarkets
-                .map((market) =>
-                  String(market || '').trim()
-                )
-                .filter(Boolean)
-            : [];
+        const targetRoles = canonical.targetRoles;
+        const preferredLocations = canonical.preferredLocations;
+        const targetMarkets = canonical.targetMarkets;
 
         const applicationLimit =
           Number(
@@ -1044,101 +1043,62 @@ async function getClients(req, res) {
 
         return {
           id: client.id,
-          name:
-            answers.fullName ||
-            profile?.full_name ||
-            'Unnamed Client',
+          name: canonical.fullName || 'Unnamed Client',
           role: 'Client',
-          email:
-            profile?.email || '',
-          phone:
-            answers.phone ||
-            profile?.phone ||
-            '',
-          nationality:
-            profile?.country ||
-            'Not provided',
-          state:
-            client.state_province ||
-            '',
-          gender:
-            client.gender ||
-            'Not provided',
-          disability:
-            client.disability ||
-            'Not provided',
-          veteran:
-            client.veteran ||
-            'Not provided',
-          currentLocation:
-            answers.currentLocation ||
-            client.address ||
-            'Not provided',
+          email: canonical.email || '',
+          phone: canonical.phone || '',
+          nationality: canonical.country || 'Not provided',
+          state: canonical.state || '',
+          timezone: canonical.timezone || '',
+          gender: canonical.gender || 'Not provided',
+          dateOfBirth: canonical.dateOfBirth || '',
+          ethnicity: canonical.ethnicity || '',
+          disability: canonical.disability || 'Not provided',
+          veteran: canonical.veteran || 'Not provided',
+          currentLocation: canonical.currentLocation || 'Not provided',
           targetMarkets,
           targetRoles,
-          targetIndustries:
-            answers.settingsIndustry ??
-            answers.targetIndustries ??
-            'Not provided',
-          specialization:
-            answers.settingsSpecialization ??
-            answers.specialization ??
-            'Not provided',
-          workType:
-            answers.settingsWorkType ??
-            answers.workArrangement ??
-            'Not provided',
-          schedule:
-            answers.settingsSchedule ??
-            'Not provided',
-          employmentType:
-            answers.employmentType ||
-            'Not provided',
-          duration:
-            answers.settingsDuration ??
-            'Not provided',
-          locations:
-            preferredLocations,
+          targetIndustries: canonical.targetIndustries || 'Not provided',
+          specialization: canonical.specialization || 'Not provided',
+          workType: canonical.workType || 'Not provided',
+          schedule: canonical.schedule || 'Not provided',
+          employmentType: canonical.employmentType || 'Not provided',
+          duration: canonical.duration || 'Not provided',
+          locations: preferredLocations,
           targetCountries:
             targetMarkets.length > 0
               ? targetMarkets.join(', ')
               : preferredLocations.length > 0
                 ? preferredLocations.join(', ')
-                : 'Not provided',
-          salaryExpectation:
-            answers.salaryExpectation ||
-            'Not provided',
-          workAuthorization:
-            answers.settingsAuthorizedToWork ??
-            answers.workAuthorization ??
-            'Not provided',
-          sponsorship:
-            answers.settingsRequireSponsorship ??
-            answers.sponsorship ??
-            'Not provided',
-          yearsExperience:
-            answers.yearsExperience ||
-            'Not provided',
-          linkedinUrl:
-            client.linkedin_url ||
-            answers.linkedinUrl ||
-            '',
-          portfolioUrl:
-            client.portfolio_url ||
-            answers.portfolioUrl ||
-            '',
-          additionalPreferences:
-            answers.additionalPreferences ||
-            'Not provided',
+                : canonical.country || 'Not provided',
+          salaryExpectation: canonical.salaryExpectation || 'Not provided',
+          workAuthorization: canonical.workAuthorization || 'Not provided',
+          sponsorship: canonical.sponsorship || 'Not provided',
+          yearsExperience: canonical.yearsExperience || 'Not provided',
+          seniorityLevel: canonical.seniorityLevel || '',
+          resumeTailoringStyle: canonical.resumeTailoringStyle || '',
+          excludedCompanies: canonical.excludedCompanies,
+          priorityCompanies: canonical.priorityCompanies,
+          linkedinUrl: canonical.linkedinUrl || '',
+          portfolioUrl: canonical.portfolioUrl || '',
+          additionalPreferences: canonical.additionalPreferences || 'Not provided',
+          mainFolderUrl: canonical.mainFolderUrl || '',
+          resumeFolderUrl: canonical.resumeFolderUrl || '',
+          trackingSheetUrl: canonical.trackingSheetUrl || '',
+          tailoredResumeUrl: canonical.tailoredResumeUrl || '',
+          resumeDriveLink: canonical.resumeDriveLink || '',
+          lastUpdatedAt: canonical.lastUpdatedAt,
           jobRequests:
             jobRequestsByClientId.get(
               client.id
             ) || [],
-          hasResume:
-            Boolean(client.resume_path),
-          onboardingStatus:
-            onboarding?.status ||
-            'not_started',
+          hasResume: canonical.hasResume,
+          hasOriginalResume: Boolean(client.resume_path),
+          hasTailoredResume: Boolean(
+            client.tailored_resume_path || client.tailored_resume_url
+          ),
+          tailoredResumeUpdatedAt: client.tailored_resume_updated_at || null,
+          onboardingStatus: canonical.onboardingStatus,
           progress,
           rejectedRoles: 0,
           selectedRoles: 0,
@@ -1183,6 +1143,8 @@ async function getClients(req, res) {
 
   checkpoint('responseMapping');
   console.info('[Applicant clients timing]', timings);
+
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 
   return res.status(200).json({
     clients,

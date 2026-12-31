@@ -117,7 +117,7 @@ export default async function handler(
     } = await supabase
       .from('clients')
       .select(
-        'id, resume_path'
+        'id, resume_path, tailored_resume_path, tailored_resume_url'
       )
       .eq(
         'id',
@@ -135,10 +135,41 @@ export default async function handler(
       );
     }
 
-    if (!client.resume_path) {
+    const version = String(req.query.version || 'preferred').toLowerCase();
+
+    // If Applicant requests the tailored resume and Admin added an external link (and no stored file or external link preferred)
+    if (
+      (version === 'tailored' || version === 'preferred') &&
+      client.tailored_resume_url &&
+      !client.tailored_resume_path
+    ) {
+      return res.status(200).json({
+        url: client.tailored_resume_url,
+        filename: 'Tailored Resume Link',
+        isExternal: true,
+      });
+    }
+
+    const targetPath =
+      version === 'original'
+        ? client.resume_path
+        : version === 'tailored'
+          ? client.tailored_resume_path
+          : client.tailored_resume_path || client.resume_path;
+
+    if (!targetPath) {
+      if (client.tailored_resume_url && version !== 'original') {
+        return res.status(200).json({
+          url: client.tailored_resume_url,
+          filename: 'Tailored Resume Link',
+          isExternal: true,
+        });
+      }
       throw new PortalApiError(
         404,
-        'This Client does not have a resume.'
+        version === 'tailored'
+          ? 'This Client does not have a tailored master resume yet.'
+          : 'This Client does not have a resume.'
       );
     }
 
@@ -148,8 +179,8 @@ export default async function handler(
     } = await supabase.storage
       .from('client-resumes')
       .createSignedUrl(
-        client.resume_path,
-        60
+        targetPath,
+        120
       );
 
     if (
@@ -169,7 +200,7 @@ export default async function handler(
 
     const storedFilename =
       basename(
-        client.resume_path
+        targetPath
       );
 
     return res.status(200).json({

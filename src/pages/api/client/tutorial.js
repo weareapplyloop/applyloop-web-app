@@ -5,6 +5,7 @@ const VALID_ACTIONS =
   new Set([
     'complete',
     'dismiss',
+    'reset',
   ]);
 
 async function getClient(
@@ -116,21 +117,30 @@ export default async function handler(
         new Date().toISOString();
 
       const values =
-        action === 'complete'
+        action === 'reset'
           ? {
               client_id:
                 client.id,
               completed_at:
-                now,
+                null,
               dismissed_at:
                 null,
             }
-          : {
-              client_id:
-                client.id,
-              dismissed_at:
-                now,
-            };
+          : action === 'complete'
+            ? {
+                client_id:
+                  client.id,
+                completed_at:
+                  now,
+                dismissed_at:
+                  null,
+              }
+            : {
+                client_id:
+                  client.id,
+                dismissed_at:
+                  now,
+              };
 
       const {
         data: progress,

@@ -252,14 +252,6 @@ export default async function handler(
     }
 
 
-    if (!process.env.HF_TOKEN) {
-      throw new PortalApiError(
-        503,
-        'AI resume generation is not configured.'
-      );
-    }
-
-
     await verifyAssignedClient({
       supabase,
 
@@ -280,6 +272,10 @@ export default async function handler(
         id,
         user_id,
         resume_path,
+        tailored_resume_path,
+        tailored_resume_text,
+        linkedin_url,
+        portfolio_url,
         status,
         address
       `)
@@ -312,8 +308,13 @@ export default async function handler(
     }
 
 
+    const preferredResumePath =
+      client.tailored_resume_path ||
+      client.resume_path;
+
     if (
-      !client.resume_path
+      !preferredResumePath &&
+      !String(client.tailored_resume_text || '').trim()
     ) {
       throw new PortalApiError(
         400,
@@ -443,29 +444,32 @@ export default async function handler(
     };
 
 
-    const {
-      data: signedUrlData,
-      error: signedUrlError,
-    } =
-      await supabase.storage
-        .from(
-          'client-resumes'
-        )
-        .createSignedUrl(
-          client.resume_path,
-          300
-        );
+    let signedUrlData = null;
 
+    if (preferredResumePath) {
+      const signedRes =
+        await supabase.storage
+          .from(
+            'client-resumes'
+          )
+          .createSignedUrl(
+            preferredResumePath,
+            300
+          );
 
-    if (
-      signedUrlError ||
-      !signedUrlData
-        ?.signedUrl
-    ) {
-      throw new PortalApiError(
-        500,
-        'The Client resume could not be prepared for tailoring.'
-      );
+      if (
+        signedRes.error ||
+        !signedRes.data?.signedUrl
+      ) {
+        if (!String(client.tailored_resume_text || '').trim()) {
+          throw new PortalApiError(
+            500,
+            'The Client resume could not be prepared for tailoring.'
+          );
+        }
+      } else {
+        signedUrlData = signedRes.data;
+      }
     }
 
 
@@ -666,24 +670,22 @@ export default async function handler(
       );
 
 
-    let sourceResumeText;
+    let sourceResumeText = String(client.tailored_resume_text || '').trim();
 
-    try {
-      sourceResumeText =
-        await extractResumeTextFromUrl({
-          url:
-            signedUrlData
-              .signedUrl,
-
-          path:
-            client.resume_path,
-        });
-    } catch (error) {
-      throw new PortalApiError(
-        422,
-        error?.message ||
-          'The Client resume could not be read for tailoring.'
-      );
+    if (!sourceResumeText && signedUrlData?.signedUrl) {
+      try {
+        sourceResumeText =
+          await extractResumeTextFromUrl({
+            url: signedUrlData.signedUrl,
+            path: preferredResumePath,
+          });
+      } catch (error) {
+        throw new PortalApiError(
+          422,
+          error?.message ||
+            'The Client resume could not be read for tailoring.'
+        );
+      }
     }
 
 
@@ -838,6 +840,9 @@ export default async function handler(
       .update({
         status:
           'completed',
+
+        model:
+          generated.model || model,
 
         result:
           jobResult,

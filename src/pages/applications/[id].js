@@ -261,21 +261,31 @@ function FeedbackPanel({
 function DocumentCard({
   name,
   label,
+  onDownload,
+  isDownloading = false,
 }) {
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div className="w-[110px] h-[135px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm flex flex-col items-center justify-center">
+    <button
+      type="button"
+      onClick={onDownload}
+      disabled={isDownloading}
+      className="group flex flex-col items-center gap-2 text-left disabled:opacity-60"
+    >
+      <div className="w-[110px] h-[135px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm flex flex-col items-center justify-center transition-all group-hover:border-[#1E50C3] group-hover:shadow-md">
         <div className="bg-red-600 text-white text-[10px] font-bold px-2 py-1 rounded">
-          PDF
+          {isDownloading ? '...' : 'PDF'}
         </div>
 
-        <FiFileText className="w-8 h-8 text-gray-300 mt-4" />
+        <FiFileText className="w-8 h-8 text-gray-300 group-hover:text-[#1E50C3] mt-4 transition-colors" />
+        <span className="mt-2 text-[10px] font-semibold text-[#1E50C3]">
+          {isDownloading ? 'Loading...' : 'View / Download'}
+        </span>
       </div>
 
       <p className="text-xs text-gray-600 dark:text-gray-400 text-center max-w-[130px] break-words">
         {name || label}
       </p>
-    </div>
+    </button>
   );
 }
 
@@ -923,6 +933,32 @@ export default function ApplicationDetailPage() {
                           application.resumeName
                         }
                         label="Submitted Resume.pdf"
+                        onDownload={async () => {
+                          try {
+                            const token = await getAccessToken();
+                            const res = await fetch(
+                              `/api/applications/${encodeURIComponent(application.id)}/document?type=resume`,
+                              { headers: { Authorization: `Bearer ${token}` } }
+                            );
+                            const payload = await res.json().catch(() => ({}));
+                            if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
+                            if (payload.mode === 'signed_url' && payload.url) {
+                              window.open(payload.url, '_blank', 'noopener,noreferrer');
+                            } else if (payload.mode === 'text' && payload.content) {
+                              const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
+                              const objectUrl = URL.createObjectURL(blob);
+                              const link = document.createElement('a');
+                              link.href = objectUrl;
+                              link.download = payload.filename || 'resume.txt';
+                              document.body.appendChild(link);
+                              link.click();
+                              link.remove();
+                              URL.revokeObjectURL(objectUrl);
+                            }
+                          } catch (docError) {
+                            setApplicationError(docError.message || 'Unable to open document.');
+                          }
+                        }}
                       />
                     )}
 
@@ -932,6 +968,32 @@ export default function ApplicationDetailPage() {
                           application.coverLetterName
                         }
                         label="Submitted Cover Letter.pdf"
+                        onDownload={async () => {
+                          try {
+                            const token = await getAccessToken();
+                            const res = await fetch(
+                              `/api/applications/${encodeURIComponent(application.id)}/document?type=cover_letter`,
+                              { headers: { Authorization: `Bearer ${token}` } }
+                            );
+                            const payload = await res.json().catch(() => ({}));
+                            if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
+                            if (payload.mode === 'signed_url' && payload.url) {
+                              window.open(payload.url, '_blank', 'noopener,noreferrer');
+                            } else if (payload.mode === 'text' && payload.content) {
+                              const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
+                              const objectUrl = URL.createObjectURL(blob);
+                              const link = document.createElement('a');
+                              link.href = objectUrl;
+                              link.download = payload.filename || 'cover-letter.txt';
+                              document.body.appendChild(link);
+                              link.click();
+                              link.remove();
+                              URL.revokeObjectURL(objectUrl);
+                            }
+                          } catch (docError) {
+                            setApplicationError(docError.message || 'Unable to open document.');
+                          }
+                        }}
                       />
                     )}
                   </div>

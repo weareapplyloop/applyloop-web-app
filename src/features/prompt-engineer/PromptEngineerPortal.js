@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -41,6 +41,7 @@ import {
   USER_ROLES,
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import { createClient } from '../../lib/supabase/client';
 import styles from './PromptEngineerPortal.module.css';
 
@@ -331,29 +332,73 @@ function BarChart({ values = [800, 1000, 1200], labels = ['Resume\nGeneration', 
 }
 
 function DashboardPage() {
+  const [analytics, setAnalytics] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await promptEngineerRequest('/api/prompt-engineer/analytics');
+        if (active) setAnalytics(data);
+      } catch (err) {
+        if (active) setError(err.message || 'Unable to load prompt metrics.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const summary = analytics?.summary || {};
+  const liveStats = [
+    { value: String(summary.totalTemplates ?? 0), label: 'Total Prompt Templates', change: `${summary.globalTemplates ?? 0} global · ${summary.clientTemplates ?? 0} client`, tone: 'green', icon: FiFileText },
+    { value: String(summary.activeDeployments ?? 0), label: 'Active Deployments', change: `${summary.totalVersions ?? 0} versions`, tone: 'blue', icon: FiCheckCircle },
+    { value: String(summary.draftVersions ?? 0), label: 'Draft Versions', change: 'Pending test/approval', tone: 'amber', icon: FiClock },
+    { value: `${summary.acceptanceRate ?? 0}%`, label: 'Test Acceptance Rate', change: `${summary.totalTestRuns ?? 0} total runs`, tone: 'purple', icon: FiTrendingUp },
+  ];
+
+  const recentActivity = analytics?.recentActivity || [];
+
   return (
     <>
-      <PageHeading
-        title="Dashboard"
-        showCopy={false}
-      />
-      <div className={styles.statsGrid}>{dashboardStats.map((item) => <StatCard key={item.label} {...item} />)}</div>
+      <PageHeading title="Dashboard" showCopy={false} />
+      {error && <p style={{ color: '#dc2626', fontSize: 13 }}>{error}</p>}
+      <div className={styles.statsGrid}>
+        {liveStats.map((item) => <StatCard key={item.label} {...item} />)}
+      </div>
       <div className={styles.twoColumnCharts}>
         <Card>
-          <h2>Prompt Performance</h2><p className={styles.cardSubtitle}>Success rate over time</p>
+          <h2>Prompt Performance</h2><p className={styles.cardSubtitle}>Acceptance trend across prompt iterations</p>
           <LineChart />
         </Card>
         <Card>
-          <h2>Prompt Usage</h2><p className={styles.cardSubtitle}>This Month</p>
+          <h2>Prompt Usage</h2><p className={styles.cardSubtitle}>Test runs &amp; deployments</p>
           <BarChart />
         </Card>
       </div>
       <Card className={styles.activityCard}>
-        <h2>Recent Activity</h2>
-        <div className={styles.activityList}>
-          {activities.map((item) => <div key={item.text} className={styles.activityRow}><span className={cx(styles.activityDot, styles[`activity_${item.tone}`])} /><strong>{item.text}</strong><time>{item.time}</time></div>)}
-        </div>
+        <h2>Recent Test &amp; Review Activity</h2>
+        {loading ? (
+          <p className={styles.cardSubtitle}>Loading recent activity...</p>
+        ) : recentActivity.length === 0 ? (
+          <p className={styles.cardSubtitle}>No prompt test runs recorded yet. Visit Testing to run your first test.</p>
+        ) : (
+          <div className={styles.activityList}>
+            {recentActivity.map((item) => (
+              <div key={item.id} className={styles.activityRow}>
+                <span className={cx(styles.activityDot, styles[`activity_${item.status === 'accepted' ? 'green' : item.status === 'rejected' ? 'red' : 'blue'}`])} />
+                <strong>{item.templateName} ({item.scope}) — {item.status} · {item.modelId}</strong>
+                <time>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</time>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
+      <div style={{ marginTop: 16 }}>
+        <ClientTailoredResumesPanel compact />
+      </div>
     </>
   );
 }
@@ -3889,88 +3934,335 @@ function DocumentComparisonView() {
 }
 
 function ClientsPage({ segments }) {
-  const detail = segments[1] === 'maya-patel';
-  return detail ? <ClientDetailPage /> : <ClientListPage />;
+  const clientId = segments[1] || '';
+  return clientId ? <ClientDetailPage clientId={clientId} /> : <ClientListPage />;
 }
 
 function ClientListPage() {
+  const [clientRows, setClientRows] = useState([]);
+  const [prompts, setPrompts] = useState([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [clientsData, promptsData] = await Promise.all([
+          promptEngineerRequest('/api/prompt-engineer/clients'),
+          promptEngineerRequest('/api/prompt-engineer/prompts'),
+        ]);
+        if (active) {
+          setClientRows(clientsData?.clients || []);
+          setPrompts(promptsData?.prompts || promptsData?.templates || []);
+        }
+      } catch (err) {
+        if (active) setError(err.message || 'Unable to load clients.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const promptCountByClient = useMemo(() => {
+    const map = new Map();
+    prompts.forEach((p) => {
+      const cid = p.clientId || p.client_id;
+      if (cid) map.set(cid, (map.get(cid) || 0) + 1);
+    });
+    return map;
+  }, [prompts]);
+
+  const filtered = clientRows.filter((c) =>
+    `${c.fullName || c.name || ''} ${c.email || ''} ${c.plan || ''}`
+      .toLowerCase()
+      .includes(search.toLowerCase())
+  );
+
   return (
     <>
-      <PageHeading
-        title="Clients"
-        showCopy={false}
-      />
+      <PageHeading title="Clients" showCopy={false} />
+      {error && <p style={{ color: '#dc2626', fontSize: 13 }}>{error}</p>}
       <div className={styles.statsGrid}>{[
-        { value: '6', label: 'Total Clients', change: '+12%', tone: 'green', icon: FiBriefcase },
-        { value: '5', label: 'Active Clients', change: '+8%', tone: 'blue', icon: FiUser },
-        { value: '45', label: 'Total Prompt', change: '-3%', tone: 'purple', icon: FiFileText },
-        { value: '28,140', label: 'Total Usage', change: '', tone: 'green', icon: FiTrendingUp },
+        { value: String(clientRows.length), label: 'Total Clients', change: 'Synced from Supabase', tone: 'green', icon: FiBriefcase },
+        { value: String(clientRows.filter((c) => (c.status || 'active') === 'active').length), label: 'Active Clients', change: 'Available for prompts', tone: 'blue', icon: FiUser },
+        { value: String(prompts.filter((p) => p.scope === 'client').length), label: 'Client Prompts', change: 'Custom templates', tone: 'purple', icon: FiFileText },
+        { value: String(prompts.length), label: 'Total Templates', change: 'Global + Client', tone: 'green', icon: FiTrendingUp },
       ].map((item) => <StatCard key={item.label} {...item} />)}</div>
-      <div className={styles.clientToolbar}><label className={styles.searchBox}><FiSearch /><input placeholder="Search prompts..." /></label><button className={styles.filterIcon}><FiFilter /></button><label className={styles.selectBox}><select defaultValue=""><option value="">All</option></select><FiChevronDown /></label></div>
-      <div className={styles.clientTableWrap}><table className={styles.table}><thead><tr><th>CLIENT NAME</th><th>APPLICANT</th><th>CHIEF APPLICANT</th><th>USAGES</th><th>SUCCESS RATE</th></tr></thead><tbody>{clients.map((client) => <tr key={`${client.name}-${client.success}`}><td><Link href="/prompt-engineer/clients/maya-patel" className={styles.clientName}>{client.name}</Link></td><td>{client.applicant}</td><td>{client.chief}</td><td>{client.usages}</td><td>{client.success}</td></tr>)}</tbody></table></div>
+      <div className={styles.clientToolbar}>
+        <label className={styles.searchBox}>
+          <FiSearch />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search clients..."
+          />
+        </label>
+      </div>
+      <div className={styles.clientTableWrap}>
+        {loading ? (
+          <p style={{ padding: 16 }}>Loading clients...</p>
+        ) : (
+          <table className={styles.table}>
+            <thead>
+              <tr><th>CLIENT NAME</th><th>EMAIL</th><th>PLAN</th><th>STATUS</th><th>CUSTOM PROMPTS</th></tr>
+            </thead>
+            <tbody>
+              {filtered.map((client) => (
+                <tr key={client.id}>
+                  <td>
+                    <Link href={`/prompt-engineer/clients/${encodeURIComponent(client.id)}`} className={styles.clientName}>
+                      {client.fullName || client.name || 'Client'}
+                    </Link>
+                  </td>
+                  <td>{client.email || '—'}</td>
+                  <td>{client.plan || 'standard'}</td>
+                  <td><StatusBadge value={client.status || 'active'} /></td>
+                  <td>{promptCountByClient.get(client.id) || 0}</td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr><td colSpan="5">No clients match your search.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
     </>
   );
 }
 
-function ClientDetailPage() {
+function ClientDetailPage({ clientId }) {
+  const [client, setClient] = useState(null);
+  const [prompts, setPrompts] = useState([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [clientsData, promptsData] = await Promise.all([
+          promptEngineerRequest('/api/prompt-engineer/clients'),
+          promptEngineerRequest('/api/prompt-engineer/prompts'),
+        ]);
+        if (active) {
+          const matched = (clientsData?.clients || []).find((c) => String(c.id) === String(clientId)) || null;
+          setClient(matched);
+          const allPrompts = promptsData?.prompts || promptsData?.templates || [];
+          setPrompts(allPrompts.filter((p) => String(p.clientId || p.client_id) === String(clientId)));
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [clientId]);
+
+  const filtered = prompts.filter((p) =>
+    `${p.name || ''} ${p.workflow || ''}`.toLowerCase().includes(search.toLowerCase())
+  );
+
   return (
     <>
-      <PageHeading title="Maya Patel" backHref="/prompt-engineer/clients" actions={<PrimaryButton icon={FiFileText}>New Prompt</PrimaryButton>} />
+      <PageHeading
+        title={client?.fullName || client?.name || 'Client Prompt Library'}
+        backHref="/prompt-engineer/clients"
+        actions={
+          <Link href="/prompt-engineer/prompt-library/client">
+            <PrimaryButton icon={FiFileText}>Manage Client Prompts</PrimaryButton>
+          </Link>
+        }
+      />
       <div className={styles.statsGrid}>{[
-        { value: '12', label: 'Total Prompt', change: '+12%', tone: 'green', icon: FiFileText },
-        { value: '5', label: 'Active Prompts', change: '+8%', tone: 'blue', icon: FiZap },
-        { value: '8,420', label: 'Total Usage', change: '', tone: 'green', icon: FiTrendingUp },
-        { value: '97%', label: 'Success Rate', change: '', tone: 'green', icon: FiZap },
+        { value: String(prompts.length), label: 'Client Prompts', change: 'Custom templates', tone: 'green', icon: FiFileText },
+        { value: String(prompts.filter((p) => p.activeDeployment || p.isDeployed).length), label: 'Deployed', change: 'Live in production', tone: 'blue', icon: FiZap },
+        { value: client?.plan || '—', label: 'Client Plan', change: client?.status || 'active', tone: 'green', icon: FiTrendingUp },
+        { value: client?.email || '—', label: 'Account', change: 'Verified client', tone: 'purple', icon: FiUser },
       ].map((item) => <StatCard key={item.label} {...item} />)}</div>
-      <label className={styles.clientDetailSearch}><FiSearch /><input placeholder="Search clients..." /></label>
-      <div className={styles.clientPromptTable}><div className={styles.clientPromptHeader}><span>CLIENT NAME</span><strong>4 Prompts</strong></div>{clientPrompts.map((prompt) => <div key={`${prompt.title}-${prompt.version}`} className={styles.clientPromptRow}><div><h3>{prompt.title} <small>{prompt.version}</small></h3><div className={styles.tagRow}><span className={styles.typeTag}>Resume</span><StatusBadge value={prompt.status} /></div></div><div className={styles.clientPromptMetrics}><span><strong>320</strong><small>Usage</small></span><span><strong>97%</strong><small>Success</small></span><span><strong>May 24</strong><small>Updated</small></span><SecondaryButton icon={FiEdit3}>Edit</SecondaryButton></div></div>)}</div>
+      <label className={styles.clientDetailSearch}>
+        <FiSearch />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter client prompts..." />
+      </label>
+      <div className={styles.clientPromptTable}>
+        <div className={styles.clientPromptHeader}>
+          <span>CUSTOM PROMPTS</span>
+          <strong>{filtered.length} Prompt{filtered.length === 1 ? '' : 's'}</strong>
+        </div>
+        {loading ? (
+          <p style={{ padding: 16 }}>Loading prompts...</p>
+        ) : filtered.length === 0 ? (
+          <p style={{ padding: 16 }}>No custom prompts assigned to this client yet. Create one in Prompt Library → Client Prompt.</p>
+        ) : (
+          filtered.map((prompt) => (
+            <div key={prompt.id} className={styles.clientPromptRow}>
+              <div>
+                <h3>{prompt.name} <small>v{prompt.latestVersion?.versionNumber || 1}</small></h3>
+                <div className={styles.tagRow}>
+                  <span className={styles.typeTag}>{prompt.workflow || 'tailored_resume'}</span>
+                  <StatusBadge value={prompt.latestVersion?.status || 'draft'} />
+                </div>
+              </div>
+              <div className={styles.clientPromptMetrics}>
+                <Link href="/prompt-engineer/testing">
+                  <SecondaryButton icon={FiEdit3}>Open in Testing</SecondaryButton>
+                </Link>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
     </>
   );
 }
 
 function PerformancePage() {
+  const [analytics, setAnalytics] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await promptEngineerRequest('/api/prompt-engineer/analytics');
+        if (active) setAnalytics(data);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const summary = analytics?.summary || {};
+  const liveTopPrompts = analytics?.topPrompts || [];
+
   return (
     <>
-      <PageHeading
-        title="Performance Analytics"
-        showCopy={false}
-      />
+      <PageHeading title="Performance Analytics" showCopy={false} />
       <div className={styles.statsGrid}>{[
-        { value: '48', label: 'TOTAL PROMPTS', change: '+12%', tone: 'green', icon: FiFileText },
-        { value: '32', label: 'TOTAL SUCCESSFUL PROMPTS', change: '+8%', tone: 'blue', icon: FiCheckCircle },
-        { value: '6', label: 'TOTAL ACTIVE PROMPTS', change: '-3%', tone: 'amber', icon: FiClock },
-        { value: '2', label: 'FAILED PROMPTS', change: '', tone: 'red', icon: FiAlertTriangle },
+        { value: String(summary.totalTemplates ?? 0), label: 'TOTAL PROMPTS', change: `${summary.totalVersions ?? 0} versions`, tone: 'green', icon: FiFileText },
+        { value: `${summary.acceptanceRate ?? 0}%`, label: 'ACCEPTANCE RATE', change: 'Reviewed test runs', tone: 'blue', icon: FiCheckCircle },
+        { value: String(summary.activeDeployments ?? 0), label: 'ACTIVE DEPLOYMENTS', change: 'Live templates', tone: 'amber', icon: FiClock },
+        { value: String(summary.totalTestRuns ?? 0), label: 'TOTAL TEST RUNS', change: 'All recorded tests', tone: 'purple', icon: FiTrendingUp },
       ].map((item) => <StatCard key={item.label} {...item} />)}</div>
-      <Card className={styles.topPrompts}><h2>Top Performing Prompts</h2>{topPrompts.map((prompt) => <div key={`${prompt.name}-${prompt.rank}`} className={styles.topPromptRow}><span className={styles.rankCircle}>{prompt.rank}</span><div><strong>{prompt.name}</strong><small>{prompt.used}</small></div><span><strong>{prompt.rate}</strong><small>Success Rate</small></span></div>)}</Card>
-      <div className={styles.twoColumnCharts}><Card><h2>Prompt Performance</h2><p className={styles.cardSubtitle}>Success rate over time</p><LineChart /></Card><Card><h2>Prompt Usage</h2><p className={styles.cardSubtitle}>This Month</p><BarChart /></Card></div>
-      <Card className={styles.levelCard}><div className={styles.levelTitle}><FiTarget /> Performance Level</div><div className={styles.levelDetails}><span className={styles.goldIcon}>✹</span><div><strong>Gold</strong><small>75% progress to Platinum</small></div><span className={styles.pointsNeeded}><small>Points Needed</small><strong>Gold</strong></span></div><div className={styles.levelTrack}><span /></div><div className={styles.levelLabels}><span>Bronze</span><span>Silver</span><strong>Gold (Current)</strong><span>Platinum</span><span>Diamond</span></div></Card>
+      <Card className={styles.topPrompts}>
+        <h2>Top Performing Prompts</h2>
+        {loading ? (
+          <p className={styles.cardSubtitle}>Loading performance data...</p>
+        ) : liveTopPrompts.length === 0 ? (
+          <p className={styles.cardSubtitle}>No prompt runs recorded yet.</p>
+        ) : (
+          liveTopPrompts.map((prompt, index) => (
+            <div key={prompt.id} className={styles.topPromptRow}>
+              <span className={styles.rankCircle}>{index + 1}</span>
+              <div>
+                <strong>{prompt.name}</strong>
+                <small>{prompt.scope} · {prompt.totalRuns} test run{prompt.totalRuns === 1 ? '' : 's'}</small>
+              </div>
+              <span>
+                <strong>{prompt.successRate}%</strong>
+                <small>Accepted</small>
+              </span>
+            </div>
+          ))
+        )}
+      </Card>
+      <div className={styles.twoColumnCharts}>
+        <Card><h2>Prompt Performance</h2><p className={styles.cardSubtitle}>Success rate over time</p><LineChart /></Card>
+        <Card><h2>Prompt Usage</h2><p className={styles.cardSubtitle}>Monthly volume</p><BarChart /></Card>
+      </div>
     </>
   );
 }
 
-function Toggle({ on = true }) {
-  return <button className={cx(styles.toggle, on && styles.toggleOn)}><span /></button>;
+function Toggle({ on = true, onClick }) {
+  return <button type="button" onClick={onClick} className={cx(styles.toggle, on && styles.toggleOn)}><span /></button>;
 }
 
 function SettingsPage() {
+  const { user, updateProfile, changePassword } = useAuth();
+  const [fullName, setFullName] = useState(user?.name || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [country, setCountry] = useState(user?.country || '');
+  const [timezone, setTimezone] = useState(user?.timezone || '');
+  const [profileNotice, setProfileNotice] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordNotice, setPasswordNotice] = useState('');
+  const [emailNotifications, setEmailNotifications] = useState(user?.emailNotifications ?? true);
+
+  useEffect(() => {
+    setFullName(user?.name || '');
+    setPhone(user?.phone || '');
+    setCountry(user?.country || '');
+    setTimezone(user?.timezone || '');
+    setEmailNotifications(user?.emailNotifications ?? true);
+  }, [user]);
+
+  const handleSaveProfile = async () => {
+    setProfileNotice('');
+    const result = await updateProfile({ name: fullName, phone, country, timezone });
+    setProfileNotice(result.success ? 'Profile updated.' : result.error || 'Could not update profile.');
+  };
+
+  const handleSavePassword = async () => {
+    setPasswordNotice('');
+    if (newPassword !== confirmPassword) {
+      setPasswordNotice('New passwords do not match.');
+      return;
+    }
+    const result = await changePassword({ currentPassword, newPassword });
+    setPasswordNotice(result.success ? 'Password updated.' : result.error || 'Could not update password.');
+    if (result.success) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    }
+  };
+
+  const handleToggleEmail = async () => {
+    const next = !emailNotifications;
+    setEmailNotifications(next);
+    await updateProfile({ emailNotifications: next });
+  };
+
   return (
     <>
-      <PageHeading
-        title="Profile & Settings"
-        showCopy={false}
-      />
+      <PageHeading title="Profile & Settings" showCopy={false} />
       <div className={styles.settingsContainer}>
-        <img src="/images/profile.jpg" alt="Olabanji David" className={styles.profileImage} />
         <h2>Personal Information</h2>
-        <div className={styles.settingsForm}><div className={styles.fullField}><FormInput label="Full Name" value="Olabanji David T." /></div><div className={styles.fullField}><FormInput label="Designation" value="Prompt Engineer" /></div><FormInput label="Email Address" value="banjidhevid216@gmail.com" /><FormInput label="Phone Number" value="+234 811 474 6609" /><FormInput label="Nationality" value="Nigeria" /><FormInput label="State/Province" value="Lagos" /></div>
-        <PrimaryButton className={styles.saveSmall}>Save Changes</PrimaryButton>
+        {profileNotice && <p style={{ color: '#1f56c6', fontSize: 13, fontWeight: 600 }}>{profileNotice}</p>}
+        <div className={styles.settingsForm}>
+          <div className={styles.fullField}>
+            <label className={styles.inputLabel}><span>Full Name</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
+          </div>
+          <div className={styles.fullField}>
+            <label className={styles.inputLabel}><span>Designation</span><input value="Prompt Engineer" readOnly /></label>
+          </div>
+          <label className={styles.inputLabel}><span>Email Address</span><input value={user?.email || ''} readOnly /></label>
+          <label className={styles.inputLabel}><span>Phone Number</span><input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+          <label className={styles.inputLabel}><span>Country</span><input value={country} onChange={(e) => setCountry(e.target.value)} /></label>
+          <label className={styles.inputLabel}><span>Timezone</span><input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
+        </div>
+        <PrimaryButton className={styles.saveSmall} onClick={handleSaveProfile}>Save Changes</PrimaryButton>
         <h2 className={styles.settingsSectionTitle}>Security</h2>
-        <div className={styles.securityFields}><FormInput label="Current Password" value="********" /><FormInput label="New Password" value="********" /><FormInput label="Confirm New Password" value="********" /></div>
-        <PrimaryButton className={styles.saveSmall}>Save Changes</PrimaryButton>
+        {passwordNotice && <p style={{ color: '#1f56c6', fontSize: 13, fontWeight: 600 }}>{passwordNotice}</p>}
+        <div className={styles.securityFields}>
+          <label className={styles.inputLabel}><span>Current Password</span><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></label>
+          <label className={styles.inputLabel}><span>New Password</span><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></label>
+          <label className={styles.inputLabel}><span>Confirm New Password</span><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
+        </div>
+        <PrimaryButton className={styles.saveSmall} onClick={handleSavePassword}>Update Password</PrimaryButton>
         <h2 className={styles.settingsSectionTitle}>Notification Preferences</h2>
-        <div className={styles.notificationList}>{[
-          ['Email Notifications', 'Receive updates via Email', true], ['Deadline Alerts', 'Get notified about upcoming deadlines', true], ['Escalation Notifications', 'Alert on new escalations', true], ['Team Activity', 'Updates on team performance', false],
-        ].map(([title, subtitle, on]) => <div key={title}><span><strong>{title}</strong><small>{subtitle}</small></span><Toggle on={on} /></div>)}</div>
+        <div className={styles.notificationList}>
+          <div>
+            <span><strong>Email Notifications</strong><small>Receive prompt test and deployment updates via email</small></span>
+            <Toggle on={emailNotifications} onClick={handleToggleEmail} />
+          </div>
+        </div>
       </div>
     </>
   );

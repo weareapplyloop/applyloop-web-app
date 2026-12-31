@@ -511,18 +511,53 @@ async function createRequest(
   });
 }
 
+async function withdrawRequest(req, profile, supabase, res) {
+  const jobRequestId = String(req.body?.id || req.body?.jobRequestId || '').trim();
+  if (!jobRequestId) {
+    throw new ApiError(400, 'Job link ID is required.');
+  }
+
+  const { data: existing, error: lookupError } = await supabase
+    .from('client_job_requests')
+    .select('id, status, submitted_by')
+    .eq('id', jobRequestId)
+    .eq('submitted_by', profile.id)
+    .maybeSingle();
+
+  if (lookupError || !existing) {
+    throw new ApiError(404, 'Job link not found.');
+  }
+
+  if (existing.status !== 'new') {
+    throw new ApiError(409, 'Only pending job links that have not been started can be withdrawn.');
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from('client_job_requests')
+    .update({ status: 'withdrawn', updated_at: new Date().toISOString() })
+    .eq('id', existing.id)
+    .select('id, status')
+    .single();
+
+  if (updateError || !updated) {
+    throw new ApiError(500, 'Unable to withdraw job link.');
+  }
+
+  return res.status(200).json({ message: 'Job link withdrawn.', jobRequest: updated });
+}
+
 export default async function handler(
   req,
   res
 ) {
   if (
-    !['GET', 'POST'].includes(
+    !['GET', 'POST', 'PATCH'].includes(
       req.method
     )
   ) {
     res.setHeader(
       'Allow',
-      'GET, POST'
+      'GET, POST, PATCH'
     );
 
     return res.status(405).json({
@@ -538,6 +573,15 @@ export default async function handler(
 
     if (req.method === 'GET') {
       return await listRequests(
+        profile,
+        supabase,
+        res
+      );
+    }
+
+    if (req.method === 'PATCH') {
+      return await withdrawRequest(
+        req,
         profile,
         supabase,
         res

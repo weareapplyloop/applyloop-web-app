@@ -1,8 +1,9 @@
 import { ApiError } from '../../../lib/auth/requireAdmin';
 import { requireClient } from '../../../lib/auth/requireClient';
 import {
-  CLIENT_ONBOARDING_TOTAL,
+  CLIENT_ONBOARDING_MAX_TOTAL,
   CLIENT_TARGET_MARKETS,
+  getOnboardingQuestionsForAnswers,
 } from '../../../shared/config/clientOnboardingQuestions';
 
 const FORM_FIELDS = `
@@ -113,11 +114,11 @@ function validateQuestion(value) {
   if (
     !Number.isInteger(question) ||
     question < 1 ||
-    question > CLIENT_ONBOARDING_TOTAL
+    question > CLIENT_ONBOARDING_MAX_TOTAL
   ) {
     throw new ApiError(
       400,
-      `The current question must be between 1 and ${CLIENT_ONBOARDING_TOTAL}.`
+      `The current question must be between 1 and ${CLIENT_ONBOARDING_MAX_TOTAL}.`
     );
   }
 
@@ -424,6 +425,9 @@ export default async function handler(req, res) {
       .update({
         full_name: fullName,
         phone,
+        ...(finalAnswers.primaryCountry
+          ? { country: String(finalAnswers.primaryCountry).trim() }
+          : {}),
       })
       .eq('id', profile.id);
 
@@ -486,6 +490,8 @@ export default async function handler(req, res) {
       );
     }
 
+    const finalQuestions = getOnboardingQuestionsForAnswers(finalAnswers);
+
     const {
       data: submittedForm,
       error: submitError,
@@ -493,7 +499,7 @@ export default async function handler(req, res) {
       .from('client_onboarding_forms')
       .update({
         answers: finalAnswers,
-        current_question: CLIENT_ONBOARDING_TOTAL,
+        current_question: finalQuestions.length,
         status: 'submitted',
         started_at:
           form.started_at || now,

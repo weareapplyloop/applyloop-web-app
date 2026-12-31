@@ -10,6 +10,7 @@ import {
   FiLink,
   FiLogOut,
   FiMenu,
+  FiMessageSquare,
   FiSearch,
   FiSettings,
   FiTrendingUp,
@@ -64,6 +65,7 @@ function formatNotificationDate(value) {
 const pageMeta = {
   '/dashboard': ['Dashboard', 'Track applications, monitor progress, and stay in control of your job search.'],
   '/job-links': ['Job Links', 'Send job links and track application progress.'],
+  '/messages': ['Messages', 'Chat directly with your matched ApplyLoop Applicant.'],
   '/growth': ['Career Growth', 'Build job-ready skills with a personalized learning plan.'],
   '/billing': ['Billing & Subscription', 'Manage your plan, billing history, and application volume.'],
   '/settings': ['Settings', 'Update your profile, work preferences, and account details.'],
@@ -145,22 +147,32 @@ export default function DashboardLayout({
       tour: 'home-nav',
     },
     ...(!isClientPreview
-      ? [{
-          icon: FiLink,
-          label: 'Job Links',
-          href: '/job-links',
-        }]
+      ? [
+          {
+            icon: FiLink,
+            label: 'Job Links',
+            href: '/job-links',
+          },
+          {
+            icon: FiMessageSquare,
+            label: 'Messages',
+            href: '/messages',
+          },
+        ]
       : []),
     {
       icon: FiCreditCard,
       label: 'Billing & Subscription',
       href: '/billing',
+      disabled: true,
+      badge: 'v2',
     },
     {
       icon: FiTrendingUp,
       label: 'Growth',
       href: '/growth',
-      tour: 'growth-nav',
+      disabled: true,
+      badge: 'v2',
     },
     {
       icon: FiSettings,
@@ -696,7 +708,28 @@ export default function DashboardLayout({
         </div>
 
         <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
-          {navItems.map(({ icon: Icon, label, href, tour }) => {
+          {navItems.map(({ icon: Icon, label, href, tour, disabled, badge }) => {
+            if (disabled) {
+              return (
+                <div
+                  key={href}
+                  aria-disabled="true"
+                  title={`${label} is coming in v2`}
+                  className="flex cursor-not-allowed items-center justify-between gap-2 rounded-xl px-4 py-3.5 text-sm font-semibold text-slate-400 opacity-60 select-none"
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-5 w-5" />
+                    <span>{label}</span>
+                  </span>
+                  {badge && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      {badge}
+                    </span>
+                  )}
+                </div>
+              );
+            }
+
             const active =
               router.pathname === href ||
               (

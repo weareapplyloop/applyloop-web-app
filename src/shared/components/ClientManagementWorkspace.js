@@ -27,6 +27,11 @@ import {
 } from 'react-icons/fi';
 import PasswordResetConfirmationModal from './PasswordResetConfirmationModal';
 import SubscriptionOperationsPanel from './SubscriptionOperationsPanel';
+import OnboardingImportModal from './OnboardingImportModal';
+import ClientArtifactsModal from './ClientArtifactsModal';
+import AdminResumeTailorModal from './AdminResumeTailorModal';
+import ClientChangeFlagsBanner from './ClientChangeFlagsBanner';
+import { parseClientSheetInput } from '../../lib/clients/parseClientSheetRow';
 import { HiOutlineUserGroup } from 'react-icons/hi';
 import { createClient } from '../../lib/supabase/client';
 import {
@@ -2031,6 +2036,29 @@ export default function ClientManagementWorkspace({
     useState('all');
 
   const [activeModal, setActiveModal] = useState(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [artifactsClient, setArtifactsClient] = useState(null);
+  const [tailorResumeClient, setTailorResumeClient] = useState(null);
+  const [copiedWelcome, setCopiedWelcome] = useState(false);
+  const [pastedRowText, setPastedRowText] = useState('');
+  const [prefilledRow, setPrefilledRow] = useState(null);
+  const [pasteNotice, setPasteNotice] = useState('');
+
+  const applyPastedRow = (raw) => {
+    const text = String(raw || '').trim();
+    if (!text) return;
+    const parsedList = parseClientSheetInput(text);
+    if (!parsedList.length) {
+      setPasteNotice('Could not detect client details. Paste a full row copied from Google Sheets.');
+      return;
+    }
+    const row = parsedList[0];
+    setPrefilledRow(row);
+    setFormKey((k) => k + 1);
+    setPasteNotice(
+      `Auto-filled ${row.fullName || row.email} (${row.plan}) — review fields below and click Create Client.`
+    );
+  };
   const [selectedClient, setSelectedClient] =
     useState(null);
   const [priorityChoice, setPriorityChoice] =
@@ -2606,16 +2634,14 @@ export default function ClientManagementWorkspace({
         );
       }
 
-      if (!(resume instanceof File) || resume.size === 0) {
-        throw new Error(
-          'Please attach the client resume.'
-        );
-      }
-
-      if (resume.size > MAX_RESUME_SIZE) {
+      if (resume instanceof File && resume.size > MAX_RESUME_SIZE) {
         throw new Error(
           'The resume must not exceed 10 MB.'
         );
+      }
+
+      if (resume instanceof File && resume.size === 0) {
+        formData.delete('resume');
       }
 
       const accessToken = await getAccessToken();
@@ -2891,15 +2917,30 @@ export default function ClientManagementWorkspace({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="shine-button inline-flex items-center justify-center gap-2 rounded-[14px] bg-gradient-to-r from-blue-700 to-blue-500 px-6 py-3 text-sm font-semibold text-white shadow-lg"
-          >
-            <FiPlus className="h-4 w-4" />
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-[14px] border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              <FiUploadCloud className="h-4 w-4" />
+              <span>Sync Google Sheet / Bulk Onboard</span>
+            </button>
 
-            <ShineText>Add New Client</ShineText>
-          </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="shine-button inline-flex items-center justify-center gap-2 rounded-[14px] bg-gradient-to-r from-blue-700 to-blue-500 px-6 py-3 text-sm font-semibold text-white shadow-lg"
+            >
+              <FiPlus className="h-4 w-4" />
+
+              <ShineText>Add New Client</ShineText>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <ClientChangeFlagsBanner compact />
         </div>
 
         <div className="mt-9 overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -3203,44 +3244,69 @@ export default function ClientManagementWorkspace({
                             {formatValue(client.planPrice)}
                           </td>
 
-                          <td className="max-w-[210px] px-5 py-4">
-                            {client.hasResume ? (
-                              <div>
+                          <td className="max-w-[230px] px-5 py-4">
+                            <div className="space-y-1.5">
+                              {client.hasResume ? (
                                 <p
-                                  title={
-                                    client.resumeFilename
-                                  }
+                                  title={client.resumeFilename}
                                   className="truncate text-xs font-medium text-slate-600"
                                 >
-                                  {client.resumeFilename}
+                                  Orig: {client.resumeFilename}
                                 </p>
+                              ) : (
+                                <span className="block text-xs text-slate-400">
+                                  No original resume
+                                </span>
+                              )}
 
+                              {client.hasTailoredResume && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                    {client.tailoredResumeUrl ? 'Tailored Link Ready' : 'Tailored Template Ready'}
+                                  </span>
+                                  {client.tailoredResumeUrl && (
+                                    <a
+                                      href={client.tailoredResumeUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-[11px] font-bold text-[#1E50C3] hover:underline"
+                                    >
+                                      Open ↗
+                                    </a>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {client.hasResume && (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadResume(client)}
+                                    disabled={downloadingClientId === client.id}
+                                    className="shine-button inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                  >
+                                    <FiDownload className="h-3 w-3" />
+                                    <span>
+                                      {downloadingClientId === client.id
+                                        ? '...'
+                                        : 'Original'}
+                                    </span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    downloadResume(client)
-                                  }
-                                  disabled={
-                                    downloadingClientId ===
-                                    client.id
-                                  }
-                                  className="shine-button mt-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                  onClick={() => setTailorResumeClient(client)}
+                                  className="shine-button inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
                                 >
-                                  <FiDownload className="h-3.5 w-3.5" />
-
-                                  <ShineText dark>
-                                    {downloadingClientId ===
-                                    client.id
-                                      ? 'Downloading...'
-                                      : 'Download'}
-                                  </ShineText>
+                                  <FiFileText className="h-3 w-3" />
+                                  <span>
+                                    {client.hasTailoredResume
+                                      ? 'Tailored Studio'
+                                      : 'Tailor / Upload'}
+                                  </span>
                                 </button>
                               </div>
-                            ) : (
-                              <span className="text-sm text-slate-400">
-                                No resume
-                              </span>
-                            )}
+                            </div>
                           </td>
 
                           <td className="px-5 py-4">
@@ -3551,6 +3617,24 @@ export default function ClientManagementWorkspace({
                   ? 'Copied'
                   : 'Copy Email'}
               </ShineText>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setArtifactsClient(selectedClient)}
+              className="shine-button inline-flex items-center justify-center gap-2 rounded-[14px] border border-blue-200 bg-blue-50 px-5 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              <FiFileText />
+              <span>Artifacts &amp; Welcome Email</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTailorResumeClient(selectedClient)}
+              className="shine-button inline-flex items-center justify-center gap-2 rounded-[14px] border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+            >
+              <FiFileText />
+              <span>Tailor / Manage Resumes</span>
             </button>
 
             {selectedClient.hasResume && (
@@ -4020,6 +4104,39 @@ export default function ClientManagementWorkspace({
                     {credentials.temporaryPassword}
                   </p>
                 </div>
+
+                {credentials.welcomeMessage && (
+                  <div className="mt-5 border-t border-slate-200 pt-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Auto-Generated Welcome Email &amp; Client Artifacts
+                      </p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(credentials.welcomeMessage);
+                            setCopiedWelcome(true);
+                            setCredentialsSaved(true);
+                            window.setTimeout(() => setCopiedWelcome(false), 2200);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        {copiedWelcome ? <FiCheckCircle /> : <FiCopy />}
+                        {copiedWelcome ? 'Welcome Message Copied' : 'Copy Welcome Email'}
+                      </button>
+                    </div>
+                    <textarea
+                      readOnly
+                      rows={9}
+                      value={credentials.welcomeMessage}
+                      className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700 outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               {!credentialsSaved && (
@@ -4095,6 +4212,50 @@ export default function ClientManagementWorkspace({
                 </div>
               )}
 
+              <div className="mb-6 rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                      Quick Paste from Google Sheet Row
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Paste a copied row from your intake sheet to auto-fill client details, folders, tracking sheet, plan, and job preferences.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => applyPastedRow(pastedRowText)}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Auto-Fill Form
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={pastedRowText}
+                  onChange={(e) => setPastedRowText(e.target.value)}
+                  onPaste={(e) => {
+                    const clip = e.clipboardData?.getData('text');
+                    if (clip && (clip.includes('\t') || clip.includes('@'))) {
+                      window.setTimeout(() => applyPastedRow(clip), 0);
+                    }
+                  }}
+                  placeholder="Paste a row from Google Sheets here (e.g., 12/27/2026 ... olatifede@gmail.com David Olatifede ...)"
+                  className="mt-2.5 w-full rounded-xl border border-blue-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-blue-500"
+                />
+                {pasteNotice && (
+                  <p className="mt-2 text-xs font-semibold text-blue-800">{pasteNotice}</p>
+                )}
+              </div>
+
+              {prefilledRow?.onboardingAnswers && (
+                <input
+                  type="hidden"
+                  name="onboardingAnswersJson"
+                  value={JSON.stringify(prefilledRow.onboardingAnswers)}
+                />
+              )}
+
               <div className="grid gap-5 sm:grid-cols-2">
                 <label className="text-sm font-semibold text-slate-700">
                   Client name
@@ -4107,6 +4268,7 @@ export default function ClientManagementWorkspace({
                     name="fullName"
                     required
                     maxLength={120}
+                    defaultValue={prefilledRow?.fullName || ''}
                     placeholder="Enter full name"
                     className={inputClassName}
                   />
@@ -4123,6 +4285,7 @@ export default function ClientManagementWorkspace({
                     name="email"
                     required
                     maxLength={254}
+                    defaultValue={prefilledRow?.email || ''}
                     placeholder="client@example.com"
                     className={inputClassName}
                   />
@@ -4135,6 +4298,7 @@ export default function ClientManagementWorkspace({
                     type="tel"
                     name="phone"
                     maxLength={30}
+                    defaultValue={prefilledRow?.phone || ''}
                     placeholder="+1 555 000 0000"
                     className={inputClassName}
                   />
@@ -4143,6 +4307,7 @@ export default function ClientManagementWorkspace({
                 <CustomSelect
                   label="Gender"
                   name="gender"
+                  defaultValue={prefilledRow?.gender || ''}
                   placeholder="Select gender"
                   options={genderOptions}
                 />
@@ -4151,6 +4316,7 @@ export default function ClientManagementWorkspace({
                   label="Subscription plan"
                   name="plan"
                   required
+                  defaultValue={prefilledRow?.plan || ''}
                   placeholder="Select a plan"
                   options={CLIENT_PLAN_OPTIONS.map(
                     (plan) => ({
@@ -4180,6 +4346,7 @@ export default function ClientManagementWorkspace({
                   <input
                     type="url"
                     name="portfolioUrl"
+                    defaultValue={prefilledRow?.portfolioUrl || ''}
                     placeholder="https://portfolio.com"
                     className={inputClassName}
                   />
@@ -4191,25 +4358,70 @@ export default function ClientManagementWorkspace({
                   <input
                     type="url"
                     name="linkedinUrl"
+                    defaultValue={prefilledRow?.linkedinUrl || ''}
                     placeholder="https://linkedin.com/in/..."
+                    className={inputClassName}
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
+                  📁 Main Client Folder (Google Drive URL)
+
+                  <input
+                    type="url"
+                    name="mainFolderUrl"
+                    defaultValue={prefilledRow?.mainFolderUrl || ''}
+                    placeholder="https://drive.google.com/drive/folders/..."
+                    className={inputClassName}
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700">
+                  📄 Resume Folder (Google Drive URL)
+
+                  <input
+                    type="url"
+                    name="resumeFolderUrl"
+                    defaultValue={prefilledRow?.resumeFolderUrl || ''}
+                    placeholder="https://drive.google.com/drive/folders/..."
+                    className={inputClassName}
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700">
+                  📊 Application Tracking Sheet (Google Sheet URL)
+
+                  <input
+                    type="url"
+                    name="trackingSheetUrl"
+                    defaultValue={prefilledRow?.trackingSheetUrl || ''}
+                    placeholder="https://docs.google.com/spreadsheets/d/..."
                     className={inputClassName}
                   />
                 </label>
               </div>
 
+              <label className="mt-5 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  name="autoAssignApplicant"
+                  value="true"
+                  defaultChecked
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+                <span>Auto-assign this client to the available Applicant with the lightest workload</span>
+              </label>
+
               <div className="mt-5">
                 <label className="text-sm font-semibold text-slate-700">
-                  Resume
-                  <span className="ml-1 text-red-500">
-                    *
-                  </span>
+                  Resume (Optional — or use Resume Folder link above)
 
                   <span className="mt-2 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center transition-all duration-200 hover:border-blue-400 hover:bg-blue-50">
                     <FiUploadCloud className="h-8 w-8 text-blue-600" />
 
                     <span className="mt-3 text-sm font-semibold text-slate-800">
                       {selectedFileName ||
-                        'Choose the client resume'}
+                        'Choose the client resume (optional)'}
                     </span>
 
                     <span className="mt-1 text-xs text-slate-500">
@@ -4219,7 +4431,6 @@ export default function ClientManagementWorkspace({
                     <input
                       type="file"
                       name="resume"
-                      required
                       accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                       className="sr-only"
                       onChange={(event) => {
@@ -4241,6 +4452,7 @@ export default function ClientManagementWorkspace({
                     name="notes"
                     rows={4}
                     maxLength={2000}
+                    defaultValue={prefilledRow?.notes || ''}
                     placeholder="Add any onboarding details or instructions."
                     className={`${inputClassName} resize-y`}
                   />
@@ -4275,6 +4487,34 @@ export default function ClientManagementWorkspace({
           )}
         </ModalShell>
       )}
+
+      <OnboardingImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        getAccessToken={getAccessToken}
+        onImported={() => {
+          loadClients();
+        }}
+      />
+
+      <ClientArtifactsModal
+        open={Boolean(artifactsClient)}
+        client={artifactsClient}
+        onClose={() => setArtifactsClient(null)}
+        getAccessToken={getAccessToken}
+        onSaved={() => {
+          loadClients();
+        }}
+      />
+
+      <AdminResumeTailorModal
+        open={Boolean(tailorResumeClient)}
+        client={tailorResumeClient}
+        onClose={() => setTailorResumeClient(null)}
+        onUpdated={() => {
+          loadClients();
+        }}
+      />
 
       <style jsx global>{`
         .shine-button {

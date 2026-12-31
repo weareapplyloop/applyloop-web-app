@@ -31,7 +31,9 @@ import { useEffect, useState, useRef } from 'react';
 import { FiPlus, FiX, FiChevronDown, FiEye, FiEyeOff } from 'react-icons/fi';
 import SEO from '../shared/components/SEO';
 import DashboardLayout from '../shared/components/DashboardLayout';
+import ApplyLoopResumePreview from '../shared/components/ApplyLoopResumePreview';
 import { createClient } from '../lib/supabase/client';
+import { useAuth } from '../shared/context/AuthContext';
 import {
   CLIENT_TARGET_MARKETS,
 } from '../shared/config/clientOnboardingQuestions';
@@ -391,7 +393,15 @@ function calculateApplicationNumbers(
 }
 
 export default function Settings() {
+  const { user, changePassword, updateProfile: updateAuthProfile, refreshUserProfile } = useAuth();
   const [activeTab, setActiveTab] = useState('Basic Information');
+  const [tourStatus, setTourStatus] = useState('');
+  const [notifStatus, setNotifStatus] = useState('');
+  const [newLoginEmail, setNewLoginEmail] = useState('');
+  const [emailChangePassword, setEmailChangePassword] = useState('');
+  const [isUpdatingEmail, setIsUpdatingEmail] = useState(false);
+  const [emailChangeError, setEmailChangeError] = useState('');
+  const [emailChangeMessage, setEmailChangeMessage] = useState('');
 
   // ── Tab 1: Basic Information State ──
   // TODO(Backend): Replace with useEffect + applyLoopApi.users.getProfile()
@@ -424,7 +434,16 @@ export default function Settings() {
     useState({
       hasResume: false,
       filename: '',
+      hasTailoredResume: false,
+      tailoredFilename: '',
+      tailoredUrl: '',
+      tailoredExternalUrl: '',
+      tailoredResumeJson: null,
+      tailoredResumeText: '',
+      tailoredUpdatedAt: null,
     });
+  const [showTailoredPreview, setShowTailoredPreview] = useState(false);
+  const [clientAccessToken, setClientAccessToken] = useState('');
 
   const [
     isUploadingResume,
@@ -610,13 +629,17 @@ export default function Settings() {
           return;
         }
 
+        setClientAccessToken(accessToken);
         setResume({
-          hasResume:
-            Boolean(
-              data.hasResume
-            ),
-          filename:
-            data.filename || '',
+          hasResume: Boolean(data.hasResume),
+          filename: data.filename || '',
+          hasTailoredResume: Boolean(data.hasTailoredResume),
+          tailoredFilename: data.tailoredFilename || '',
+          tailoredUrl: data.tailoredUrl || '',
+          tailoredExternalUrl: data.tailoredExternalUrl || '',
+          tailoredResumeJson: data.tailoredResumeJson || null,
+          tailoredResumeText: data.tailoredResumeText || '',
+          tailoredUpdatedAt: data.tailoredUpdatedAt || null,
         });
       } catch (error) {
         if (active) {
@@ -847,12 +870,13 @@ export default function Settings() {
           );
         }
 
-        setResume({
+        setResume((prev) => ({
+          ...prev,
           hasResume: true,
           filename:
             data.filename ||
             file.name,
-        });
+        }));
 
         setResumeMessage(
           data.message ||
@@ -1169,78 +1193,149 @@ export default function Settings() {
                     </div>
                   )}
 
-                  <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900/40 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                        Current Resume
-                      </p>
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    {/* Original Resume */}
+                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900/40">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                          Original Resume
+                        </p>
 
-                      <p className="mt-1 break-all text-sm font-semibold text-gray-900 dark:text-gray-100">
-                        {resume.hasResume
-                          ? resume.filename
-                          : 'No resume uploaded'}
-                      </p>
+                        <p className="mt-1 break-all text-sm font-semibold text-gray-900 dark:text-gray-100">
+                          {resume.hasResume
+                            ? resume.filename
+                            : 'No original resume uploaded'}
+                        </p>
 
-                      <p className="mt-1 text-xs text-gray-500">
-                        PDF, DOC, or DOCX. Maximum 10 MB.
-                      </p>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Your uploaded source resume (PDF, DOC, or DOCX · max 10 MB).
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2.5">
+                        {resume.hasResume && (
+                          <button
+                            type="button"
+                            onClick={viewResume}
+                            disabled={isUploadingResume}
+                            className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                          >
+                            View Original
+                          </button>
+                        )}
+
+                        <label
+                          className={`inline-flex items-center justify-center rounded-xl border border-[#1E50C3] px-4 py-2 text-xs font-semibold text-[#1E50C3] transition-colors ${
+                            isUploadingResume
+                              ? 'cursor-not-allowed opacity-50'
+                              : 'cursor-pointer hover:bg-blue-50'
+                          }`}
+                        >
+                          <input
+                            type="file"
+                            accept=".pdf,.doc,.docx"
+                            disabled={isUploadingResume}
+                            className="hidden"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (file) {
+                                uploadResume(file);
+                              }
+                              event.target.value = '';
+                            }}
+                          />
+
+                          {isUploadingResume
+                            ? 'Uploading...'
+                            : resume.hasResume
+                              ? 'Replace Original'
+                              : 'Upload Original'}
+                        </label>
+                      </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap gap-3">
-                      {resume.hasResume && (
-                        <button
-                          type="button"
-                          onClick={viewResume}
-                          disabled={
-                            isUploadingResume
-                          }
-                          className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-                        >
-                          View Resume
-                        </button>
+                    {/* Tailored Resume (ApplyLoop Master Template) */}
+                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50/50 p-5 dark:border-blue-800 dark:bg-blue-950/20">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-[#1E50C3]">
+                            Tailored Master Resume
+                          </p>
+                          {resume.hasTailoredResume && (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              Active
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 break-all text-sm font-semibold text-gray-900 dark:text-gray-100">
+                          {resume.hasTailoredResume
+                            ? resume.tailoredFilename ||
+                              (resume.tailoredExternalUrl
+                                ? 'Tailored Resume Link Ready'
+                                : 'ApplyLoop Formatted Resume (.docx)')
+                            : 'Being prepared by the ApplyLoop team'}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          {resume.tailoredUpdatedAt
+                            ? `Updated ${new Date(resume.tailoredUpdatedAt).toLocaleString()}`
+                            : 'Formatted in ApplyLoop’s standard recruiter template.'}
+                        </p>
+                      </div>
+
+                      {resume.hasTailoredResume && (
+                        <div className="flex flex-wrap gap-2.5">
+                          {resume.tailoredExternalUrl && (
+                            <a
+                              href={resume.tailoredExternalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center rounded-xl bg-[#1E50C3] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1A45A7]"
+                            >
+                              Open Tailored Resume ↗
+                            </a>
+                          )}
+                          {(resume.tailoredResumeJson || resume.tailoredResumeText) && (
+                            <button
+                              type="button"
+                              onClick={() => setShowTailoredPreview((open) => !open)}
+                              className="rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-semibold text-[#1E50C3] transition-colors hover:bg-blue-50"
+                            >
+                              {showTailoredPreview ? 'Hide Preview' : 'Preview Template'}
+                            </button>
+                          )}
+                          {resume.tailoredUrl && (
+                            <a
+                              href={resume.tailoredUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-semibold text-[#1E50C3] hover:bg-blue-50"
+                            >
+                              Download File
+                            </a>
+                          )}
+                        </div>
                       )}
-
-                      <label
-                        className={`inline-flex items-center justify-center rounded-xl border border-[#1E50C3] px-4 py-2.5 text-sm font-semibold text-[#1E50C3] transition-colors ${
-                          isUploadingResume
-                            ? 'cursor-not-allowed opacity-50'
-                            : 'cursor-pointer hover:bg-blue-50'
-                        }`}
-                      >
-                        <input
-                          type="file"
-                          accept=".pdf,.doc,.docx"
-                          disabled={
-                            isUploadingResume
-                          }
-                          className="hidden"
-                          onChange={(
-                            event
-                          ) => {
-                            const file =
-                              event
-                                .target
-                                .files?.[0];
-
-                            if (file) {
-                              uploadResume(
-                                file
-                              );
-                            }
-
-                            event.target.value =
-                              '';
-                          }}
-                        />
-
-                        {isUploadingResume
-                          ? 'Uploading...'
-                          : resume.hasResume
-                            ? 'Replace Resume'
-                            : 'Upload Resume'}
-                      </label>
                     </div>
                   </div>
+
+                  {showTailoredPreview && resume.hasTailoredResume && (
+                    <div className="mt-5 rounded-2xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40">
+                      <ApplyLoopResumePreview
+                        templateData={resume.tailoredResumeJson}
+                        resumeText={resume.tailoredResumeText}
+                        clientInfo={{
+                          fullName: profile.fullName,
+                          email: profile.email,
+                          phone: profile.phone,
+                          linkedinUrl: profile.linkedinUrl,
+                        }}
+                        accessToken={clientAccessToken}
+                        fileNameBase={`${profile.fullName || 'Client'}-ApplyLoop-Tailored`}
+                      />
+                    </div>
+                  )}
                 </div>
 
 
@@ -1970,6 +2065,39 @@ export default function Settings() {
 
               <div>
                 <label className="block text-xs font-semibold text-gray-900 dark:text-gray-300 mb-2">
+                  Target Job Markets
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {CLIENT_TARGET_MARKETS.map((market) => {
+                    const selected = targetMarkets.includes(market);
+                    return (
+                      <button
+                        key={market}
+                        type="button"
+                        disabled={!isEditingWorkAuthorization}
+                        onClick={() => {
+                          if (!isEditingWorkAuthorization) return;
+                          setTargetMarkets((prev) =>
+                            prev.includes(market)
+                              ? prev.filter((item) => item !== market)
+                              : [...prev, market]
+                          );
+                        }}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all ${
+                          selected
+                            ? 'border-[#1E50C3] bg-blue-50 text-[#1E50C3]'
+                            : 'border-gray-200 bg-white text-gray-700 hover:border-blue-200'
+                        } disabled:cursor-not-allowed disabled:opacity-70`}
+                      >
+                        {market}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-900 dark:text-gray-300 mb-2">
                   Will you now or in the future require sponsorship?
                 </label>
 
@@ -2112,6 +2240,115 @@ export default function Settings() {
           {activeTab === 'Password & Security' && (
             <div className="max-w-4xl space-y-12 animate-fadeIn">
 
+              {/* Update Login Email / Username Form */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setEmailChangeError('');
+                  setEmailChangeMessage('');
+
+                  if (!newLoginEmail.trim()) {
+                    setEmailChangeError('Enter your new email/username.');
+                    return;
+                  }
+                  if (!emailChangePassword) {
+                    setEmailChangeError('Enter your current password to confirm.');
+                    return;
+                  }
+
+                  setIsUpdatingEmail(true);
+                  try {
+                    const token = await getAccessToken();
+                    const res = await fetch('/api/client/credentials', {
+                      method: 'PATCH',
+                      headers: {
+                        Authorization: `Bearer ${token}`,
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify({
+                        newEmail: newLoginEmail.trim(),
+                        currentPassword: emailChangePassword,
+                      }),
+                    });
+                    const payload = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      throw new Error(payload.error || 'Unable to update login email.');
+                    }
+                    setEmailChangeMessage(payload.message || 'Login email updated.');
+                    setProfile((prev) => ({ ...prev, email: payload.email || newLoginEmail.trim() }));
+                    setNewLoginEmail('');
+                    setEmailChangePassword('');
+                    if (refreshUserProfile) {
+                      await refreshUserProfile().catch(() => {});
+                    }
+                  } catch (err) {
+                    setEmailChangeError(err.message || 'Unable to update login email.');
+                  } finally {
+                    setIsUpdatingEmail(false);
+                  }
+                }}
+                className="space-y-4 pb-8 border-b border-gray-100 dark:border-gray-700"
+              >
+                <div>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                    Change Login Email / Username
+                  </h3>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Current login email: <strong className="text-gray-800 dark:text-gray-200">{user?.email || profile.email}</strong>
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="newLoginEmail" className="block text-xs font-semibold text-gray-900 dark:text-gray-300 mb-2">
+                      New Email / Username
+                    </label>
+                    <input
+                      id="newLoginEmail"
+                      type="email"
+                      value={newLoginEmail}
+                      onChange={(e) => setNewLoginEmail(e.target.value)}
+                      placeholder="your-new-email@example.com"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="emailChangePassword" className="block text-xs font-semibold text-gray-900 dark:text-gray-300 mb-2">
+                      Current Password (to confirm)
+                    </label>
+                    <input
+                      id="emailChangePassword"
+                      type="password"
+                      value={emailChangePassword}
+                      onChange={(e) => setEmailChangePassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                {emailChangeError && (
+                  <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600 font-medium">
+                    {emailChangeError}
+                  </div>
+                )}
+                {emailChangeMessage && (
+                  <div className="rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-sm text-green-700 font-medium">
+                    {emailChangeMessage}
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isUpdatingEmail}
+                    className="inline-flex min-w-[165px] items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-[#1E50C3] hover:bg-[#1A45A7] rounded-xl transition-all disabled:opacity-60"
+                  >
+                    {isUpdatingEmail ? 'Updating...' : 'Update Login Email'}
+                  </button>
+                </div>
+              </form>
+
               {/* Update Password Form */}
               <form
                 onSubmit={async (e) => {
@@ -2150,16 +2387,15 @@ export default function Settings() {
                   setIsUpdatingPassword(true);
 
                   try {
-                    const supabase = createClient();
+                    const result = await changePassword({
+                      currentPassword,
+                      newPassword,
+                    });
 
-                    const { error } =
-                      await supabase.auth.updateUser({
-                        password: newPassword,
-                        current_password: currentPassword,
-                      });
-
-                    if (error) {
-                      throw error;
+                    if (!result?.success) {
+                      throw new Error(
+                        result?.error || 'Unable to update your password.'
+                      );
                     }
 
                     setCurrentPassword('');
@@ -2294,6 +2530,71 @@ export default function Settings() {
                 </div>
               </form>
 
+              {/* ── Notification Preferences & Guided Tour ── */}
+              <div className="pt-8 border-t border-gray-100 dark:border-gray-700 space-y-5">
+                <div>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                    Notifications & Guided Tour
+                  </h3>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Manage your workspace notifications or replay the onboarding product tour.
+                  </p>
+                </div>
+
+                {notifStatus && (
+                  <p className="text-sm font-medium text-[#1E50C3]">{notifStatus}</p>
+                )}
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-gray-100 bg-gray-50/60 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">Email notifications</p>
+                    <p className="text-xs text-gray-500">Receive application and subscription updates.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(user?.emailNotifications ?? true)}
+                    onChange={async (e) => {
+                      setNotifStatus('');
+                      const res = await updateAuthProfile({ emailNotifications: e.target.checked });
+                      setNotifStatus(res.success ? 'Notification preference saved.' : res.error || 'Could not save preference.');
+                    }}
+                    className="h-4 w-4 rounded border-gray-300 text-[#1E50C3] focus:ring-[#1E50C3]"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-gray-100 bg-gray-50/60 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">Workspace Product Tour</p>
+                    <p className="text-xs text-gray-500">Replay the walkthrough on your Dashboard.</p>
+                    {tourStatus && <p className="mt-1 text-xs font-medium text-[#1E50C3]">{tourStatus}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setTourStatus('');
+                      try {
+                        const token = await getAccessToken();
+                        const res = await fetch('/api/client/tutorial', {
+                          method: 'PATCH',
+                          headers: {
+                            Authorization: `Bearer ${token}`,
+                            'Content-Type': 'application/json',
+                          },
+                          body: JSON.stringify({ action: 'reset' }),
+                        });
+                        if (!res.ok) throw new Error('Unable to reset tour.');
+                        setTourStatus('Tour reset! Visit Dashboard to replay it.');
+                      } catch (err) {
+                        setTourStatus(err.message || 'Unable to reset tour.');
+                      }
+                    }}
+                    className="px-4 py-2 text-xs font-semibold text-[#1E50C3] bg-white border border-[#1E50C3] rounded-xl hover:bg-blue-50 transition-all"
+                  >
+                    Replay Product Tour
+                  </button>
+                </div>
+              </div>
+
               {/* ── Delete Account Section ── */}
               <div className="pt-8 border-t border-gray-100 dark:border-gray-700">
                 <h3 className="text-base font-bold text-gray-900 dark:text-white mb-2">Delete Account</h3>
@@ -2344,8 +2645,7 @@ export default function Settings() {
                   <button
                     type="button"
                     onClick={() => {
-                      // TODO(Backend): Open support channel or navigate to /support
-                      window.open('mailto:support@applyloop.com', '_blank');
+                      window.location.href = '/support';
                     }}
                     className="px-6 py-2.5 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-all dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-700"
                   >

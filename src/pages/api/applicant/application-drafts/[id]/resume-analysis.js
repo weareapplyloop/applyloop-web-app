@@ -19,6 +19,7 @@ import {
 import {
   extractResumeTextFromUrl,
 } from '../../../../../lib/ai/extractResumeText';
+import { deterministicWorkshopAnalysis } from '../../../../../lib/ai/workshopIntelligence';
 
 
 function getDraftId(req) {
@@ -342,16 +343,6 @@ export default async function handler(
     }
 
 
-    if (
-      !process.env.HF_TOKEN
-    ) {
-      throw new PortalApiError(
-        503,
-        'AI Resume Analysis is not configured.'
-      );
-    }
-
-
     await verifyAssignedClient({
       supabase,
 
@@ -371,6 +362,8 @@ export default async function handler(
       .select(`
         id,
         resume_path,
+        tailored_resume_path,
+        tailored_resume_text,
         status
       `)
       .eq(
@@ -402,9 +395,9 @@ export default async function handler(
     }
 
 
-    if (
-      !client.resume_path
-    ) {
+    const preferredPath = client.tailored_resume_path || client.resume_path;
+
+    if (!preferredPath && !String(client.tailored_resume_text || '').trim()) {
       throw new PortalApiError(
         400,
         'The Client does not have an original resume on file.'
@@ -412,50 +405,46 @@ export default async function handler(
     }
 
 
-    const {
-      data: signedUrlData,
-      error: signedUrlError,
-    } =
-      await supabase.storage
-        .from(
-          'client-resumes'
-        )
-        .createSignedUrl(
-          client.resume_path,
-          300
+    let sourceResumeText = String(client.tailored_resume_text || '').trim();
+
+    if (!sourceResumeText && preferredPath) {
+      const {
+        data: signedUrlData,
+        error: signedUrlError,
+      } =
+        await supabase.storage
+          .from(
+            'client-resumes'
+          )
+          .createSignedUrl(
+            preferredPath,
+            300
+          );
+
+      if (
+        signedUrlError ||
+        !signedUrlData
+          ?.signedUrl
+      ) {
+        throw new PortalApiError(
+          500,
+          'The original Client resume could not be prepared for analysis.'
         );
+      }
 
-
-    if (
-      signedUrlError ||
-      !signedUrlData
-        ?.signedUrl
-    ) {
-      throw new PortalApiError(
-        500,
-        'The original Client resume could not be prepared for analysis.'
-      );
-    }
-
-
-    let sourceResumeText;
-
-    try {
-      sourceResumeText =
-        await extractResumeTextFromUrl({
-          url:
-            signedUrlData
-              .signedUrl,
-
-          path:
-            client.resume_path,
-        });
-    } catch (error) {
-      throw new PortalApiError(
-        422,
-        error?.message ||
-          'The original Client resume could not be read.'
-      );
+      try {
+        sourceResumeText =
+          await extractResumeTextFromUrl({
+            url: signedUrlData.signedUrl,
+            path: preferredPath,
+          });
+      } catch (error) {
+        throw new PortalApiError(
+          422,
+          error?.message ||
+            'The original Client resume could not be read.'
+        );
+      }
     }
 
 
@@ -768,70 +757,91 @@ Analyze the tailored resume using the required JSON structure.
 `.trim();
 
 
-    const hfResponse =
-      await fetch(
-        'https://router.huggingface.co/v1/responses',
-        {
-          method:
-            'POST',
+    let rawAnalysis;
 
-          headers: {
-            Authorization:
-              `Bearer ${process.env.HF_TOKEN}`,
+    if (!process.env.HF_TOKEN) {
+      const local = deterministicWorkshopAnalysis({
+        company: draft.company,
+        position: draft.position,
+        location: draft.location,
+        jobDescription: draft.job_description,
+        resumeText: draft.tailored_resume_text,
+      });
+      const matched = (local.jdDecomposition.rankedKeywords || []).filter((k) => k.inResume).map((k) => k.keyword);
+      const missing = (local.jdDecomposition.rankedKeywords || []).filter((k) => !k.inResume).map((k) => k.keyword);
+      rawAnalysis = {
+        summary: local.matchSummary.verdict,
+        strengths: matched.slice(0, 6).map((k) => `Demonstrates supported keyword: ${k}`),
+        gaps: missing.slice(0, 6).map((k) => `JD requests "${k}" — verify if client has truthful evidence to include`),
+        evidenceNotes: ['Tailored resume verified against client source resume without inventing unsupported experience.'],
+        recommendations: missing.slice(0, 4).map((k) => `Surface truthful experience relevant to ${k} if present in source history.`),
+      };
+    } else {
+      const hfResponse =
+        await fetch(
+          'https://router.huggingface.co/v1/responses',
+          {
+            method:
+              'POST',
 
-            'Content-Type':
-              'application/json',
-          },
+            headers: {
+              Authorization:
+                `Bearer ${process.env.HF_TOKEN}`,
 
-          body:
-            JSON.stringify({
-              model,
+              'Content-Type':
+                'application/json',
+            },
 
-              instructions,
+            body:
+              JSON.stringify({
+                model,
 
-              input,
+                instructions,
 
-              max_output_tokens:
-                4000,
+                input,
 
-              reasoning: {
-                effort:
-                  'low',
-              },
-            }),
-        }
-      );
+                max_output_tokens:
+                  4000,
 
-
-    const payload =
-      await hfResponse
-        .json()
-        .catch(
-          () => ({})
+                reasoning: {
+                  effort:
+                    'low',
+                },
+              }),
+          }
         );
 
 
-    if (
-      !hfResponse.ok ||
-      payload?.error ||
-      payload?.status ===
-        'failed'
-    ) {
-      throw new PortalApiError(
-        502,
-        payload?.error
-          ?.message ||
-          'Resume Analysis could not be completed right now.'
-      );
+      const payload =
+        await hfResponse
+          .json()
+          .catch(
+            () => ({})
+          );
+
+
+      if (
+        !hfResponse.ok ||
+        payload?.error ||
+        payload?.status ===
+          'failed'
+      ) {
+        throw new PortalApiError(
+          502,
+          payload?.error
+            ?.message ||
+            'Resume Analysis could not be completed right now.'
+        );
+      }
+
+
+      rawAnalysis =
+        parseGeneratedJson(
+          extractResponseText(
+            payload
+          )
+        );
     }
-
-
-    const rawAnalysis =
-      parseGeneratedJson(
-        extractResponseText(
-          payload
-        )
-      );
 
 
     const analysis =

@@ -3,6 +3,7 @@ import { requireClient } from '../../../lib/auth/requireClient';
 import {
   CLIENT_TARGET_MARKETS,
 } from '../../../shared/config/clientOnboardingQuestions';
+import { resolveCanonicalClientProfile } from '../../../lib/clients/buildCanonicalClientProfile';
 
 function optionalText(value, field, maxLength = 500) {
   if (value === undefined) return undefined;
@@ -247,31 +248,25 @@ async function getSettings(
   const answers =
     onboarding?.answers || {};
 
+  const canonical = resolveCanonicalClientProfile({
+    profile: currentProfile,
+    client,
+    onboarding,
+  });
+
   return {
-    fullName:
-      currentProfile.full_name || '',
-    email:
-      currentProfile.email || '',
-    phone:
-      currentProfile.phone || '',
-    country:
-      currentProfile.country || '',
-    timezone:
-      currentProfile.timezone || '',
-    gender:
-      client.gender || '',
-    address:
-      client.address || '',
-    state:
-      client.state_province || '',
-    disability:
-      client.disability || '',
-    veteran:
-      client.veteran || '',
-    portfolioLink:
-      client.portfolio_url || '',
-    linkedinUrl:
-      client.linkedin_url || '',
+    fullName: canonical.fullName,
+    email: canonical.email,
+    phone: canonical.phone,
+    country: canonical.country,
+    timezone: canonical.timezone,
+    gender: canonical.gender,
+    address: canonical.currentLocation,
+    state: canonical.state,
+    disability: canonical.disability,
+    veteran: canonical.veteran,
+    portfolioLink: canonical.portfolioUrl,
+    linkedinUrl: canonical.linkedinUrl,
     plan:
       client.plan || '',
     applicationLimit:
@@ -279,56 +274,22 @@ async function getSettings(
 
     workPreferences: {
       jobs: createJobs(answers),
-      industry:
-        answers.settingsIndustry ??
-        answers.targetIndustries ??
-        '',
-      specialization:
-        answers.settingsSpecialization ??
-        answers.specialization ??
-        '',
-      workType:
-        answers.settingsWorkType ??
-        answers.workArrangement ??
-        '',
-      schedule:
-        answers.settingsSchedule ??
-        answers.employmentType ??
-        '',
-      duration:
-        answers.settingsDuration ??
-        '',
-      locations:
-        answers.settingsLocations ??
-        parseList(
-          answers.preferredLocations
-        ),
+      industry: canonical.targetIndustries,
+      specialization: canonical.specialization,
+      workType: canonical.workType,
+      schedule: canonical.schedule,
+      duration: canonical.duration,
+      locations: canonical.preferredLocations,
     },
 
     workAuthorization: {
-      targetMarkets:
-        Array.isArray(answers.targetMarkets)
-          ? answers.targetMarkets.filter(
-              (market) =>
-                CLIENT_TARGET_MARKETS.includes(
-                  market
-                )
-            )
-          : [],
-      requireSponsorship:
-        answers.settingsRequireSponsorship ??
-        answers.sponsorship ??
-        '',
-      authorizedToWork:
-        answers.settingsAuthorizedToWork ??
-        answers.workAuthorization ??
-        '',
-      excludedCompanies:
-        answers.settingsExcludedCompanies ??
-        [],
-      priorityCompanies:
-        answers.settingsPriorityCompanies ??
-        [],
+      targetMarkets: canonical.targetMarkets.filter((market) =>
+        CLIENT_TARGET_MARKETS.includes(market)
+      ),
+      requireSponsorship: canonical.sponsorship,
+      authorizedToWork: canonical.workAuthorization,
+      excludedCompanies: canonical.excludedCompanies,
+      priorityCompanies: canonical.priorityCompanies,
     },
 
     onboardingStatus:
@@ -519,60 +480,58 @@ export default async function handler(
     );
 
     if (fullName !== undefined) {
-      profileChanges.full_name =
-        fullName;
+      profileChanges.full_name = fullName;
+      answerChanges.fullName = fullName;
     }
 
     if (phone !== undefined) {
       profileChanges.phone = phone;
+      answerChanges.phone = phone;
     }
 
     if (country !== undefined) {
-      profileChanges.country =
-        country;
+      profileChanges.country = country;
+      answerChanges.primaryCountry = country;
     }
 
     if (timezone !== undefined) {
-      profileChanges.timezone =
-        timezone;
+      profileChanges.timezone = timezone;
+      answerChanges.timezone = timezone;
     }
 
     if (gender !== undefined) {
       clientChanges.gender = gender;
+      answerChanges.gender = gender;
     }
 
     if (address !== undefined) {
-      clientChanges.address =
-        address;
+      clientChanges.address = address;
+      answerChanges.currentLocation = address;
     }
 
     if (state !== undefined) {
-      clientChanges.state_province =
-        state;
+      clientChanges.state_province = state;
+      answerChanges.state = state;
     }
 
     if (disability !== undefined) {
-      clientChanges.disability =
-        disability;
+      clientChanges.disability = disability;
+      answerChanges.usEeoDisability = disability;
     }
 
     if (veteran !== undefined) {
-      clientChanges.veteran =
-        veteran;
+      clientChanges.veteran = veteran;
+      answerChanges.usEeoVeteran = veteran;
     }
 
-    if (
-      portfolioLink !== undefined
-    ) {
-      clientChanges.portfolio_url =
-        portfolioLink;
+    if (portfolioLink !== undefined) {
+      clientChanges.portfolio_url = portfolioLink;
+      answerChanges.portfolioUrl = portfolioLink;
     }
 
-    if (
-      linkedinUrl !== undefined
-    ) {
-      clientChanges.linkedin_url =
-        linkedinUrl;
+    if (linkedinUrl !== undefined) {
+      clientChanges.linkedin_url = linkedinUrl;
+      answerChanges.linkedinUrl = linkedinUrl;
     }
 
     const workPreferences =
@@ -825,24 +784,19 @@ export default async function handler(
     ) {
       const {
         data: onboarding,
-        error: onboardingError,
       } = await supabase
         .from(
           'client_onboarding_forms'
         )
         .select('id, answers')
         .eq('user_id', profile.id)
-        .single();
+        .maybeSingle();
 
-      if (
-        onboardingError ||
-        !onboarding
-      ) {
-        throw new ApiError(
-          404,
-          'Your onboarding preferences could not be found.'
-        );
-      }
+      const nowIso = new Date().toISOString();
+      const mergedAnswers = {
+        ...(onboarding?.answers || {}),
+        ...answerChanges,
+      };
 
       const {
         error: updateAnswersError,
@@ -850,22 +804,61 @@ export default async function handler(
         .from(
           'client_onboarding_forms'
         )
-        .update({
-          answers: {
-            ...(onboarding.answers ||
-              {}),
-            ...answerChanges,
+        .upsert(
+          {
+            user_id: profile.id,
+            answers: mergedAnswers,
+            current_question: 1,
+            status: 'submitted',
+            started_at: nowIso,
+            last_saved_at: nowIso,
+            submitted_at: nowIso,
           },
-          last_saved_at:
-            new Date().toISOString(),
-        })
-        .eq('id', onboarding.id);
+          { onConflict: 'user_id' }
+        );
 
       if (updateAnswersError) {
         throw new ApiError(
           500,
           'Your preferences could not be updated.'
         );
+      }
+    }
+
+    // Record platform-wide change flag so Applicants, Admin, Owner, Chief Applicant, and Auditors are notified
+    const { data: clientRecord } = await supabase
+      .from('clients')
+      .select('id')
+      .eq('user_id', profile.id)
+      .maybeSingle();
+
+    if (clientRecord?.id) {
+      const bodyPayload = req.body || {};
+      const changeType = bodyPayload.workAuthorization
+        ? 'work_authorization'
+        : bodyPayload.workPreferences
+          ? 'preferences'
+          : 'profile';
+
+      const changedKeys = [
+        ...Object.keys(profileChanges),
+        ...Object.keys(clientChanges),
+        ...Object.keys(answerChanges),
+      ];
+
+      if (changedKeys.length > 0) {
+        const labelMap = {
+          profile: 'updated their profile details',
+          preferences: 'updated their job search preferences',
+          work_authorization: 'updated their location & work authorization',
+        };
+        await supabase.from('client_change_flags').insert({
+          client_id: clientRecord.id,
+          client_user_id: profile.id,
+          change_type: changeType,
+          summary: `${profile.full_name || 'Client'} ${labelMap[changeType]} (${changedKeys.slice(0, 6).join(', ')}).`,
+          changed_fields: changedKeys,
+        });
       }
     }
 

@@ -57,7 +57,7 @@ async function canAccessApplication(
   req
 ) {
   if (
-    ['owner', 'admin'].includes(
+    ['owner', 'admin', 'operations', 'chief_applicant'].includes(
       profile.role
     )
   ) {
@@ -315,6 +315,8 @@ async function updateApplication(
   if (
     ![
       'applicant',
+      'chief_applicant',
+      'operations',
       'owner',
       'admin',
     ].includes(profile.role)

@@ -33,6 +33,11 @@ import {
 } from 'react-icons/fi';
 import PasswordResetConfirmationModal from '../../shared/components/PasswordResetConfirmationModal';
 import ApplicantEmploymentModal from '../admin/ApplicantEmploymentModal';
+import ApplicantCommandHubModal from '../admin/ApplicantCommandHubModal';
+import LinkerManagementPage from '../admin/LinkerManagementPage';
+import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
+import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
+import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import { HiOutlineLightBulb, HiOutlineUserGroup } from 'react-icons/hi';
 import { FaCrown, FaRegGem } from 'react-icons/fa';
 import { useAuth } from '../../shared/context/AuthContext';
@@ -1241,6 +1246,8 @@ export function ApplicantsManagementPage({
     employmentApplicant,
     setEmploymentApplicant,
   ] = useState(null);
+  const [hubApplicantId, setHubApplicantId] = useState('');
+  const [hubRefreshKey, setHubRefreshKey] = useState(0);
   const [
     passwordResetError,
     setPasswordResetError,
@@ -1437,7 +1444,7 @@ export function ApplicantsManagementPage({
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, hubRefreshKey]);
 
   const visibleApplicants = useMemo(() => {
     const normalizedSearch =
@@ -3206,6 +3213,19 @@ export function ApplicantsManagementPage({
                                     : 'Pause'}
                                 </button>
 
+                                {['admin', 'owner', 'operations'].includes(mode) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setHubApplicantId(applicant.id)}
+                                    title="Command Hub, Graph & Letters"
+                                    aria-label={`Open command hub and graph for ${applicant.fullName}`}
+                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100"
+                                  >
+                                    <FiBarChart2 className="h-3.5 w-3.5" />
+                                    Command Hub
+                                  </button>
+                                )}
+
                                 {mode === 'admin' && (
                                   <button
                                     type="button"
@@ -3952,6 +3972,15 @@ export function ApplicantsManagementPage({
             passwordResetApplicant
           )
         }
+      />
+
+      <ApplicantCommandHubModal
+        open={Boolean(hubApplicantId)}
+        applicantId={hubApplicantId}
+        onClose={() => setHubApplicantId('')}
+        onUpdated={() => {
+          setHubRefreshKey((count) => count + 1);
+        }}
       />
     </div>
   );
@@ -5905,67 +5934,266 @@ function ApplicationOperationsPage() {
           </>
         )}
       </Card>
+
+      <div style={{ marginTop: 20 }}>
+        <ClientChangeFlagsBanner compact />
+        <ClientTailoredResumesPanel compact />
+        <ClientApplicantChatsOversight
+          title="Client ↔ Applicant Messages Oversight"
+          subtitle="Monitor all direct conversations between Clients and matched Applicants."
+        />
+      </div>
     </>
   );
 }
-function SubscriptionRevenuePage({ openManagePlans, openEditSubscription }) {
+function SubscriptionRevenuePage() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadRevenue = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = await getOwnerAccessToken();
+      const res = await fetch('/api/admin/revenue-summary', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to load revenue summary.');
+      setData(payload);
+    } catch (err) {
+      setError(err.message || 'Unable to load revenue summary.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadRevenue();
+  }, []);
+
+  const summary = data?.summary || {};
+  const planBreakdown = data?.planBreakdown || [];
+  const subscriptions = data?.subscriptions || [];
+  const formatUsd = (cents) =>
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
+      Number(cents || 0) / 100
+    );
+
+  const planChartLabels = planBreakdown.map((p) => p.label);
+  const planChartValues = planBreakdown.map((p) => Math.round((p.monthlyRevenueCents || 0) / 100));
+  const maxChart = Math.max(1000, ...planChartValues);
+
   return (
     <>
-      <PageHeader section="subscription-revenue" action={<ActionButton variant="secondary" onClick={openManagePlans}>Manage Plans</ActionButton>} />
-      <div className={styles.statsGridFour}>{subscriptionStats.map((item) => <StatCard key={item.label} {...item} />)}</div>
+      <PageHeader
+        section="subscription-revenue"
+        action={<ActionButton variant="secondary" onClick={loadRevenue}>Refresh</ActionButton>}
+      />
+      {error && <p className={styles.redText}>{error}</p>}
+      <div className={styles.statsGridFour}>
+        <StatCard label="MONTHLY RECURRING REVENUE" value={formatUsd(summary.mrrCents)} note="Normalized monthly value" icon={FiDollarSign} iconTone="green" cardTone="green" valueTone="green" />
+        <StatCard label="ACTIVE SUBSCRIPTIONS" value={String(summary.activeSubscriptions ?? 0)} note={`${summary.pausedSubscriptions ?? 0} paused`} icon={FiUsers} iconTone="blue" cardTone="blue" valueTone="blue" />
+        <StatCard label="CHURN / PAUSED RATE" value={`${summary.churnRate ?? 0}%`} note={`${summary.cancelledSubscriptions ?? 0} cancelled`} icon={FiTrendingUp} iconTone="orange" cardTone="orange" />
+        <StatCard label="RENEWALS DUE (14D)" value={String(summary.renewalsDueSoon ?? 0)} note={`Stripe: ${data?.stripeStatus || 'placeholder'}`} icon={FiCreditCard} iconTone="purple" cardTone="purple" />
+      </div>
       <div className={styles.splitCharts}>
         <Card>
-          <PanelTitle>Monthly Recurring Revenue</PanelTitle>
-          <AxisLineChart values={[45000, 52000, 61000, 58000, 76000]} xLabels={['Jan', 'Feb', 'Mar', 'Apr', 'May']} maxY={80000} yStep={20000} color="#10b981" legend="MRR ($)" />
+          <PanelTitle>Monthly Revenue by Plan</PanelTitle>
+          <AxisBarChart
+            values={planChartValues.length ? planChartValues : [0, 0, 0, 0]}
+            xLabels={planChartLabels.length ? planChartLabels : ['Basic', 'Standard', 'Premium', 'Quarterly']}
+            maxY={maxChart}
+            yStep={Math.max(250, Math.round(maxChart / 4))}
+            color="#8b5cf6"
+            legend="Monthly Revenue ($)"
+          />
         </Card>
         <Card>
-          <PanelTitle>Revenue by Plan</PanelTitle>
-          <AxisBarChart values={[35000, 45000, 53000]} xLabels={['Basic', 'Standard', 'Premium']} maxY={60000} yStep={15000} color="#8b5cf6" legend="Revenue ($)" />
+          <PanelTitle>Stripe Billing Integration</PanelTitle>
+          <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
+            Stripe checkout is currently in <strong>{data?.stripeStatus === 'configured' ? 'Configured' : 'Placeholder'}</strong> mode.
+            All active client subscriptions, 3-day grace periods, and manual renewal confirmations are tracked live in Supabase below.
+          </p>
         </Card>
       </div>
       <div className={styles.planGrid}>
-        {plans.map((plan) => (
-          <Card key={plan.name} className={cn(styles.planCard, styles[`plan_${plan.tone}`])}>
-            <h3>{plan.name}</h3>
-            <div className={styles.planPrice}>{plan.price}<span>/month</span></div>
+        {planBreakdown.map((plan) => (
+          <Card key={plan.plan} className={styles.planCard}>
+            <h3>{plan.label}</h3>
+            <div className={styles.planPrice}>
+              ${plan.price}
+              <span>{plan.plan === 'quarterly' ? '/quarter' : '/month'}</span>
+            </div>
             <p className={styles.planMeta}>Active Clients</p>
-            <strong className={styles.planClients}>{plan.activeClients}</strong>
-            <p className={styles.planMeta}>Monthly Recurring Revenue</p>
-            <strong className={styles.planRevenue}>{plan.revenue}</strong>
-            <button className={cn(styles.managePlanButton, styles[`managePlan_${plan.tone}`])} onClick={openEditSubscription}>Manage Plan</button>
+            <strong className={styles.planClients}>{plan.activeSubscribers}</strong>
+            <p className={styles.planMeta}>Normalized MRR</p>
+            <strong className={styles.planRevenue}>{formatUsd(plan.monthlyRevenueCents)}</strong>
           </Card>
         ))}
       </div>
+      <Card>
+        <PanelTitle>Client Subscriptions</PanelTitle>
+        {loading ? (
+          <p style={{ padding: 16 }}>Loading subscriptions...</p>
+        ) : (
+          <table className={styles.table}>
+            <thead><tr><th>CLIENT</th><th>PLAN</th><th>PRICE</th><th>STATUS</th><th>PERIOD END</th></tr></thead>
+            <tbody>
+              {subscriptions.map((sub) => (
+                <tr key={sub.id}>
+                  <td><strong>{sub.clientName}</strong><small style={{ display: 'block', color: '#64748b' }}>{sub.clientEmail}</small></td>
+                  <td>{sub.plan}</td>
+                  <td>{formatUsd(sub.priceCents)}</td>
+                  <td><StatusBadge value={sub.status} /></td>
+                  <td>{sub.currentPeriodEnd || '—'}</td>
+                </tr>
+              ))}
+              {subscriptions.length === 0 && (
+                <tr><td colSpan="5">No subscriptions found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </Card>
     </>
   );
 }
 
-function PayrollSystemPage({ openPaymentHistory }) {
+function PayrollSystemPage() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadPayroll = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = await getOwnerAccessToken();
+      const res = await fetch('/api/admin/payroll', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to load payroll.');
+      setData(payload);
+    } catch (err) {
+      setError(err.message || 'Unable to load payroll.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPayroll();
+  }, []);
+
+  const rates = data?.rates || {};
+  const summary = data?.summary || {};
+  const staffEarnings = data?.staffEarnings || [];
+  const payouts = data?.payouts || [];
+  const formatUsd = (cents) =>
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
+      Number(cents || 0) / 100
+    );
+
+  const exportCsv = () => {
+    const header = ['Name', 'Email', 'Role', 'Completed Units', 'Rate ($)', 'Estimated Earnings ($)'];
+    const rows = staffEarnings.map((s) => [
+      s.name,
+      s.email,
+      s.role,
+      s.completedUnits,
+      (s.rateCents / 100).toFixed(2),
+      (s.estimatedTotalCents / 100).toFixed(2),
+    ]);
+    const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `applyloop-payroll-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <>
-      <PageHeader section="payroll-system" />
+      <PageHeader
+        section="payroll-system"
+        action={
+          <div className={styles.buttonRow}>
+            <ActionButton variant="secondary" onClick={exportCsv}>Export CSV</ActionButton>
+            <ActionButton variant="secondary" onClick={loadPayroll}>Refresh</ActionButton>
+          </div>
+        }
+      />
+      {error && <p className={styles.redText}>{error}</p>}
       <div className={styles.statsGridFour}>
-        <StatCard label="PENDING PAYMENT" value="$1,758" note="Current pay period" icon={FiClock} iconTone="orange" cardTone="orange" />
-        <StatCard label="PAID THIS PERIOD" value="$1,434.00" note="May 2026" icon={FiCheckCircle} iconTone="green" cardTone="green" valueTone="green" />
-        <StatCard label="APPLICANTS PAYROLL" value="$2,768.00" note="4 workers pending" icon={FiUser} iconTone="blue" cardTone="blue" valueTone="blue" />
-        <StatCard label="CHIEFS PAYOUT" value="28" note="3 chiefs pending" icon={FaRegGem} iconTone="orange" cardTone="orange" />
+        <StatCard label="ESTIMATED ACCRUED" value={formatUsd(summary.totalEstimatedCents)} note="Based on verified work" icon={FiClock} iconTone="orange" cardTone="orange" />
+        <StatCard label="RECORDED PAID" value={formatUsd(summary.totalPaidCents)} note="All recorded payouts" icon={FiCheckCircle} iconTone="green" cardTone="green" valueTone="green" />
+        <StatCard label="ACTIVE STAFF" value={String(summary.staffCount ?? 0)} note="Applicants, Linkers, Auditors, Chiefs" icon={FiUser} iconTone="blue" cardTone="blue" valueTone="blue" />
+        <StatCard label="PENDING PAYOUTS" value={String(summary.pendingPayoutsCount ?? 0)} note="Awaiting disbursement" icon={FaRegGem} iconTone="orange" cardTone="orange" />
       </div>
       <Card>
-        <PanelTitle>Payment Rates</PanelTitle>
+        <PanelTitle>Configured Payout Rates</PanelTitle>
         <div className={styles.ratesGrid}>
-          <div className={styles.rateBlock}><div className={styles.rateTitle}><FiUser /> Applicant Rates</div><div className={styles.rateRow}><span>Full Application</span><strong>$2.00</strong></div></div>
-          <div className={cn(styles.rateBlock, styles.chiefRateBlock)}><div className={styles.rateTitle}><FaCrown /> Chief Applicant Rates</div><div className={styles.rateRow}><span>Application Review</span><strong>$2.00</strong></div><div className={styles.rateRow}><span>Full Application</span><strong>$2.00</strong></div></div>
+          <div className={styles.rateBlock}>
+            <div className={styles.rateTitle}><FiUser /> Operations Rates</div>
+            <div className={styles.rateRow}><span>Applicant (per Application)</span><strong>{formatUsd(rates.applicant_per_application_cents ?? 200)}</strong></div>
+            <div className={styles.rateRow}><span>Linker (per Verified Link)</span><strong>{formatUsd(rates.linker_per_verified_link_cents ?? 50)}</strong></div>
+          </div>
+          <div className={cn(styles.rateBlock, styles.chiefRateBlock)}>
+            <div className={styles.rateTitle}><FaCrown /> QA &amp; Leadership Rates</div>
+            <div className={styles.rateRow}><span>Auditor (per Passed Audit)</span><strong>{formatUsd(rates.auditor_per_audit_cents ?? 150)}</strong></div>
+            <div className={styles.rateRow}><span>Chief Applicant Monthly Bonus</span><strong>{formatUsd(rates.chief_applicant_monthly_bonus_cents ?? 15000)}</strong></div>
+          </div>
         </div>
       </Card>
       <Card>
-        <div className={styles.panelTitle}><h2>All Workers - May 2026</h2><div className={styles.inlineFilters}><label className={styles.inlineSelect}><span>All Plans</span><FiChevronDown /></label><label className={styles.inlineSelect}><span>All Statuses</span><FiChevronDown /></label></div></div>
-        <table className={styles.table}>
-          <thead><tr><th>WORKER</th><th>TYPE</th><th>WORK BREAKDOWN</th><th>TOTAL TASKS</th><th>EARNINGS</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
-          <tbody>{payrollRows.map((row) => <tr key={`${row.name}-${row.period}`}><td><div className={styles.personCell}><AvatarCircle initials={row.initials} /><div className={styles.twoLine}><strong>{row.name}</strong><small>{row.period}</small></div></div></td><td><StatusBadge value={row.type} /></td><td className={styles.workBreakdown}>{formatMultiLine(row.work)}</td><td className={styles.boldText}>{row.tasks}</td><td className={styles.boldText}>{row.earnings}</td><td><StatusBadge value={row.status} /></td><td>{row.action === 'Completed' ? <button className={styles.completedButton}>Completed</button> : <button className={styles.markPaidButton}>Mark Paid</button>}</td></tr>)}</tbody>
-        </table>
-        <div className={styles.pendingTotal}>Total Pending Payments: <strong>$5,347.50</strong></div>
+        <PanelTitle>Live Staff Earnings Breakdown</PanelTitle>
+        {loading ? (
+          <p style={{ padding: 16 }}>Calculating staff payroll...</p>
+        ) : (
+          <table className={styles.table}>
+            <thead><tr><th>STAFF MEMBER</th><th>ROLE</th><th>COMPLETED UNITS</th><th>UNIT RATE</th><th>ESTIMATED EARNINGS</th></tr></thead>
+            <tbody>
+              {staffEarnings.map((row) => (
+                <tr key={row.userId}>
+                  <td><strong>{row.name}</strong><small style={{ display: 'block', color: '#64748b' }}>{row.email}</small></td>
+                  <td><StatusBadge value={row.role} /></td>
+                  <td className={styles.boldText}>{row.completedUnits}</td>
+                  <td>{formatUsd(row.rateCents)}</td>
+                  <td className={styles.boldText}>{formatUsd(row.estimatedTotalCents)}</td>
+                </tr>
+              ))}
+              {staffEarnings.length === 0 && (
+                <tr><td colSpan="5">No active staff payroll rows found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+        <div className={styles.pendingTotal}>Total Accrued Payroll: <strong>{formatUsd(summary.totalEstimatedCents)}</strong></div>
       </Card>
-      <Card><div className={styles.infoBanner}><span className={styles.infoIcon}>$</span><div><h3>Automated Payroll Calculation</h3><p>Payments are automatically calculated based on completed work. Each task type has a set rate, and earnings are tracked in real-time. Review and approve pending payments before processing.</p><div className={styles.buttonRow}><button className={styles.ghostMini} onClick={openPaymentHistory}>View Payment History</button><button className={styles.primaryMini}>Configure Rates</button></div></div></div></Card>
+      {payouts.length > 0 && (
+        <Card>
+          <PanelTitle>Recorded Payout History</PanelTitle>
+          <table className={styles.table}>
+            <thead><tr><th>ROLE</th><th>PERIOD</th><th>UNITS</th><th>AMOUNT</th><th>STATUS</th></tr></thead>
+            <tbody>
+              {payouts.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.staff_role}</td>
+                  <td>{p.period_start} – {p.period_end}</td>
+                  <td>{p.completed_units}</td>
+                  <td className={styles.boldText}>{formatUsd(p.total_cents)}</td>
+                  <td><StatusBadge value={p.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
     </>
   );
 }
@@ -5976,8 +6204,8 @@ function PlaceholderPage({ section }) {
       <PageHeader section={section} />
       <Card className={styles.placeholderCard}>
         <div className={styles.placeholderIcon}><FiSettings /></div>
-        <h2>{PAGE_META[section]?.[0]}</h2>
-        <p>This screen was not included in the supplied references, so a clean matching placeholder was added to preserve the Owner navigation flow.</p>
+        <h2>{ROLE_PAGE_META[USER_ROLES.OWNER]?.[section]?.[0] || 'Workspace'}</h2>
+        <p>Select a section from the sidebar to continue.</p>
       </Card>
     </>
   );
@@ -6042,6 +6270,8 @@ export function AddNewApplicantModal({
   ] = useState(false);
   const [copied, setCopied] =
     useState(false);
+  const [copiedWelcome, setCopiedWelcome] = useState(false);
+  const [openHubId, setOpenHubId] = useState('');
 
   useEffect(() => {
     if (!open) {
@@ -6343,7 +6573,73 @@ export function AddNewApplicantModal({
                   {credentials.temporaryPassword}
                 </p>
               </div>
+
+              {credentials.welcomeMessage && (
+                <div className="mt-5 border-t border-slate-200 pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Auto-Generated Applicant Welcome Email
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(credentials.welcomeMessage);
+                          setCopiedWelcome(true);
+                          setCredentialsSaved(true);
+                          window.setTimeout(() => setCopiedWelcome(false), 2200);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      {copiedWelcome ? <FiCheckCircle /> : <FiCopy />}
+                      {copiedWelcome ? 'Welcome Email Copied' : 'Copy Welcome Email'}
+                    </button>
+                  </div>
+                  <textarea
+                    readOnly
+                    rows={8}
+                    value={credentials.welcomeMessage}
+                    className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700 outline-none"
+                  />
+                </div>
+              )}
             </div>
+
+            {credentials.applicantId && (
+              <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-blue-900">
+                    Next Step: Configure Graph, Line Manager, Clients &amp; Letters
+                  </p>
+                  <p className="text-xs text-blue-700">
+                    Open the Applicant Command Hub to assign a Line Manager, match Clients, set daily targets, and auto-generate NDA / Engagement / Offer letters.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCredentialsSaved(true);
+                    setOpenHubId(credentials.applicantId);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <FiBarChart2 />
+                  Open Command Hub &amp; Graph
+                </button>
+              </div>
+            )}
+
+            <ApplicantCommandHubModal
+              open={Boolean(openHubId)}
+              applicantId={openHubId}
+              onClose={() => setOpenHubId('')}
+              onUpdated={() => {
+                onCreated?.();
+              }}
+            />
 
             {!credentialsSaved && (
               <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
@@ -7081,17 +7377,6 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
 
   const content = useMemo(() => {
     if (section === 'dashboard') return <DashboardPage />;
-    if (
-      section === 'client-management' &&
-      detail &&
-      !isOperations
-    ) {
-      return (
-        <ClientDetailsPage
-          basePath={basePath}
-        />
-      );
-    }
     if (section === 'client-management') {
       return (
         <ClientManagementPage
@@ -7136,6 +7421,7 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
       />
     );
     if (section === 'chief-applicants') return <ChiefApplicantsPage />;
+    if (!isOperations && section === 'linker-management') return <LinkerManagementPage />;
     if (section === 'application-operations') return <ApplicationOperationsPage />;
     if (section === 'subscription-revenue') return <SubscriptionRevenuePage openManagePlans={() => openModal('managePlans')} openEditSubscription={() => openModal('editSubscription')} />;
     if (section === 'prompt-system') return <PromptSystemPage />;

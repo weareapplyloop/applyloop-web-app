@@ -124,7 +124,7 @@ async function getClient(
   } = await supabase
     .from('clients')
     .select(
-      'id, user_id, resume_path'
+      'id, user_id, resume_path, tailored_resume_path, tailored_resume_url, tailored_resume_text, tailored_resume_json, tailored_resume_updated_at'
     )
     .eq(
       'user_id',
@@ -157,53 +157,50 @@ async function getResume(
       profile.id
     );
 
-  if (!client.resume_path) {
-    return res
-      .status(200)
-      .json({
-        hasResume: false,
-        filename: '',
-      });
+  let originalUrl = '';
+  if (client.resume_path) {
+    const {
+      data: signedUrlData,
+      error: signedUrlError,
+    } = await supabase.storage
+      .from('client-resumes')
+      .createSignedUrl(client.resume_path, 120);
+
+    if (!signedUrlError && signedUrlData?.signedUrl) {
+      originalUrl = signedUrlData.signedUrl;
+    }
   }
 
-  const {
-    data: signedUrlData,
-    error: signedUrlError,
-  } = await supabase.storage
-    .from(
-      'client-resumes'
-    )
-    .createSignedUrl(
-      client.resume_path,
-      60
-    );
+  let tailoredUrl = '';
+  if (client.tailored_resume_path) {
+    const {
+      data: tailoredSigned,
+      error: tailoredErr,
+    } = await supabase.storage
+      .from('client-resumes')
+      .createSignedUrl(client.tailored_resume_path, 120);
 
-  if (
-    signedUrlError ||
-    !signedUrlData?.signedUrl
-  ) {
-    console.error(
-      'Unable to create client resume URL:',
-      signedUrlError
-    );
-
-    throw new ApiError(
-      500,
-      'Your resume could not be loaded.'
-    );
+    if (!tailoredErr && tailoredSigned?.signedUrl) {
+      tailoredUrl = tailoredSigned.signedUrl;
+    }
   }
 
-  return res
-    .status(200)
-    .json({
-      hasResume: true,
-      filename:
-        getDisplayFilename(
-          client.resume_path
-        ),
-      url:
-        signedUrlData.signedUrl,
-    });
+  return res.status(200).json({
+    hasResume: Boolean(client.resume_path),
+    filename: getDisplayFilename(client.resume_path),
+    url: originalUrl,
+    hasTailoredResume: Boolean(
+      client.tailored_resume_path ||
+        client.tailored_resume_text ||
+        client.tailored_resume_url
+    ),
+    tailoredFilename: getDisplayFilename(client.tailored_resume_path),
+    tailoredUrl,
+    tailoredExternalUrl: client.tailored_resume_url || '',
+    tailoredResumeJson: client.tailored_resume_json || null,
+    tailoredResumeText: client.tailored_resume_text || '',
+    tailoredUpdatedAt: client.tailored_resume_updated_at || null,
+  });
 }
 
 async function uploadResume(
@@ -345,6 +342,16 @@ async function uploadResume(
       }
     }
 
+    const displayName = getDisplayFilename(newResumePath);
+
+    await supabase.from('client_change_flags').insert({
+      client_id: client.id,
+      client_user_id: profile.id,
+      change_type: 'resume',
+      summary: `${profile.full_name || 'Client'} ${client.resume_path ? 'replaced' : 'uploaded'} their resume (${displayName}).`,
+      changed_fields: ['resume_path'],
+    });
+
     return res
       .status(200)
       .json({
@@ -353,10 +360,7 @@ async function uploadResume(
             ? 'Resume replaced successfully.'
             : 'Resume uploaded successfully.',
         hasResume: true,
-        filename:
-          getDisplayFilename(
-            newResumePath
-          ),
+        filename: displayName,
       });
   } finally {
     if (resume?.filepath) {

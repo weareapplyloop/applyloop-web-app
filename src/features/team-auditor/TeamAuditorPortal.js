@@ -39,9 +39,25 @@ import {
   USER_ROLES,
 } from '../../shared/config/roles';
 import WorkspaceShell from '../../shared/components/WorkspaceShell';
+import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBanner';
+import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
+import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import styles from './TeamAuditorPortal.module.css';
 
 const cx = (...values) => values.filter(Boolean).join(' ');
+
+async function getAuditorAccessToken() {
+  const supabase = createClient();
+  if (!supabase) throw new Error('Supabase connection unavailable.');
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+  if (error || !session?.access_token) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+  return session.access_token;
+}
 
 const routeToSection = (segments) => {
   const section = Array.isArray(segments) ? segments[0] : segments;
@@ -273,9 +289,9 @@ function Card({ children, className }) {
   return <section className={cx(styles.card, className)}>{children}</section>;
 }
 
-function Button({ children, tone = 'primary', icon: Icon, onClick, className, type = 'button' }) {
+function Button({ children, tone = 'primary', icon: Icon, onClick, className, type = 'button', disabled = false }) {
   return (
-    <button type={type} onClick={onClick} className={cx(styles.button, styles[`button_${tone}`], className)}>
+    <button type={type} onClick={onClick} disabled={disabled} className={cx(styles.button, styles[`button_${tone}`], className)}>
       {Icon ? <Icon /> : null}
       {children}
     </button>
@@ -377,13 +393,51 @@ function QueueStatusBadge({ level }) {
 }
 
 function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading, auditQueueError }) {
+  const [sampling, setSampling] = useState(false);
+  const [sampleNotice, setSampleNotice] = useState('');
+
+  const handleStartRandomAudit = async () => {
+    setSampling(true);
+    setSampleNotice('');
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch('/api/audits', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to sample an application.');
+      if (payload.audit?.id) {
+        openAudit(payload.audit.id);
+      } else {
+        setSampleNotice('Added an application to your audit queue.');
+      }
+    } catch (err) {
+      setSampleNotice(err.message || 'Unable to start random audit.');
+    } finally {
+      setSampling(false);
+    }
+  };
+
   return (
     <div className={styles.stack}>
       <PageTitle
-        title="Welcome back, David"
-        subtitle="Here's what's happening with your prompts today."
-        action={<div className={styles.pageToolbar}><Button tone="outline">Export Report</Button><Button>Start Random Audit</Button></div>}
+        title="Audit Dashboard"
+        subtitle="Monitor audit workload, quality health, and compliance."
+        action={
+          <div className={styles.pageToolbar}>
+            <Button disabled={sampling} onClick={handleStartRandomAudit}>
+              {sampling ? 'Sampling...' : 'Start Random Audit'}
+            </Button>
+          </div>
+        }
       />
+      {sampleNotice && <Card><p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{sampleNotice}</p></Card>}
+      <ClientChangeFlagsBanner compact />
+      <div style={{ marginBottom: 16 }}>
+        <ClientTailoredResumesPanel compact />
+      </div>
 
       <div className={styles.statsGridFour}>
         {dashboardMetrics.map((item) => <DashboardMetricCard item={item} key={item.title} />)}
@@ -993,176 +1047,645 @@ function AuditQueueDetailPage({
   );
 }
 
-function AiAuditingPage() {
-  const [mode, setMode] = useState('some');
-  const [showFilters, setShowFilters] = useState(false);
+function AiAuditingPage({ onOpenAudit }) {
+  const [limit, setLimit] = useState(5);
   const [scanning, setScanning] = useState(false);
-  const [priority, setPriority] = useState([]);
-  const [issueTypes, setIssueTypes] = useState([]);
-  const [dateRange, setDateRange] = useState('Today');
+  const [scanResult, setScanResult] = useState(null);
+  const [scanError, setScanError] = useState('');
 
-  const toggleChip = (list, setList, value) => {
-    setList((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  const startScan = async () => {
+    setScanning(true);
+    setScanError('');
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch('/api/audits/ai-scan', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'AI scan failed.');
+      setScanResult(payload);
+    } catch (err) {
+      setScanError(err.message || 'AI scan failed.');
+    } finally {
+      setScanning(false);
+    }
   };
-
-  const renderChip = (list, setList, value) => (
-    <button type="button" key={value} className={cx(styles.pillButton, list.includes(value) && styles.pillActive)} onClick={() => toggleChip(list, setList, value)}>{value}</button>
-  );
-
-  if (scanning) {
-    return (
-      <div className={styles.stack}>
-        <PageTitle title="AI Quality Scan" subtitle="Detect errors & QA issues automatically" />
-        <div className={styles.scanChoiceGrid}>
-          <button className={styles.scanChoice}><span /><div><strong>Scan All</strong><small>All applications in queue</small></div></button>
-          <button className={cx(styles.scanChoice, styles.scanChoiceActive)}><span /><div><strong>Scan Some</strong><small>Apply filters to select</small></div></button>
-        </div>
-        <Card className={styles.scanningWrap}>
-          <div className={styles.scanningCircle}><div /></div>
-          <h2>AI Scanning in Progress</h2>
-          <p>Analyzing App #2844 – Data Scientist...</p>
-          <div className={styles.scanningProgressHead}><span>Progress</span><span>77%</span></div>
-          <div className={styles.progress}><i className={styles.progress_blue} style={{ width: '77%' }} /></div>
-          <div className={styles.scanningList}>
-            <div><FiCheckCircle className={styles.greenText} /> Checking ATS compatibility</div>
-            <div><FiCheckCircle className={styles.greenText} /> Scanning keyword density</div>
-            <div><FiCheckCircle className={styles.greenText} /> Evaluating content quality</div>
-            <div><FiClock /> Verifying compliance rules</div>
-          </div>
-          <div className={styles.scanFooter}><Button tone="outline">Cancel Scan</Button></div>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     <div className={styles.stack}>
-      <PageTitle title="AI Quality Scan" subtitle="Detect errors & QA issues automatically" />
+      <PageTitle title="AI Quality Scan" subtitle="Run automated compliance & quality checks across your audit queue" />
       <div className={styles.scanChoiceGrid}>
-        <button className={cx(styles.scanChoice, mode === 'all' && styles.scanChoiceActive)} onClick={() => { setMode('all'); setShowFilters(false); }}>
+        <button type="button" className={cx(styles.scanChoice, limit === 20 && styles.scanChoiceActive)} onClick={() => setLimit(20)}>
           <span />
-          <div><strong>Scan All</strong><small>All applications in queue</small></div>
+          <div><strong>Scan Up to 20 Audits</strong><small>Broad quality sweep across queue</small></div>
         </button>
-        <button className={cx(styles.scanChoice, mode === 'some' && styles.scanChoiceActive)} onClick={() => setMode('some')}>
+        <button type="button" className={cx(styles.scanChoice, limit === 5 && styles.scanChoiceActive)} onClick={() => setLimit(5)}>
           <span />
-          <div><strong>Scan Some</strong><small>Apply filters to select</small></div>
+          <div><strong>Quick Sample (5 Audits)</strong><small>Fast targeted review</small></div>
         </button>
       </div>
 
-      {mode === 'some' ? <button className={styles.filterToggle} onClick={() => setShowFilters((value) => !value)}><FiFilter /> Show Filters <FiChevronDown /></button> : null}
-
-      {mode === 'some' && showFilters ? (
-        <Card className={styles.filtersCard}>
-          <div className={styles.filterGroup}>
-            <label>Priority</label>
-            <div className={styles.chipsWrap}>{['HIGH', 'MEDIUM', 'LOW'].map((value) => renderChip(priority, setPriority, value))}</div>
-          </div>
-          <div className={styles.filterGroup}>
-            <label>Issue Types</label>
-            <div className={styles.chipsWrap}>{['ATS Formatting', 'Missing Keywords', 'Generic Content', 'Achievement Metrics', 'Compliance'].map((value) => renderChip(issueTypes, setIssueTypes, value))}</div>
-          </div>
-          <div className={styles.filterGroup}>
-            <label>Date Range</label>
-            <div className={styles.chipsWrap}>{['Today', 'This Week', 'This Month'].map((value) => <button type="button" key={value} className={cx(styles.pillButton, dateRange === value && styles.pillActive)} onClick={() => setDateRange(value)}>{value}</button>)}</div>
-          </div>
-          <div className={styles.filterGroup}>
-            <label>Select Applicant</label>
-            <div className={styles.chipsWrap}>{['Olabanji David (Chief)', 'Ratel Patel', 'Olu Olaitan', 'Ebubechukwu Anderson', 'Michael Favour', 'Adeusi OluwaDamilola', 'Lolly Cashier', 'Michael Favour', 'Ratel Patel', 'Ebubechukwu Anderson', 'Olu Olaitan', 'Adeusi OluwaDamilola', 'Lolly Cashier', 'Olabanji David'].map((value, index) => <button key={`${value}-${index}`} type="button" className={cx(styles.pillButton, index === 0 && styles.pillActive)}>{value}</button>)}</div>
-          </div>
-          <div className={styles.filterGroup}>
-            <label>Select Clients</label>
-            <div className={styles.chipsWrap}>{['Olabanji David (Chief)', 'Ratel Patel', 'Olu Olaitan', 'Ebubechukwu Anderson', 'Michael Favour', 'Adeusi OluwaDamilola', 'Lolly Cashier', 'Michael Favour', 'Ratel Patel', 'Ebubechukwu Anderson', 'Olu Olaitan', 'Adeusi OluwaDamilola', 'Lolly Cashier', 'Olabanji David'].map((value, index) => <button key={`${value}-${index}`} type="button" className={cx(styles.pillButton, index === 0 && styles.pillActive)}>{value}</button>)}</div>
-          </div>
-        </Card>
-      ) : null}
+      {scanError && <Card><p className={styles.redText}>{scanError}</p></Card>}
 
       <div>
-        <h2 className={styles.scanChecksTitle}>AI will check for</h2>
+        <h2 className={styles.scanChecksTitle}>AI &amp; Rule Checks Executed</h2>
         <div className={styles.auditChecksGrid}>
-          <Card className={styles.checkCard}><div><strong><FiTarget /> ATS Compatibility</strong><p>Formatting & parsing issues</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiSearch /> Keyword Gaps</strong><p>Missing role-specific terms</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiZap /> Content Quality</strong><p>Generic vs tailored content</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiSearch /> Achievement Metrics</strong><p>Quantified impact statements</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiCheckSquare /> Compliance Rules</strong><p>Client preference violations</p></div></Card>
-          <Card className={styles.checkCard}><div><strong><FiLink /> Link Validation</strong><p>Broken or inaccessible URLs</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiTarget /> ATS Compatibility</strong><p>Formatting &amp; tailoring completeness</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiSearch /> Keyword Gaps</strong><p>Role-specific keyword coverage</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiZap /> Content Quality</strong><p>Generic vs tailored resume check</p></div></Card>
+          <Card className={styles.checkCard}><div><strong><FiLink /> Link Validation</strong><p>Job posting URL presence &amp; protocol</p></div></Card>
         </div>
       </div>
 
       <div className={styles.scanFooter}>
-        <Button tone="outline">Cancel</Button>
-        <Button icon={FiPlay} onClick={() => setScanning(true)}>Start AI Scan</Button>
+        {scanResult && <Button tone="outline" onClick={() => setScanResult(null)}>Clear Results</Button>}
+        <Button icon={FiPlay} disabled={scanning} onClick={startScan}>
+          {scanning ? 'Scanning Queue...' : 'Start AI Scan'}
+        </Button>
       </div>
+
+      {scanResult && (
+        <Card>
+          <div className={styles.sectionHead}>
+            <div>
+              <h2>Scan Results ({scanResult.scannedCount} Audited · {scanResult.flaggedCount} Flagged)</h2>
+              <p>Minimum quality threshold: {scanResult.minQualityThreshold}%</p>
+            </div>
+          </div>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead><tr><th>COMPANY / ROLE</th><th>SCORE</th><th>STATUS</th><th>FINDINGS</th><th>ACTION</th></tr></thead>
+              <tbody>
+                {(scanResult.results || []).map((row) => (
+                  <tr key={row.auditId}>
+                    <td><strong>{row.company}</strong><small>{row.position}</small></td>
+                    <td><strong>{row.score}%</strong></td>
+                    <td><Badge tone={row.passedThreshold ? 'green' : 'red'}>{row.passedThreshold ? 'Passed' : 'Flagged'}</Badge></td>
+                    <td>{row.summary}</td>
+                    <td><button type="button" className={styles.linkButton} onClick={() => onOpenAudit(row.auditId)}>Inspect</button></td>
+                  </tr>
+                ))}
+                {(scanResult.results || []).length === 0 && (
+                  <tr><td colSpan="5">No pending applications in the audit queue to scan.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }
 
 function ApplicationReviewsPage({ openReview }) {
+  const [reviews, setReviews] = useState([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/analytics', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) setReviews(data.reviews || []);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const filtered = reviews.filter((r) => {
+    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    if (!search.trim()) return true;
+    return `${r.company} ${r.position} ${r.clientName} ${r.applicantName} ${r.auditorName} ${r.status}`
+      .toLowerCase()
+      .includes(search.toLowerCase());
+  });
+
+  const exportCsv = () => {
+    const header = ['Company', 'Position', 'Client', 'Applicant', 'Auditor', 'AI Score', 'Status', 'Updated'];
+    const rows = filtered.map((r) => [r.company, r.position, r.clientName, r.applicantName, r.auditorName, r.aiScore ?? '', r.status, r.updatedAt || '']);
+    const csv = [header, ...rows].map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `applyloop-audit-reviews-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className={styles.stack}>
-      <PageTitle title="Application Review Center" subtitle="Advanced review and filtering" action={<Button tone="outline" icon={FiDownload}>Export Report</Button>} />
+      <PageTitle
+        title="Application Review Center"
+        subtitle="Live audited applications and quality decisions"
+        action={<Button tone="outline" icon={FiDownload} onClick={exportCsv}>Export CSV</Button>}
+      />
       <Card>
         <div className={styles.toolbarLarge}>
-          <label className={styles.search}><FiSearch /><input placeholder="Search prompts..." /></label>
-          <button className={styles.filterIconButton}><FiFilter /></button>
-          <select><option>All Teams</option></select>
-          <select><option>All Plans</option></select>
-          <select><option>All Status</option></select>
+          <label className={styles.search}>
+            <FiSearch />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search company, client, applicant..." />
+          </label>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="in_review">In Review</option>
+            <option value="passed">Passed</option>
+            <option value="revision_requested">Revision Requested</option>
+            <option value="escalated">Escalated</option>
+          </select>
         </div>
       </Card>
       <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>APPLICATION ID</th><th>CLIENT NAME</th><th>APPLICANT</th><th>CHIEF APPLICANT</th><th>QUALITY</th><th>SUBMISSION DATE</th><th>AUDIT STATUS</th><th>ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {applicationReviewRows.map((row, index) => (
-              <tr key={`${row.id}-${index}`}>
-                <td><strong>{row.id}</strong></td>
-                <td>{row.client}</td>
-                <td>{row.applicant}</td>
-                <td>{row.chief}</td>
-                <td><Badge tone={row.qualityTone}>{row.quality}</Badge></td>
-                <td>{row.date}</td>
-                <td><Badge tone={row.statusTone}>{row.status}</Badge></td>
-                <td><button className={styles.linkButton} onClick={() => openReview()}>Review</button></td>
+        {loading ? (
+          <Card><p>Loading audit reviews...</p></Card>
+        ) : (
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>COMPANY / ROLE</th><th>CLIENT</th><th>APPLICANT</th><th>AUDITOR</th><th>AI SCORE</th><th>STATUS</th><th>ACTIONS</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <td><strong>{row.company}</strong><small>{row.position}</small></td>
+                  <td>{row.clientName}</td>
+                  <td>{row.applicantName}</td>
+                  <td>{row.auditorName}</td>
+                  <td>{row.aiScore !== null && row.aiScore !== undefined ? `${row.aiScore}%` : '—'}</td>
+                  <td><Badge tone={row.status === 'passed' ? 'green' : row.status === 'escalated' ? 'red' : 'orange'}>{row.status}</Badge></td>
+                  <td><button type="button" className={styles.linkButton} onClick={() => openReview(row.id)}>Open</button></td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr><td colSpan="7">No audit reviews found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
       </div>
-      <div className={styles.pagination}>‹ <b>1</b> 2 3 … 6 ›</div>
     </div>
   );
 }
 
-function TeamQualityPage({ openBreakdown }) {
-  return <div className={styles.stack}><PageTitle title="Team Quality Scores" subtitle="Individual performance and quality metrics" /><Card className={styles.tableCard}><div className={styles.tableSectionTitle}><h2>Team Quality Performance</h2><p>Individual quality scores and metrics</p></div><div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>TEAM MEMBER</th><th>QUALITY SCORE</th><th>APPLICATIONS</th><th>PASS RATE</th><th>TREND</th><th>APPROVED PAYOUT</th></tr></thead><tbody>{teamRows.slice(0, 10).map((row, index) => <tr key={`${row.name}-${index}`}><td><strong>{row.name}</strong><small>{row.role}</small></td><td><span className={cx(styles.scoreBubble, styles[`score_${row.tone}`])}>{row.score}</span></td><td>{row.applications}</td><td>{row.pass}</td><td><span className={row.trend.startsWith('-') ? styles.redText : styles.greenText}><FiTrendingUp /> {row.trend}</span></td><td><strong>{row.payout}</strong> <button className={styles.viewBreakdown} onClick={() => openBreakdown(row)}>View Breakdown</button></td></tr>)}</tbody></table></div></Card></div>;
+function TeamQualityPage() {
+  const [scores, setScores] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/analytics', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) setScores(data.teamQualityScores || []);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <div className={styles.stack}>
+      <PageTitle title="Team Quality Scores" subtitle="Live quality pass rates aggregated from completed audits" />
+      <Card className={styles.tableCard}>
+        <div className={styles.tableSectionTitle}><h2>Team Quality Performance</h2><p>Individual applicant quality pass rates and revision counts</p></div>
+        {loading ? (
+          <p style={{ padding: 16 }}>Loading team quality scores...</p>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead><tr><th>APPLICANT</th><th>TOTAL AUDITS</th><th>PASSED</th><th>REVISIONS</th><th>ESCALATIONS</th><th>PASS RATE</th></tr></thead>
+              <tbody>
+                {scores.map((row) => (
+                  <tr key={row.applicantUserId}>
+                    <td><strong>{row.name}</strong><small>{row.email}</small></td>
+                    <td>{row.totalAudits}</td>
+                    <td>{row.passed}</td>
+                    <td>{row.revisions}</td>
+                    <td>{row.escalations}</td>
+                    <td><Badge tone={row.passRate >= 85 ? 'green' : row.passRate >= 70 ? 'orange' : 'red'}>{row.passRate}%</Badge></td>
+                  </tr>
+                ))}
+                {scores.length === 0 && (
+                  <tr><td colSpan="6">No audited applicant records yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
 }
 
-function ComplaintsPage({ openModal }) {
-  return <div className={styles.stack}><PageTitle title="Client Complaint Center" subtitle="Investigate and resolve client complaints" action={<div className={styles.compactStats}><div><span>Active Complaints</span><strong>3</strong></div><div><span>Resolved This Week</span><strong className={styles.greenText}>5</strong></div></div>} /><Card><h2 className={styles.workflowTitle}>Complaint Workflow</h2><div className={styles.workflow}>{[['1', 'Complaint\nReceived', 'gray'], ['2', 'Investigation', 'orange'], ['3', 'Findings', 'blue'], ['4', 'Corrective Action', 'purple'], ['5', 'Resolution', 'green']].map(([number, label, tone], index) => <div className={styles.workflowItem} key={number}><span className={styles[`workflow_${tone}`]}>{number}</span><p>{label.split('\n').map((part) => <span key={part}>{part}</span>)}</p>{index < 4 ? <i /> : null}</div>)}</div></Card><Card className={styles.complaintsCard}><div className={styles.toolbar}><label className={styles.search}><FiSearch /><input placeholder="Search prompts..." /></label><select><option>Today</option></select><select><option>Today</option></select></div>{complaints.map((item) => <div className={styles.complaintRow} key={item.id}><div className={styles.complaintIcon}><FiMessageSquare /></div><div className={styles.complaintBody}><div className={styles.complaintTop}><strong>{item.id}</strong><Badge tone={item.priority === 'NORMAL' ? 'blue' : 'orange'}>{item.priority}</Badge><Badge tone={item.tone}>{item.stage}</Badge></div><h3>{item.title}</h3><p>{item.detail}</p><div className={styles.complaintMeta}><span><FiUser /> Applicant: {item.applicant}</span><span><FiUser /> Chief Applicant: {item.chief}</span><span><FiUser /> Client: {item.client}</span><span><FiClock /> {item.date}</span></div>{item.stage !== 'RESOLVED' ? <div className={styles.complaintActions}><button onClick={() => openModal('update', item)}>Update Status</button><button onClick={() => openModal('findings', item)}>Add Findings</button><button onClick={() => openModal('resolved', item)}>Mark Resolved</button><button>View Details</button></div> : <div className={styles.complaintActions}><button>View Details</button></div>}</div></div>)}</Card><div className={styles.pagination}>‹ <b>1</b> 2 3 … 6 ›</div></div>;
+function ComplaintsPage() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [severity, setSeverity] = useState('medium');
+  const [error, setError] = useState('');
+
+  const loadComplaints = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch('/api/audits/complaints', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to load complaints.');
+      setItems(data.complaints || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadComplaints();
+  }, []);
+
+  const createComplaint = async () => {
+    if (!subject.trim() || !description.trim()) return;
+    setError('');
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch('/api/audits/complaints', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, description, severity }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to log complaint.');
+      setSubject('');
+      setDescription('');
+      await loadComplaints();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const updateComplaint = async (id, status) => {
+    try {
+      const token = await getAuditorAccessToken();
+      await fetch('/api/audits/complaints', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status }),
+      });
+      await loadComplaints();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <div className={styles.stack}>
+      <PageTitle
+        title="Client Complaint Center"
+        subtitle="Log, investigate, escalate, and resolve client quality complaints"
+        action={
+          <div className={styles.compactStats}>
+            <div><span>Active</span><strong>{items.filter((i) => i.status !== 'resolved').length}</strong></div>
+            <div><span>Resolved</span><strong className={styles.greenText}>{items.filter((i) => i.status === 'resolved').length}</strong></div>
+          </div>
+        }
+      />
+      {error && <Card><p className={styles.redText}>{error}</p></Card>}
+      <Card>
+        <h2 className={styles.workflowTitle}>Log New Client Complaint</h2>
+        <div className={styles.formGrid}>
+          <FormField label="Subject"><input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g., Incorrect resume version submitted" /></FormField>
+          <FormField label="Severity">
+            <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </FormField>
+          <FormField label="Description" full><textarea rows="3" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the complaint details..." /></FormField>
+        </div>
+        <Button onClick={createComplaint}>Log Complaint</Button>
+      </Card>
+      <ClientApplicantChatsOversight
+        title="Client ↔ Applicant Message Audit Trail"
+        subtitle="Audit live conversations between Clients and Applicants for compliance and complaint investigation."
+      />
+      <Card className={styles.complaintsCard}>
+        {loading ? (
+          <p>Loading complaints...</p>
+        ) : items.length === 0 ? (
+          <p>No client complaints logged yet.</p>
+        ) : (
+          items.map((item) => (
+            <div className={styles.complaintRow} key={item.id}>
+              <div className={styles.complaintIcon}><FiMessageSquare /></div>
+              <div className={styles.complaintBody}>
+                <div className={styles.complaintTop}>
+                  <Badge tone={item.severity === 'critical' || item.severity === 'high' ? 'red' : 'orange'}>{item.severity}</Badge>
+                  <Badge tone={item.status === 'resolved' ? 'green' : 'blue'}>{item.status}</Badge>
+                </div>
+                <h3>{item.subject}</h3>
+                <p>{item.description}</p>
+                {item.status !== 'resolved' && (
+                  <div className={styles.complaintActions}>
+                    <button type="button" onClick={() => updateComplaint(item.id, 'investigating')}>Investigate</button>
+                    <button type="button" onClick={() => updateComplaint(item.id, 'escalated')}>Escalate</button>
+                    <button type="button" onClick={() => updateComplaint(item.id, 'resolved')}>Mark Resolved</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </Card>
+    </div>
+  );
 }
 
-function ReportsPage({ openReport }) {
-  return <div className={styles.stack}><PageTitle title="Audit Reports" subtitle="Generate and export comprehensive audit reports" /><Card className={styles.reportIntro}><div><h2>Audit Reports</h2><p>Generate and export comprehensive audit reports</p></div><select><option>Today</option></select></Card><div className={styles.reportGrid}>{reportCards.map((report) => <Card key={report.key} className={styles.reportCard}><div className={cx(styles.reportIcon, styles[`report_${report.tone}`])}><FiFileText /></div><h3>{report.title}</h3><p>{report.detail}</p><Button tone="outline" onClick={() => openReport(report.key)}>Generate Report</Button></Card>)}</div><Card className={styles.recentReports}><div className={styles.recentReportsHead}><h2>Recent Reports</h2><div><FiFilter /><select><option>All Teams</option></select><select><option>All Plans</option></select></div></div>{[['Daily Audit Summary - May 30, 2026', '47 applications audited, 96.8% pass rate', 'Ready'], ['Weekly Quality Report - Week 22', '328 applications reviewed, 94.2% quality score', 'Ready'], ['Monthly Compliance - May 2026', 'Compliance score: 94.2%, 3 non-conformances', 'Generating...']].map(([title, detail, status], index) => <div className={styles.recentReportRow} key={title}><div><strong>{title}</strong> <Badge tone={status === 'Ready' ? 'green' : 'orange'}>{status}</Badge><p>{detail}</p><small>Report ID: RPT-2024-05-{index + 1} · Period: May 2026 · Generated: May 30, 2026</small></div>{status === 'Ready' ? <div className={styles.downloadButtons}><Button tone="downloadRed" icon={FiDownload}>PDF</Button><Button tone="downloadGreen" icon={FiDownload}>Excel</Button><Button tone="downloadBlue" icon={FiDownload}>CSV</Button></div> : null}</div>)}</Card></div>;
+function ReportsPage() {
+  const [analytics, setAnalytics] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/analytics', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) setAnalytics(data);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const downloadCsv = (filename, headers, rows) => {
+    const csv = [headers, ...rows].map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className={styles.stack}>
+      <PageTitle title="Audit Reports" subtitle="Generate and download live CSV audit exports" />
+      <div className={styles.reportGrid}>
+        <Card className={styles.reportCard}>
+          <div className={cx(styles.reportIcon, styles.report_blue)}><FiFileText /></div>
+          <h3>Audit Queue &amp; Reviews Export</h3>
+          <p>{analytics?.reviews?.length ?? 0} total audited applications ready to export.</p>
+          <Button
+            tone="outline"
+            icon={FiDownload}
+            onClick={() =>
+              downloadCsv(
+                `applyloop-audits-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Company', 'Position', 'Client', 'Applicant', 'Auditor', 'Status', 'AI Score'],
+                (analytics?.reviews || []).map((r) => [r.company, r.position, r.clientName, r.applicantName, r.auditorName, r.status, r.aiScore ?? ''])
+              )
+            }
+          >
+            Download CSV
+          </Button>
+        </Card>
+        <Card className={styles.reportCard}>
+          <div className={cx(styles.reportIcon, styles.report_green)}><FiUsers /></div>
+          <h3>Team Quality Scores Export</h3>
+          <p>{analytics?.teamQualityScores?.length ?? 0} applicant quality summaries ready to export.</p>
+          <Button
+            tone="outline"
+            icon={FiDownload}
+            onClick={() =>
+              downloadCsv(
+                `applyloop-team-quality-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Applicant', 'Email', 'Total Audits', 'Passed', 'Revisions', 'Escalations', 'Pass Rate (%)'],
+                (analytics?.teamQualityScores || []).map((s) => [s.name, s.email, s.totalAudits, s.passed, s.revisions, s.escalations, s.passRate])
+              )
+            }
+          >
+            Download CSV
+          </Button>
+        </Card>
+      </div>
+    </div>
+  );
 }
 
 function AnalyticsPage() {
-  return <div className={styles.stack}><PageTitle title="Analytics & Trends" subtitle="Comprehensive quality metrics" /><Card className={styles.analyticsIntro}><FiTrendingUp /><div><h2>Analytics & Quality Trends</h2><p>Comprehensive quality metrics and performance insights</p></div></Card><Card><div className={styles.sectionHead}><h2>Quality Pass Rate Trend</h2><select><option>Select Applicant</option></select></div><MiniLineChart /></Card><div className={styles.twoColumn}><Card><h2>Most Common Errors</h2><HorizontalBars /></Card><Card><h2>Rework Percentage</h2><DonutChart /></Card></div><div className={styles.twoColumn}><Card><h2>Query Volume Trend</h2><VerticalBars /></Card><Card><h2>Client Complaint Trend</h2><MiniLineChart values={[12, 9, 15, 8, 6, 4]} min={0} max={16} color="#ef4444" labels={['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']} /></Card></div></div>;
-}
+  const [analytics, setAnalytics] = useState(null);
 
-function SliderRow({ label, value, tone = 'blue' }) {
-  return <div className={styles.sliderRow}><label>{label}</label><div><span><i className={styles[`slider_${tone}`]} style={{ width: `${value}%` }} /><b style={{ left: `${value}%` }} /></span><strong className={tone === 'green' ? styles.greenText : styles.blueText}>{value}%</strong></div></div>;
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/analytics', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) setAnalytics(data);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const summary = analytics?.summary || {};
+  const liveMetrics = [
+    { title: 'Pass Rate', value: `${summary.passRate ?? 0}%`, note: `${summary.passed ?? 0} passed`, tone: 'green', noteTone: 'green', icon: FiCheckCircle },
+    { title: 'Pending Queue', value: String(summary.pending ?? 0), note: 'Awaiting audit', tone: 'blue', icon: FiClock },
+    { title: 'Revisions Requested', value: String(summary.revisionRequested ?? 0), note: 'Sent back to applicants', tone: 'orange', icon: FiAlertCircle },
+    { title: 'Escalated Cases', value: String(summary.escalated ?? 0), note: `${summary.openComplaints ?? 0} open complaints`, tone: 'red', noteTone: 'red', icon: FiAlertTriangle },
+  ];
+
+  return (
+    <div className={styles.stack}>
+      <PageTitle title="Analytics & Trends" subtitle="Live quality audit telemetry" />
+      <div className={styles.metricsGrid}>
+        {liveMetrics.map((item) => <DashboardMetricCard key={item.title} item={item} />)}
+      </div>
+      <Card>
+        <div className={styles.sectionHead}><h2>Quality Pass Rate Overview</h2></div>
+        <MiniLineChart />
+      </Card>
+    </div>
+  );
 }
 
 function PersonalSettings({ designation = 'Team Auditor' }) {
-  return <div className={styles.profileForm}><div className={styles.formGrid}><FormField label="Full Name" full><input value="Olabanji David T." readOnly /></FormField><FormField label="Designation" full><input value={designation} readOnly /></FormField><FormField label="Email Address"><input value="banjidhevid216@gmail.com" readOnly /></FormField><FormField label="Phone Number"><input value="+234 811 474 6609" readOnly /></FormField><FormField label="Nationality"><input value="Nigeria" readOnly /></FormField><FormField label="State/Province"><input value="Lagos" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Security</h2><div className={styles.formGrid}><FormField label="Current Password" full><input type="password" value="password" readOnly /></FormField><FormField label="New Password" full><input type="password" value="password" readOnly /></FormField><FormField label="Confirm New Password" full><input type="password" value="password" readOnly /></FormField></div><Button className={styles.saveSmall}>Save Changes</Button><h2 className={styles.profileSectionTitle}>Notification Preferences</h2><div className={styles.notificationList}>{[['Email Notifications', 'Receive updates via Email', true], ['Deadline Alerts', 'Get notified about upcoming deadlines', true], ['Escalation Notifications', 'Alert on new escalations', true], ['Team Activity', 'Updates on team performance', false]].map(([title, detail, enabled]) => <div key={title}><span><strong>{title}</strong><small>{detail}</small></span><Toggle enabled={enabled} /></div>)}</div></div>;
+  const { user, updateProfile, changePassword } = useAuth();
+  const [fullName, setFullName] = useState(user?.name || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [country, setCountry] = useState(user?.country || '');
+  const [timezone, setTimezone] = useState(user?.timezone || '');
+  const [profileNotice, setProfileNotice] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordNotice, setPasswordNotice] = useState('');
+
+  useEffect(() => {
+    setFullName(user?.name || '');
+    setPhone(user?.phone || '');
+    setCountry(user?.country || '');
+    setTimezone(user?.timezone || '');
+  }, [user]);
+
+  return (
+    <div className={styles.profileForm}>
+      {profileNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{profileNotice}</p>}
+      <div className={styles.formGrid}>
+        <FormField label="Full Name" full><input value={fullName} onChange={(e) => setFullName(e.target.value)} /></FormField>
+        <FormField label="Designation" full><input value={designation} readOnly /></FormField>
+        <FormField label="Email Address"><input value={user?.email || ''} readOnly /></FormField>
+        <FormField label="Phone Number"><input value={phone} onChange={(e) => setPhone(e.target.value)} /></FormField>
+        <FormField label="Country"><input value={country} onChange={(e) => setCountry(e.target.value)} /></FormField>
+        <FormField label="Timezone"><input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></FormField>
+      </div>
+      <Button
+        className={styles.saveSmall}
+        onClick={async () => {
+          const res = await updateProfile({ name: fullName, phone, country, timezone });
+          setProfileNotice(res.success ? 'Profile saved.' : res.error || 'Could not save profile.');
+        }}
+      >
+        Save Changes
+      </Button>
+      <h2 className={styles.profileSectionTitle}>Security</h2>
+      {passwordNotice && <p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{passwordNotice}</p>}
+      <div className={styles.formGrid}>
+        <FormField label="Current Password" full><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /></FormField>
+        <FormField label="New Password" full><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></FormField>
+        <FormField label="Confirm New Password" full><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></FormField>
+      </div>
+      <Button
+        className={styles.saveSmall}
+        onClick={async () => {
+          if (newPassword !== confirmPassword) {
+            setPasswordNotice('New passwords do not match.');
+            return;
+          }
+          const res = await changePassword({ currentPassword, newPassword });
+          setPasswordNotice(res.success ? 'Password updated.' : res.error || 'Could not update password.');
+          if (res.success) {
+            setCurrentPassword('');
+            setNewPassword('');
+            setConfirmPassword('');
+          }
+        }}
+      >
+        Update Password
+      </Button>
+    </div>
+  );
 }
 
 function AuditRulesSettings() {
-  return <div className={styles.rulesStack}><Card className={styles.settingsPanel}><div className={styles.panelHeading}><FiInfo /><h2>Audit Rules</h2></div><div className={styles.twoColumnCompact}><SliderRow label="Random Audit Percentage" value={85} /><SliderRow label="Premium Client Audit Rate" value={30} /><FormField label="Minimum Audit Score"><input value="85" readOnly /><small>Minimum score required to pass audit</small></FormField></div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><FiShield /><h2>Quality Thresholds</h2></div><div className={styles.twoColumnCompact}><SliderRow label="Overall Pass Threshold" value={90} tone="green" /><SliderRow label="ATS Compliance Threshold" value={95} tone="green" /><SliderRow label="Resume Quality Threshold" value={88} /><SliderRow label="Cover Letter Quality Threshold" value={85} /></div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><h2>Compliance Policies</h2></div><div className={styles.policyList}>{[['Mandatory ATS Check', 'Require ATS compliance check before submission'], ['Client Preference Validation', 'Verify adherence to client-specific requirements'], ['Dual Review for Premium Clients', 'Require two auditors for premium tier applications']].map(([title, detail]) => <div key={title}><span><strong>{title}</strong><small>{detail}</small></span><Toggle /></div>)}</div></Card><Card className={styles.settingsPanel}><div className={styles.panelHeading}><h2>Escalation Rules</h2></div><div className={styles.twoColumnCompact}><FormField label="Auto-Escalate Score Threshold"><input value="70" readOnly /><small>Automatically escalate if quality score falls below this threshold</small></FormField><FormField label="Escalate After Query Count"><input value="3" readOnly /><small>Escalate applicant after this many quality queries</small></FormField></div><div className={styles.criticalRule}><span><strong>Auto-Escalate Critical Client Issues</strong><small>Immediately escalate any premium/critical client complaints</small></span><Toggle red /></div></Card></div>;
+  const [rules, setRules] = useState(null);
+  const [canEdit, setCanEdit] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuditorAccessToken();
+        const res = await fetch('/api/audits/rules', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok) {
+          setRules(data.rules);
+          setCanEdit(Boolean(data.canEdit));
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  if (!rules) return <Card><p>Loading audit rules...</p></Card>;
+
+  return (
+    <div className={styles.rulesStack}>
+      {notice && <Card><p style={{ color: '#15803d', fontWeight: 600 }}>{notice}</p></Card>}
+      <Card className={styles.settingsPanel}>
+        <div className={styles.panelHeading}><FiShield /><h2>Audit Rules &amp; Quality Thresholds</h2></div>
+        <div className={styles.twoColumnCompact}>
+          <FormField label="Random Sample Percentage (%)">
+            <input type="number" min="5" max="100" disabled={!canEdit} value={rules.random_sample_percent ?? 20} onChange={(e) => setRules((r) => ({ ...r, random_sample_percent: Number(e.target.value) }))} />
+          </FormField>
+          <FormField label="Minimum Quality Score (%)">
+            <input type="number" min="0" max="100" disabled={!canEdit} value={rules.min_quality_score ?? 85} onChange={(e) => setRules((r) => ({ ...r, min_quality_score: Number(e.target.value) }))} />
+          </FormField>
+          <FormField label="Minimum ATS Score (%)">
+            <input type="number" min="0" max="100" disabled={!canEdit} value={rules.min_ats_score ?? 80} onChange={(e) => setRules((r) => ({ ...r, min_ats_score: Number(e.target.value) }))} />
+          </FormField>
+          <FormField label="Max Revisions Before Escalation">
+            <input type="number" min="1" max="10" disabled={!canEdit} value={rules.max_revisions_before_escalation ?? 3} onChange={(e) => setRules((r) => ({ ...r, max_revisions_before_escalation: Number(e.target.value) }))} />
+          </FormField>
+        </div>
+        {canEdit ? (
+          <Button
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              setNotice('');
+              try {
+                const token = await getAuditorAccessToken();
+                const res = await fetch('/api/audits/rules', {
+                  method: 'PATCH',
+                  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                  body: JSON.stringify(rules),
+                });
+                const data = await res.json().catch(() => ({}));
+                setNotice(res.ok ? 'Audit rules saved.' : data.error || 'Unable to save rules.');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {saving ? 'Saving...' : 'Save Audit Rules (Chief Auditor)'}
+          </Button>
+        ) : (
+          <p style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>
+            Audit rules are read-only for Team Auditors. Only the Chief Auditor can modify platform thresholds.
+          </p>
+        )}
+      </Card>
+    </div>
+  );
 }
 
 function SettingsPage({ designation = 'Team Auditor' }) {
@@ -1391,11 +1914,40 @@ function ActionModal({
     );
   }
 
-  if (type === 'query') return <Modal title="Raise Quality Query" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="warning">Raise Query</Button></>}><div className={cx(styles.actionBanner, styles.actionOrange)}><FiAlertCircle /><span><strong>Quality Issue Detected</strong><small>Document the quality concern for this application.</small></span></div><div className={styles.formGrid}><FormField label="Query Category"><select><option>Select Category</option></select></FormField><FormField label="Severity Level"><select><option>Medium</option></select></FormField><FormField label="Issue Description" full><textarea rows="6" placeholder="Describe the quality issue in detail..." /></FormField><FormField label="Response Due Date" full><input /></FormField></div></Modal>;
+  const handleAuditAction = async (actionName) => {
+    if (!audit?.id) {
+      setSubmitError('The audit could not be identified.');
+      return;
+    }
+    if (!comments.trim()) {
+      setSubmitError('Please enter notes before submitting.');
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const token = await getAuditorAccessToken();
+      const res = await fetch(`/api/audits/${encodeURIComponent(audit.id)}/action`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: actionName, notes: comments }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to submit audit action.');
+      if (onPassed) await onPassed(audit.id);
+      onClose();
+    } catch (err) {
+      setSubmitError(err.message || 'Unable to submit audit action.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-  if (type === 'correction') return <Modal title="Request Correction" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button>Send Request</Button></>}><div className={cx(styles.actionBanner, styles.actionBlue)}><FiSend /><span><strong>Correction Required</strong><small>Request corrections for this application.</small></span></div><div className={styles.formGrid}><FormField label="Assign To"><input /></FormField><FormField label="Priority"><input /></FormField><FormField label="Required Corrections" full><textarea rows="7" placeholder="List specific corrections needed..." /></FormField></div></Modal>;
+  if (type === 'query') return <Modal title="Raise Quality Query" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="warning" disabled={submitting} onClick={() => handleAuditAction('raise_query')}>{submitting ? 'Submitting...' : 'Raise Query'}</Button></>}><div className={cx(styles.actionBanner, styles.actionOrange)}><FiAlertCircle /><span><strong>Quality Issue Detected</strong><small>Document the quality concern for this application.</small></span></div><div className={styles.formGrid}><FormField label="Issue Description" full><textarea rows="6" value={comments} onChange={(e) => setComments(e.target.value)} placeholder="Describe the quality issue in detail..." /></FormField></div>{submitError ? <p className={styles.redText}>{submitError}</p> : null}</Modal>;
 
-  if (type === 'escalate') return <Modal title="Escalate Case" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="danger">Escalate Now</Button></>}><div className={cx(styles.actionBanner, styles.actionRed)}><FiAlertCircle /><span><strong>Critical Issue - Escalation Required</strong><small>Escalate this application to senior management.</small></span></div><div className={styles.formGrid}><FormField label="Escalate To"><input /></FormField><FormField label="Urgency Level"><input /></FormField><FormField label="Escalation Reason" full><textarea rows="7" placeholder="Explain why this case requires escalation..." /></FormField></div></Modal>;
+  if (type === 'correction') return <Modal title="Request Correction" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button disabled={submitting} onClick={() => handleAuditAction('request_correction')}>{submitting ? 'Sending...' : 'Send Request'}</Button></>}><div className={cx(styles.actionBanner, styles.actionBlue)}><FiSend /><span><strong>Correction Required</strong><small>Request corrections for this application.</small></span></div><div className={styles.formGrid}><FormField label="Required Corrections" full><textarea rows="7" value={comments} onChange={(e) => setComments(e.target.value)} placeholder="List specific corrections needed..." /></FormField></div>{submitError ? <p className={styles.redText}>{submitError}</p> : null}</Modal>;
+
+  if (type === 'escalate') return <Modal title="Escalate Case" onClose={onClose} footer={<><Button tone="outline" onClick={onClose}>Cancel</Button><Button tone="danger" disabled={submitting} onClick={() => handleAuditAction('escalate')}>{submitting ? 'Escalating...' : 'Escalate Now'}</Button></>}><div className={cx(styles.actionBanner, styles.actionRed)}><FiAlertCircle /><span><strong>Critical Issue - Escalation Required</strong><small>Escalate this application to Chief Auditor &amp; Owner.</small></span></div><div className={styles.formGrid}><FormField label="Escalation Reason" full><textarea rows="7" value={comments} onChange={(e) => setComments(e.target.value)} placeholder="Explain why this case requires escalation..." /></FormField></div>{submitError ? <p className={styles.redText}>{submitError}</p> : null}</Modal>;
 
   return null;
 }
@@ -1739,11 +2291,11 @@ export default function TeamAuditorPortal({
   const page = {
     dashboard: <DashboardPage openAudit={openAuditDetail} openBreakdown={(row) => { setSelected(row); setModal('payout'); }} auditQueue={auditQueue} auditQueueLoading={auditQueueLoading} auditQueueError={auditQueueError} />,
     queue: detailId ? <AuditQueueDetailPage audit={auditDetail} loading={auditDetailLoading} error={auditDetailError} openModal={(type) => { setSelected(auditDetail); setModal(type); }} onBack={() => router.push(`${basePath}/audit-queue`)} /> : <AuditQueuePage openAudit={openAuditDetail} auditQueue={auditQueue} auditQueueLoading={auditQueueLoading} auditQueueError={auditQueueError} />,
-    ai: <AiAuditingPage />,
-    reviews: <ApplicationReviewsPage openReview={() => openAuditDetail('AUD-2847')} />,
-    quality: <TeamQualityPage openBreakdown={(row) => { setSelected(row); setModal('payout'); }} />,
-    complaints: <ComplaintsPage openModal={(type, item) => { setSelected(item); setModal(type); }} />,
-    reports: <ReportsPage openReport={(type) => { setSelected(type); setModal('report'); }} />,
+    ai: <AiAuditingPage onOpenAudit={openAuditDetail} />,
+    reviews: <ApplicationReviewsPage openReview={(id) => openAuditDetail(id)} />,
+    quality: <TeamQualityPage />,
+    complaints: <ComplaintsPage />,
+    reports: <ReportsPage />,
     analytics: <AnalyticsPage />,
     settings: (
       <SettingsPage

@@ -334,7 +334,7 @@ async function getAllowedClientIds(
     );
 
   if (
-    ['owner', 'admin'].includes(
+    ['owner', 'admin', 'operations', 'chief_applicant'].includes(
       profile.role
     )
   ) {
@@ -1090,6 +1090,11 @@ async function createApplication(
       .trim()
       .slice(0, 50000);
 
+  const draftId =
+    String(
+      req.body?.draftId || ''
+    ).trim();
+
   const commonRpcParams = {
     p_applicant_id:
       applicant.id,
@@ -1306,6 +1311,21 @@ async function createApplication(
       tailoredResumeText ||
       null,
   };
+
+  if (draftId) {
+    const { error: draftCleanupError } = await supabase
+      .from('application_drafts')
+      .delete()
+      .eq('id', draftId)
+      .eq('applicant_id', applicant.id);
+
+    if (draftCleanupError) {
+      console.error(
+        'Unable to clear submitted application draft:',
+        draftCleanupError
+      );
+    }
+  }
 
   const {
     data: clientProfile,

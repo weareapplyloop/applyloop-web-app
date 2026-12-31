@@ -48,17 +48,7 @@ export async function requireAdmin(req) {
   ) {
     throw new ApiError(
       403,
-      'You do not have permission to manage clients.'
-    );
-  }
-
-  if (
-    profile.role === 'owner' &&
-    req.method !== 'GET'
-  ) {
-    throw new ApiError(
-      403,
-      'Owner access is read-only.'
+      'You do not have permission to perform this administrative action.'
     );
   }
 

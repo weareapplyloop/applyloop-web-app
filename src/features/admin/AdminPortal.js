@@ -6,10 +6,14 @@ import {
   FiBriefcase,
   FiLink,
   FiLogOut,
+  FiMessageSquare,
+  FiShield,
   FiUsers,
 } from 'react-icons/fi';
 import { HiOutlineUserGroup } from 'react-icons/hi';
 import ClientManagementWorkspace from '../../shared/components/ClientManagementWorkspace';
+import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
+import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import LinkerManagementPage from './LinkerManagementPage';
 import ChiefApplicantManagementPage from './ChiefApplicantManagementPage';
 import {
@@ -96,7 +100,16 @@ export default function AdminPortal() {
   return (
     <>
       <Head>
-        <title>Client Management | ApplyLoop</title>
+        <title>
+          {section === 'applicants'
+            ? 'Applicants Management'
+            : section === 'chief-applicants'
+              ? 'Chief Applicants'
+              : section === 'linkers'
+                ? 'Linker Management'
+                : 'Client Management'}{' '}
+          | ApplyLoop
+        </title>
 
         <meta
           name="description"
@@ -184,6 +197,32 @@ export default function AdminPortal() {
               <FiLink className="h-5 w-5" />
               <span>Linker Management</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('chats')}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'chats'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <FiMessageSquare className="h-5 w-5" />
+              <span>Client–Applicant Chats</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('accounts')}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-semibold transition ${
+                section === 'accounts'
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <FiShield className="h-5 w-5" />
+              <span>Account Pause Controls</span>
+            </button>
           </nav>
 
           <div className="absolute bottom-0 left-0 right-0 border-t border-slate-200 p-4">
@@ -244,6 +283,38 @@ export default function AdminPortal() {
                 Sign out
               </button>
             </div>
+
+            <nav
+              aria-label="Admin sections"
+              className="flex gap-2 overflow-x-auto border-t border-slate-200 px-5 py-2.5 lg:hidden"
+            >
+              {[
+                { key: 'clients', label: 'Clients' },
+                { key: 'applicants', label: 'Applicants' },
+                { key: 'chief-applicants', label: 'Chief Applicants' },
+                { key: 'linkers', label: 'Linkers' },
+                { key: 'chats', label: 'Client Chats' },
+                { key: 'accounts', label: 'Pause Accounts' },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setSection(tab.key);
+                    if (tab.key === 'chief-applicants') {
+                      setWorkforceContext(null);
+                    }
+                  }}
+                  className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                    section === tab.key
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
           </header>
 
           <main className="min-w-0 max-w-full overflow-x-hidden px-5 py-9 sm:px-8 lg:py-10">
@@ -320,6 +391,10 @@ export default function AdminPortal() {
               />
             ) : section === 'chief-applicants' ? (
               <ChiefApplicantManagementPage />
+            ) : section === 'chats' ? (
+              <ClientApplicantChatsOversight />
+            ) : section === 'accounts' ? (
+              <AccountPauseControlPanel />
             ) : (
               <ApplicantsManagementPage
                 mode="admin"

@@ -10,6 +10,7 @@ import {
   requireApplicantDraftContext,
   serializeApplicationDraft,
 } from '../../../../../lib/applicants/applicationDrafts';
+import { deterministicWorkshopAnalysis } from '../../../../../lib/ai/workshopIntelligence';
 
 
 /*
@@ -495,16 +496,6 @@ export default async function handler(
         'Paste the Job Description before checking fit.'
       );
     }
-
-    if (
-      !process.env.HF_TOKEN
-    ) {
-      throw new PortalApiError(
-        503,
-        'AI fit analysis is not configured.'
-      );
-    }
-
 
     // --------------------------------------------------------
     // Load Client preference information.
@@ -997,80 +988,120 @@ Compare this opportunity with the Client's preferences and return the required J
 `.trim();
 
 
-    const hfResponse =
-      await fetch(
-        'https://router.huggingface.co/v1/responses',
-        {
-          method:
-            'POST',
+    let generated;
 
-          headers: {
-            Authorization:
-              `Bearer ${process.env.HF_TOKEN}`,
+    if (!process.env.HF_TOKEN) {
+      const localAnalysis = deterministicWorkshopAnalysis({
+        company: draft.company,
+        position: draft.position,
+        location: draft.location,
+        jobDescription: draft.job_description,
+        clientProfile: {
+          targetRoles: Array.isArray(onboarding?.answers?.targetRoles)
+            ? onboarding.answers.targetRoles
+            : String(onboarding?.answers?.targetRoles || '').split(/[\n,]+/).filter(Boolean),
+          workType: onboarding?.answers?.settingsWorkType || onboarding?.answers?.workArrangement || '',
+          sponsorship: onboarding?.answers?.settingsRequireSponsorship || onboarding?.answers?.sponsorship || '',
+          targetIndustries: onboarding?.answers?.settingsIndustry || onboarding?.answers?.targetIndustries || '',
+          specialization: onboarding?.answers?.settingsSpecialization || onboarding?.answers?.specialization || '',
+        },
+        resumeText: '',
+      });
 
-            'Content-Type':
-              'application/json',
-          },
+      generated = {
+        applicabilityScore: localAnalysis.matchSummary.jobMatchScore,
+        directive: localAnalysis.matchSummary.directive,
+        summary: localAnalysis.matchSummary.verdict,
+        preferenceAlignment: (localAnalysis.matchSummary.preferenceChecks || []).map((c) => ({
+          preference: c.label,
+          clientPreference: '',
+          jobEvidence: '',
+          status: c.status === 'review' ? 'unknown' : c.status,
+          explanation: c.note,
+        })),
+        strengths: (localAnalysis.matchSummary.preferenceChecks || [])
+          .filter((c) => c.status === 'match')
+          .map((c) => `${c.label}: ${c.note}`),
+        concerns: (localAnalysis.matchSummary.preferenceChecks || [])
+          .filter((c) => c.status !== 'match')
+          .map((c) => `${c.label}: ${c.note}`),
+      };
+    } else {
+      const hfResponse =
+        await fetch(
+          'https://router.huggingface.co/v1/responses',
+          {
+            method:
+              'POST',
 
-          body:
-            JSON.stringify({
-              model,
+            headers: {
+              Authorization:
+                `Bearer ${process.env.HF_TOKEN}`,
 
-              instructions,
+              'Content-Type':
+                'application/json',
+            },
 
-              input,
+            body:
+              JSON.stringify({
+                model,
 
-              max_output_tokens:
-                3500,
+                instructions,
 
-              reasoning: {
-                effort:
-                  'low',
-              },
-            }),
-        }
-      );
+                input,
 
+                max_output_tokens:
+                  3500,
 
-    const payload =
-      await hfResponse
-        .json()
-        .catch(
-          () => ({})
+                reasoning: {
+                  effort:
+                    'low',
+                },
+              }),
+          }
         );
 
 
-    if (
-      !hfResponse.ok ||
-      payload?.error ||
-      payload?.status ===
-        'failed'
-    ) {
-      console.error(
-        'Hugging Face fit analysis failed:',
-        hfResponse.status,
-        payload?.error
-          ?.message ||
+      const payload =
+        await hfResponse
+          .json()
+          .catch(
+            () => ({})
+          );
+
+
+      if (
+        !hfResponse.ok ||
+        payload?.error ||
+        payload?.status ===
+          'failed'
+      ) {
+        console.error(
+          'Hugging Face fit analysis failed:',
+          hfResponse.status,
           payload?.error
-            ?.code ||
-          'huggingface_error'
-      );
+            ?.message ||
+            payload?.error
+              ?.code ||
+            'huggingface_error'
+        );
 
-      throw new PortalApiError(
-        502,
-        payload?.error
-          ?.message ||
-          'The opportunity could not be analyzed right now.'
-      );
+        throw new PortalApiError(
+          502,
+          payload?.error
+            ?.message ||
+            'The opportunity could not be analyzed right now.'
+        );
+      }
+
+
+      generated =
+        parseGeneratedJson(
+          extractResponseText(
+            payload
+          )
+        );
     }
-
-
-    const generated =
-      parseGeneratedJson(
-        extractResponseText(
-          payload
-        )
-      );
 
 
     const result = {

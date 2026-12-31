@@ -58,7 +58,7 @@ export const ROLE_FROM_SLUG = Object.fromEntries(
 );
 
 export const getRoleHome = (role) => {
-  if (role === USER_ROLES.USER_CLIENT) return '/onboarding';
+  if (role === USER_ROLES.USER_CLIENT) return '/dashboard';
   if (!role) return '/dashboard';
   return `/${ROLE_SLUGS[role] || 'dashboard'}`;
 };
@@ -127,6 +127,7 @@ export const ROLE_NAVIGATION = {
     { label: 'Client Management', href: 'client-management', icon: FiUsers },
     { label: 'Applicants Management', href: 'applicants-management', icon: FiBriefcase },
     { label: 'Chief Applicants', href: 'chief-applicants', icon: FiUsers },
+    { label: 'Linker Management', href: 'linker-management', icon: FiLink },
     { label: 'Application Operations', href: 'application-operations', icon: FiFileText },
     { label: 'Subscription & Revenue', href: 'subscription-revenue', icon: FiCreditCard },
     { label: 'Prompt System', href: 'prompt-system', icon: FiLayers },
@@ -259,6 +260,7 @@ export const ROLE_PAGE_META = {
     'client-management': ['Client Management', 'Manage Client accounts, subscriptions, and assignments.'],
     'applicants-management': ['Applicants Management', 'Manage Applicants, workload, availability, and performance.'],
     'chief-applicants': ['Chief Applicants', 'Review Chief Applicant supervision and operational coverage.'],
+    'linker-management': ['Linker Management', 'Manage Linker accounts, work allocations, and performance.'],
     'application-operations': ['Application Operations', 'Monitor opportunities, Applications, feedback, and workflow exceptions.'],
     'subscription-revenue': ['Subscription & Revenue', 'Review subscriptions, pricing, and revenue performance.'],
     'prompt-system': ['Prompt System', 'Manage prompt configurations and workflow templates.'],

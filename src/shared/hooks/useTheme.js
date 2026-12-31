@@ -32,7 +32,7 @@ export const ThemeProvider = ({ children }) => {
       }
       
       // Save preference to localStorage
-      localStorage.setItem('orderlyTheme', isDarkMode ? 'dark' : 'light');
+      localStorage.setItem('applyloopTheme', isDarkMode ? 'dark' : 'light');
     }
   }, [isDarkMode]);
 

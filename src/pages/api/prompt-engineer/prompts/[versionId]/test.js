@@ -280,52 +280,32 @@ export default async function handler(
     }
 
     /*
-     * First testing milestone:
-     * Global Internal Prompt only.
-     *
-     * Client-specific internal prompt testing
-     * will follow once client-preference test
-     * cases are connected.
-     */
-    if (
-      template.scope !== 'global'
-    ) {
-      return res.status(400).json({
-        error:
-          'Client-specific prompt testing is not available yet.',
-      });
-    }
-
-    /*
      * Force this specific draft/testing version
      * into the generator for this request only.
      *
-     * This does NOT create a deployment.
+     * Supports both Global and Client-specific prompts
+     * without creating a production deployment.
      */
-    const managedPrompt = {
-      composition:
-        'replace',
-
-      globalPrompt: {
-        templateId:
-          template.id,
-
-        templateName:
-          template.name,
-
-        versionId:
-          version.id,
-
-        versionNumber:
-          version.version_number,
-
-        promptText:
-          version.prompt_text,
-      },
-
-      clientSpecificPrompt:
-        null,
+    const versionPromptPayload = {
+      templateId: template.id,
+      templateName: template.name,
+      versionId: version.id,
+      versionNumber: version.version_number,
+      promptText: version.prompt_text,
     };
+
+    const managedPrompt =
+      template.scope === 'client'
+        ? {
+            composition: template.composition_mode || 'extend',
+            globalPrompt: null,
+            clientSpecificPrompt: versionPromptPayload,
+          }
+        : {
+            composition: 'replace',
+            globalPrompt: versionPromptPayload,
+            clientSpecificPrompt: null,
+          };
 
     const generated =
       await generateTailoredResumeText({

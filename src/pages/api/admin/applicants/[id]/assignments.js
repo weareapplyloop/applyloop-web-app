@@ -5,6 +5,7 @@ import {
 import {
   getApplicantLineManager,
 } from '../../../../../lib/applicants/getLineManager';
+import { resolveCanonicalClientProfile } from '../../../../../lib/clients/buildCanonicalClientProfile';
 
 function getApplicantId(req) {
   const applicantId = Array.isArray(req.query.id)
@@ -115,12 +116,25 @@ async function listAssignments(req, res) {
     'applications_completed',
     'interviews',
     'gender',
+    'address',
+    'state_province',
+    'disability',
+    'veteran',
+    'portfolio_url',
+    'linkedin_url',
+    'resume_path',
+    'tailored_resume_path',
+    'tailored_resume_url',
+    'main_folder_url',
+    'resume_folder_url',
+    'tracking_sheet_url',
     ...(canAccessInternalNotes
       ? ['notes']
       : []),
     'assigned_team',
     'status',
     'created_at',
+    'updated_at',
   ].join(', ');
 
   const {
@@ -158,21 +172,37 @@ async function listAssignments(req, res) {
   ];
 
   let profiles = [];
+  let onboardingForms = [];
 
   if (userIds.length > 0) {
-    const {
-      data: profileRows,
-      error: profilesError,
-    } = await supabase
-      .from('profiles')
-      .select(`
-        id,
-        email,
-        full_name,
-        phone,
-        country
-      `)
-      .in('id', userIds);
+    const [
+      { data: profileRows, error: profilesError },
+      { data: onboardingRows },
+    ] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select(`
+          id,
+          email,
+          full_name,
+          phone,
+          country,
+          timezone,
+          updated_at
+        `)
+        .in('id', userIds),
+      supabase
+        .from('client_onboarding_forms')
+        .select(`
+          user_id,
+          answers,
+          status,
+          submitted_at,
+          last_saved_at,
+          updated_at
+        `)
+        .in('user_id', userIds),
+    ]);
 
     if (profilesError) {
       console.error(
@@ -187,6 +217,7 @@ async function listAssignments(req, res) {
     }
 
     profiles = profileRows || [];
+    onboardingForms = onboardingRows || [];
   }
 
   let assignmentRows = [];
@@ -227,6 +258,13 @@ async function listAssignments(req, res) {
     ])
   );
 
+  const onboardingByUserId = new Map(
+    onboardingForms.map((form) => [
+      form.user_id,
+      form,
+    ])
+  );
+
   const assignmentCountByClientId =
     new Map();
 
@@ -258,6 +296,14 @@ async function listAssignments(req, res) {
       const profile = profilesById.get(
         client.user_id
       );
+      const onboarding = onboardingByUserId.get(
+        client.user_id
+      );
+      const canonical = resolveCanonicalClientProfile({
+        profile,
+        client,
+        onboarding,
+      });
 
       const assignmentCount =
         assignmentCountByClientId.get(
@@ -294,11 +340,10 @@ async function listAssignments(req, res) {
 
       return {
         id: client.id,
-        fullName:
-          profile?.full_name ||
-          'Unnamed Client',
-        email: profile?.email || '',
-        phone: profile?.phone || '',
+        name: canonical.fullName || 'Unnamed Client',
+        fullName: canonical.fullName || 'Unnamed Client',
+        email: canonical.email || '',
+        phone: canonical.phone || '',
         plan: client.plan,
         applicationLimit,
         applications:
@@ -308,15 +353,49 @@ async function listAssignments(req, res) {
           Number(
             client.interviews || 0
           ),
-        gender:
-          client.gender ||
-          'Not provided',
-        nationality:
-          profile?.country ||
-          'Not provided',
+        gender: canonical.gender || 'Not provided',
+        nationality: canonical.country || 'Not provided',
+        state: canonical.state || '',
+        timezone: canonical.timezone || '',
+        dateOfBirth: canonical.dateOfBirth || '',
+        ethnicity: canonical.ethnicity || '',
+        disability: canonical.disability || 'Not provided',
+        veteran: canonical.veteran || 'Not provided',
+        currentLocation: canonical.currentLocation || 'Not provided',
+        targetMarkets: canonical.targetMarkets,
+        targetRoles: canonical.targetRoles,
+        targetIndustries: canonical.targetIndustries || 'Not provided',
+        specialization: canonical.specialization || 'Not provided',
+        workType: canonical.workType || 'Not provided',
+        schedule: canonical.schedule || 'Not provided',
+        employmentType: canonical.employmentType || 'Not provided',
+        duration: canonical.duration || 'Not provided',
+        locations: canonical.preferredLocations,
         targetCountries:
-          profile?.country ||
-          'Not provided',
+          canonical.targetMarkets.length > 0
+            ? canonical.targetMarkets.join(', ')
+            : canonical.country || 'Not provided',
+        salaryExpectation: canonical.salaryExpectation || 'Not provided',
+        workAuthorization: canonical.workAuthorization || 'Not provided',
+        sponsorship: canonical.sponsorship || 'Not provided',
+        yearsExperience: canonical.yearsExperience || 'Not provided',
+        seniorityLevel: canonical.seniorityLevel || '',
+        resumeTailoringStyle: canonical.resumeTailoringStyle || '',
+        excludedCompanies: canonical.excludedCompanies,
+        priorityCompanies: canonical.priorityCompanies,
+        linkedinUrl: canonical.linkedinUrl || '',
+        portfolioUrl: canonical.portfolioUrl || '',
+        additionalPreferences: canonical.additionalPreferences || 'Not provided',
+        mainFolderUrl: canonical.mainFolderUrl || '',
+        resumeFolderUrl: canonical.resumeFolderUrl || '',
+        trackingSheetUrl: canonical.trackingSheetUrl || '',
+        tailoredResumeUrl: canonical.tailoredResumeUrl || '',
+        resumeDriveLink: canonical.resumeDriveLink || '',
+        hasResume: canonical.hasResume,
+        hasOriginalResume: canonical.hasOriginalResume,
+        hasTailoredResume: canonical.hasTailoredResume,
+        onboardingStatus: canonical.onboardingStatus,
+        lastUpdatedAt: canonical.lastUpdatedAt,
         rejectedRoles: 0,
         selectedRoles: 0,
         feedbacks: 0,
