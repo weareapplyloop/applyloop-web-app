@@ -337,13 +337,6 @@ function DashboardPage({
       <StaffEscalationsBanner compact />
       <ClientChangeFlagsBanner compact />
       <div style={{ marginBottom: 16 }}>
-        <OrgChartPanel
-          compact
-          title="My Line Manager, Team & Organogram"
-          subtitle="Your leadership reporting chain, supervised Applicants, self-assigned Clients, and company org chart."
-        />
-      </div>
-      <div style={{ marginBottom: 16 }}>
         <ClientTailoredResumesPanel compact />
       </div>
 
@@ -1527,7 +1520,7 @@ function WorkshopPage() {
       <PageHeader />
       <section className={styles.selectClientPanel}>
         <label className={styles.field}>
-          <strong>Select Client (Mirrors Applicant Workshop)</strong>
+          <strong>Select Client</strong>
           <span>Client</span>
           <select
             value={selected}
@@ -2388,6 +2381,9 @@ function SettingsPage() {
             <div><strong>Email Notifications</strong><p>Receive team, deadline, and escalation updates via email</p></div>
             <button type="button" className={cn(styles.toggle, emailNotifications && styles.toggleOn)} onClick={toggleEmail}><i /></button>
           </div>
+        </div>
+        <div style={{ marginTop: 24 }}>
+          <OrgChartPanel />
         </div>
       </div>
     </>

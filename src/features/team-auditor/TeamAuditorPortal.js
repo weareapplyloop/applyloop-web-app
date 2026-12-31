@@ -439,9 +439,6 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
       <StaffEscalationsBanner compact />
       <ClientChangeFlagsBanner compact />
       <div style={{ marginBottom: 16 }}>
-        <OrgChartPanel compact />
-      </div>
-      <div style={{ marginBottom: 16 }}>
         <ClientTailoredResumesPanel compact />
       </div>
 
@@ -1699,7 +1696,7 @@ function SettingsPage({ designation = 'Team Auditor' }) {
   return <div className={styles.stack}><PageTitle
       title="Profile & Settings"
       subtitle="Manage your account settings and preferences."
-    /><img src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Audit Rules</button></div>{tab === 'personal' ? <PersonalSettings designation={designation} /> : <AuditRulesSettings />}</div>;
+    /><img src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Audit Rules</button></div>{tab === 'personal' ? <><PersonalSettings designation={designation} /><div style={{ marginTop: 20 }}><OrgChartPanel /></div></> : <AuditRulesSettings />}</div>;
 }
 
 function Modal({ title, subtitle, children, footer, onClose, wide = false }) {

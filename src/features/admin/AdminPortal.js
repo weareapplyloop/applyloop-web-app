@@ -15,6 +15,7 @@ import ClientManagementWorkspace from '../../shared/components/ClientManagementW
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import LinkerManagementPage from './LinkerManagementPage';
 import ChiefApplicantManagementPage from './ChiefApplicantManagementPage';
 import {
@@ -401,7 +402,10 @@ export default function AdminPortal() {
             ) : section === 'chats' ? (
               <ClientApplicantChatsOversight />
             ) : section === 'accounts' ? (
-              <AccountPauseControlPanel />
+              <div className="space-y-6">
+                <AccountPauseControlPanel />
+                <OrgChartPanel />
+              </div>
             ) : (
               <ApplicantsManagementPage
                 mode="admin"

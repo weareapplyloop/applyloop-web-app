@@ -400,7 +400,6 @@ function DashboardPage() {
       </Card>
       <div style={{ marginTop: 16 }}>
         <StaffEscalationsBanner compact allowCreate={false} allowResolve={false} />
-        <OrgChartPanel compact />
       </div>
       <div style={{ marginTop: 16 }}>
         <ClientTailoredResumesPanel compact />
@@ -4268,6 +4267,9 @@ function SettingsPage() {
             <span><strong>Email Notifications</strong><small>Receive prompt test and deployment updates via email</small></span>
             <Toggle on={emailNotifications} onClick={handleToggleEmail} />
           </div>
+        </div>
+        <div style={{ marginTop: 24 }}>
+          <OrgChartPanel />
         </div>
       </div>
     </>

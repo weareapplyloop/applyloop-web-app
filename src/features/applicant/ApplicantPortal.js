@@ -671,13 +671,6 @@ function Dashboard({
 
       <StaffEscalationsBanner compact allowCreate={false} allowResolve={false} />
       <ClientChangeFlagsBanner compact />
-      <div style={{ marginBottom: 16 }}>
-        <OrgChartPanel
-          compact
-          title="My Client Map, Line Manager & Organogram"
-          subtitle="Your assigned clients, Chief Applicant line manager, overall leadership, and ApplyLoop org chart."
-        />
-      </div>
 
       <div
         className={
@@ -8466,6 +8459,9 @@ function SettingsPage({
         </div>
         <div className={styles.accountAction}><span>Sign out of this account</span><button type="button" onClick={logout}><FiLogOut /></button></div>
       </section>
+      <div style={{ marginTop: 24 }}>
+        <OrgChartPanel />
+      </div>
     </div>
   );
 }

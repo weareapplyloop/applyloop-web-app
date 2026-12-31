@@ -13,7 +13,6 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
-import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 
 const inputClassName =
@@ -1407,10 +1406,6 @@ export default function ChiefApplicantManagementPage({
             </table>
           </div>
         )}
-      </div>
-
-      <div className="mt-7">
-        <OrgChartPanel />
       </div>
 
       {promoteModalOpen && (

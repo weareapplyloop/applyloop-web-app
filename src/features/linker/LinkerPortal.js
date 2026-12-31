@@ -234,7 +234,6 @@ function DashboardPage({
 
       <div style={{ marginTop: 16 }}>
         <StaffEscalationsBanner compact allowCreate={false} allowResolve={false} />
-        <OrgChartPanel compact />
       </div>
       <div style={{ marginTop: 16 }}>
         <ClientTailoredResumesPanel compact />
@@ -3543,6 +3542,9 @@ function SettingsPage({
           </p>
         )}
       </section>
+      <div style={{ marginTop: 24 }}>
+        <OrgChartPanel />
+      </div>
     </div>
   );
 }

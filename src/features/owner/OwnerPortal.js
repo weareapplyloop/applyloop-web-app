@@ -39,7 +39,6 @@ import ClientChangeFlagsBanner from '../../shared/components/ClientChangeFlagsBa
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import ClientTailoredResumesPanel from '../../shared/components/ClientTailoredResumesPanel';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
-import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ChiefApplicantManagementPage from '../admin/ChiefApplicantManagementPage';
 import { HiOutlineLightBulb, HiOutlineUserGroup } from 'react-icons/hi';
 import { FaCrown, FaRegGem } from 'react-icons/fa';
@@ -5942,7 +5941,6 @@ function ApplicationOperationsPage() {
         <StaffEscalationsBanner compact />
         <ClientChangeFlagsBanner compact />
         <ClientTailoredResumesPanel compact />
-        <OrgChartPanel compact />
         <ClientApplicantChatsOversight
           title="Client ↔ Applicant Messages Oversight"
           subtitle="Monitor all direct conversations between Clients and matched Applicants."

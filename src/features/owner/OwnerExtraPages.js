@@ -21,6 +21,7 @@ import {
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
+import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import { AxisLineChart } from './OwnerCharts';
 import styles from './OwnerPortal.module.css';
 
@@ -368,6 +369,9 @@ export function SettingsPage() {
     <>
       <PageHeader title="Settings & Permissions" subtitle="Live platform configuration, account pause controls, active roles, and external integrations" />
       <AccountPauseControlPanel />
+      <div style={{ marginTop: 20, marginBottom: 20 }}>
+        <OrgChartPanel />
+      </div>
       {error && <p className={styles.redText}>{error}</p>}
       {notice && <p style={{ color: '#15803d', fontSize: 13, fontWeight: 600 }}>{notice}</p>}
       <SettingsSection icon={FiShield} tone="purple" title="User Roles & Active Accounts" subtitle="Live active user counts by ApplyLoop workspace role">
