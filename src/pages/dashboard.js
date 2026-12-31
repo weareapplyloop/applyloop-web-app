@@ -18,6 +18,7 @@ import { HiOutlineSpeakerphone } from 'react-icons/hi';
 
 import SEO from '../shared/components/SEO';
 import DashboardLayout from '../shared/components/DashboardLayout';
+import RateApplicantButton from '../shared/components/RateApplicantButton';
 import { createClient } from '../lib/supabase/client';
 
 // ─── Mock data import (replace with API call when backend is ready) ──────────
@@ -732,13 +733,16 @@ export default function Dashboard() {
                 Access your shared folders, live application tracking sheet, or message your assigned Applicant directly.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => router.push('/messages')}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1946AD]"
-            >
-              Chat with My Applicant
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <RateApplicantButton />
+              <button
+                type="button"
+                onClick={() => router.push('/messages')}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1946AD]"
+              >
+                Chat with My Applicant
+              </button>
+            </div>
           </div>
 
           {(artifacts.mainFolderUrl ||

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FiMessageSquare, FiRefreshCw, FiSend, FiUser } from 'react-icons/fi';
 import DashboardLayout from '../shared/components/DashboardLayout';
+import RateApplicantButton from '../shared/components/RateApplicantButton';
 import SEO from '../shared/components/SEO';
 import { createClient } from '../lib/supabase/client';
 
@@ -153,9 +154,18 @@ export default function ClientMessagesPage() {
             </aside>
 
             <section className="flex min-h-[480px] flex-col rounded-2xl border border-slate-200 bg-white">
-              <header className="border-b border-slate-200 px-5 py-4">
-                <h2 className="text-sm font-bold text-slate-950">{activeThread?.applicantName}</h2>
-                <p className="text-xs text-slate-500">Assigned ApplyLoop Applicant</p>
+              <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-950">{activeThread?.applicantName}</h2>
+                  <p className="text-xs text-slate-500">Assigned ApplyLoop Applicant</p>
+                </div>
+                {activeThread?.applicantId && (
+                  <RateApplicantButton
+                    applicantId={activeThread.applicantId}
+                    applicantName={activeThread.applicantName}
+                    size="sm"
+                  />
+                )}
               </header>
 
               <div className="flex-1 space-y-3 overflow-y-auto p-5 max-h-[420px]">
