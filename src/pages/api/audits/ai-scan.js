@@ -56,8 +56,8 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'Auditor access is required.');
     }
 
-    const limit = Math.min(25, Math.max(1, Number(req.body?.limit || 20)));
-    const scope = String(req.body?.scope || 'all').toLowerCase(); // 'all' | 'pending'
+    const limit = Math.min(50, Math.max(1, Number(req.body?.limit || 20)));
+    const scope = String(req.body?.scope || 'all').toLowerCase(); // 'all' | 'pending' | 'high_risk'
 
     // 1. Auto-enroll any unaudited submitted applications so AI scan always picks them up!
     await ensureAuditRowsForRecentApplications({
@@ -66,16 +66,18 @@ export default async function handler(req, res) {
       limit,
     });
 
-    // 2. Load audits to scan
+    // 2. Load audits to scan (risk-prioritized when scope === 'high_risk')
     let query = supabase
       .from('application_audits')
-      .select('id, application_id, status, auditor_user_id, created_at')
-      .order('created_at', { ascending: false })
-      .limit(limit);
+      .select('id, application_id, status, priority, auditor_user_id, created_at');
 
     if (scope === 'pending') {
       query = query.in('status', ['pending', 'in_review']);
+    } else if (scope === 'high_risk') {
+      query = query.in('status', ['pending', 'in_review']).eq('priority', 'high');
     }
+
+    query = query.order('created_at', { ascending: false }).limit(limit);
 
     const { data: audits, error } = await query;
     if (error) {
@@ -87,71 +89,133 @@ export default async function handler(req, res) {
       return res.status(200).json({
         scannedCount: 0,
         flaggedCount: 0,
-        minQualityThreshold: 85,
+        minQualityThreshold: ATS_BENCHMARK_THRESHOLD,
         provider: 'applyloop-deterministic',
         model: 'deterministic-rules',
         results: [],
       });
     }
 
-    // 3. Load full application context (including sibling apps for duplicate-resume/snapshot/burst checks)
+    // 3. Targeted O(B log N) indexed lookups — only load batch applications + matching hash siblings
+    const batchAppIds = [...new Set(auditList.map((a) => a.application_id).filter(Boolean))];
+    const { data: batchApps } = await supabase
+      .from('applications')
+      .select(
+        [
+          'id',
+          'client_id',
+          'job_request_id',
+          'created_by',
+          'company',
+          'position',
+          'location',
+          'status',
+          'applied_at',
+          'created_at',
+          'job_url',
+          'job_details',
+          'resume_name',
+          'tailored_resume_text',
+          'tailored_resume_pdf_path',
+          'proof_snapshot_path',
+          'proof_snapshot_name',
+          'proof_snapshot_hash',
+          'resume_content_hash',
+          'drive_snapshot_url',
+        ].join(', ')
+      )
+      .in('id', batchAppIds);
+
+    const batchAppList = batchApps || [];
+    const batchClientIds = [...new Set(batchAppList.map((a) => a.client_id).filter(Boolean))];
+    const batchCreatorIds = [...new Set(batchAppList.map((a) => a.created_by).filter(Boolean))];
+    const batchJobReqIds = [...new Set(batchAppList.map((a) => a.job_request_id).filter(Boolean))];
+    const batchResumeHashes = [...new Set(batchAppList.map((a) => a.resume_content_hash).filter(Boolean))];
+    const batchSnapshotHashes = [...new Set(batchAppList.map((a) => a.proof_snapshot_hash).filter(Boolean))];
+
     const [
-      { data: allApps },
-      { data: clients },
-      { data: profiles },
-      { data: jobRequests },
-      { data: rules },
+      dupResumeRes,
+      dupSnapshotRes,
+      recentCreatorBurstRes,
+      clientsRes,
+      jobReqsRes,
+      rulesRes,
     ] = await Promise.all([
-      supabase
-        .from('applications')
-        .select(
-          [
-            'id',
-            'client_id',
-            'job_request_id',
-            'created_by',
-            'company',
-            'position',
-            'location',
-            'status',
-            'applied_at',
-            'created_at',
-            'job_url',
-            'job_details',
-            'resume_name',
-            'tailored_resume_text',
-            'tailored_resume_pdf_path',
-            'proof_snapshot_path',
-            'proof_snapshot_name',
-            'proof_snapshot_hash',
-            'resume_content_hash',
-            'drive_snapshot_url',
-          ].join(', ')
-        )
-        .order('applied_at', { ascending: false })
-        .limit(1000),
-      supabase
-        .from('clients')
-        .select('id, user_id, allow_static_resume')
-        .limit(500)
-        .then((r) =>
-          r.error
-            ? supabase.from('clients').select('id, user_id').limit(500)
-            : r
-        ),
-      supabase.from('profiles').select('id, full_name, email, role').limit(1000),
-      supabase
-        .from('client_job_requests')
-        .select('id, client_id, status, created_at')
-        .limit(1000)
-        .then((r) => (r.error ? { data: [] } : r)),
+      batchResumeHashes.length > 0
+        ? supabase
+            .from('applications')
+            .select('id, client_id, created_by, company, resume_content_hash, applied_at')
+            .in('resume_content_hash', batchResumeHashes)
+            .limit(300)
+        : Promise.resolve({ data: [] }),
+      batchSnapshotHashes.length > 0
+        ? supabase
+            .from('applications')
+            .select('id, client_id, created_by, company, proof_snapshot_hash, applied_at')
+            .in('proof_snapshot_hash', batchSnapshotHashes)
+            .limit(300)
+        : Promise.resolve({ data: [] }),
+      batchCreatorIds.length > 0
+        ? supabase
+            .from('applications')
+            .select('id, client_id, created_by, applied_at, created_at')
+            .in('created_by', batchCreatorIds)
+            .order('applied_at', { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] }),
+      batchClientIds.length > 0
+        ? supabase
+            .from('clients')
+            .select('id, user_id, allow_static_resume')
+            .in('id', batchClientIds)
+            .then((r) =>
+              r.error ? supabase.from('clients').select('id, user_id').in('id', batchClientIds) : r
+            )
+        : Promise.resolve({ data: [] }),
+      batchJobReqIds.length > 0
+        ? supabase
+            .from('client_job_requests')
+            .select('id, client_id, status, created_at')
+            .in('id', batchJobReqIds)
+            .then((r) => (r.error ? { data: [] } : r))
+        : Promise.resolve({ data: [] }),
       supabase.from('audit_rules').select('*').eq('id', 'default').maybeSingle(),
     ]);
 
-    const appById = new Map((allApps || []).map((a) => [a.id, a]));
-    const clientById = new Map((clients || []).map((c) => [c.id, c]));
+    const clients = clientsRes?.data || [];
+    const jobRequests = jobReqsRes?.data || [];
+    const rules = rulesRes?.data || null;
+
+    const neededProfileIds = [
+      ...new Set(
+        [...batchCreatorIds, ...clients.map((c) => c.user_id)].filter(Boolean)
+      ),
+    ];
+    const { data: profiles } =
+      neededProfileIds.length > 0
+        ? await supabase
+            .from('profiles')
+            .select('id, full_name, email, role')
+            .in('id', neededProfileIds)
+        : { data: [] };
+
+    // Merge batch apps + indexed hash/burst siblings cleanly without scanning whole DB
+    const siblingMap = new Map();
+    [
+      ...batchAppList,
+      ...(dupResumeRes?.data || []),
+      ...(dupSnapshotRes?.data || []),
+      ...(recentCreatorBurstRes?.data || []),
+    ].forEach((row) => {
+      if (!row?.id) return;
+      siblingMap.set(row.id, { ...(siblingMap.get(row.id) || {}), ...row });
+    });
+    const allApps = Array.from(siblingMap.values());
+
+    const appById = new Map(batchAppList.map((a) => [a.id, a]));
+    const clientById = new Map(clients.map((c) => [c.id, c]));
     const profileById = new Map((profiles || []).map((p) => [p.id, p]));
-    const jobReqById = new Map((jobRequests || []).map((jr) => [jr.id, jr]));
+    const jobReqById = new Map(jobRequests.map((jr) => [jr.id, jr]));
 
     const minQuality = Math.max(
       ATS_BENCHMARK_THRESHOLD,

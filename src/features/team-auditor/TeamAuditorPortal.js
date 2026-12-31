@@ -171,42 +171,33 @@ function formatAuditAge(value) {
   } ago`;
 }
 
-function formatAuditQueueItem(
-  audit
-) {
+function formatAuditQueueItem(audit) {
   return {
     id: audit.id,
     displayId:
       audit.displayId ||
-      `AUD-${String(audit.id)
-        .slice(0, 8)
-        .toUpperCase()}`,
-    level:
-      String(
-        audit.priority ||
-        'medium'
-      ).toUpperCase(),
-    title:
-      audit.application
-        ?.position ||
-      'Application',
-    client:
-      audit.application
-        ?.client?.name ||
-      'Client',
-    owner:
-      audit.application
-        ?.createdBy?.name ||
-      'Applicant',
-    age:
-      formatAuditAge(
-        audit.createdAt
-      ),
-    source:
-      AUDIT_SOURCE_LABELS[
-        audit.source
-      ] ||
-      'Manual Review',
+      `AUD-${String(audit.id).slice(0, 8).toUpperCase()}`,
+    level: String(audit.priority || 'medium').toUpperCase(),
+    status: audit.status || 'pending',
+    company: audit.application?.company || '',
+    title: audit.application?.position || 'Application',
+    client: audit.application?.client?.name || 'Client',
+    owner: audit.application?.createdBy?.name || 'Applicant',
+    auditorName: audit.auditor?.name || 'Auditor',
+    atsScore: typeof audit.application?.atsScore === 'number' ? audit.application.atsScore : null,
+    recruiterScore:
+      typeof audit.application?.recruiterScore === 'number'
+        ? audit.application.recruiterScore
+        : null,
+    hiringManagerScore:
+      typeof audit.application?.hiringManagerScore === 'number'
+        ? audit.application.hiringManagerScore
+        : null,
+    hasSnapshot: Boolean(audit.application?.hasSnapshot),
+    autoTriageReason: audit.autoTriageReason || '',
+    triageFlags: Array.isArray(audit.triageFlags) ? audit.triageFlags : [],
+    age: formatAuditAge(audit.createdAt),
+    source: AUDIT_SOURCE_LABELS[audit.source] || 'Manual Review',
   };
 }
 
@@ -594,41 +585,191 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
   );
 }
 
-function AuditQueuePage({ openAudit, auditQueue, auditQueueLoading, auditQueueError }) {
+function AuditQueuePage({ openAudit }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(20);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 20, totalCount: 0, totalPages: 1 });
+  const [queueStats, setQueueStats] = useState({ totalPending: 0, highPriority: 0, belowAts90: 0 });
+  const [statusFilter, setStatusFilter] = useState('open');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [atsFilter, setAtsFilter] = useState('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearchQuery(searchInput.trim());
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const token = await getAuditorAccessToken();
+        const params = new URLSearchParams({
+          page: String(page),
+          pageSize: String(pageSize),
+          status: statusFilter,
+          priority: priorityFilter,
+          atsFilter,
+        });
+        if (searchQuery) params.set('search', searchQuery);
+
+        const res = await fetch(`/api/audits?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || 'The audit queue could not be loaded.');
+        if (active) {
+          setRows((body.audits || []).map(formatAuditQueueItem));
+          setPagination(body.pagination || { page, pageSize, totalCount: (body.audits || []).length, totalPages: 1 });
+          setQueueStats(body.queueStats || { totalPending: 0, highPriority: 0, belowAts90: 0 });
+        }
+      } catch (err) {
+        if (active) {
+          setRows([]);
+          setError(err.message || 'The audit queue could not be loaded.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [page, pageSize, statusFilter, priorityFilter, atsFilter, searchQuery]);
+
+  const queueMetrics = [
+    { icon: FiClock, title: 'Open Audit Queue', value: String(queueStats.totalPending), note: 'Risk-triaged + random QA sample', tone: 'blue' },
+    { icon: FiAlertTriangle, title: 'High Risk / Priority', value: String(queueStats.highPriority), note: 'Duplicates, ATS < 75, or critical flags', tone: 'red', noteTone: queueStats.highPriority > 0 ? 'red' : 'neutral' },
+    { icon: FiTarget, title: 'Applications ATS < 90', value: String(queueStats.belowAts90), note: 'Indexed across all submissions', tone: 'orange', noteTone: queueStats.belowAts90 > 0 ? 'red' : 'green' },
+    { icon: FiCheckCircle, title: 'Showing Page', value: `${pagination.page} / ${pagination.totalPages}`, note: `${pagination.totalCount} matching record${pagination.totalCount === 1 ? '' : 's'}`, tone: 'green' },
+  ];
+
   return (
     <div className={styles.stack}>
-      <PageTitle title="Audit Queue" subtitle="Applications pending audit review" />
+      <div className={styles.metricsGrid}>
+        {queueMetrics.map((item) => <DashboardMetricCard key={item.title} item={item} />)}
+      </div>
+
       <Card className={styles.queueHeaderCard}>
-        <div className={styles.tableSectionTitle}><h2>Audit Queue</h2><p>Applications pending review</p></div>
-        <div className={styles.queuePageList}>
-          {auditQueueLoading ? (
-            <div className={styles.queuePageRow}>
-              <p>Loading audit queue...</p>
-            </div>
-          ) : null}
-          {auditQueueError ? (
-            <div className={styles.queuePageRow}>
-              <p>{auditQueueError}</p>
-            </div>
-          ) : null}
-          {!auditQueueLoading && !auditQueueError && auditQueue.length === 0 ? (
-            <div className={styles.queuePageRow}>
-              <p>No applications pending review.</p>
-            </div>
-          ) : null}
-          {auditQueue.map((item) => (
-            <div className={styles.queuePageRow} key={item.id}>
-              <div>
-                <div className={styles.queueMiniTop}><strong>{item.displayId}</strong><QueueStatusBadge level={item.level} /></div>
-                <h3>{item.title}</h3>
-                <p>Client: {item.client}</p>
-                <div className={styles.queueMiniMeta}><span><FiUser /> {item.owner}</span><span><FiClock /> {item.age}</span><span><FiInfo /> {item.source}</span></div>
-              </div>
-              <Button onClick={() => openAudit(item.id)}>Start Audit</Button>
-            </div>
-          ))}
+        <div className={styles.complaintToolbar}>
+          <div className={styles.filterPills}>
+            {[
+              ['open', 'Open Queue'],
+              ['all', 'All Audits'],
+              ['revision_requested', 'Revisions'],
+              ['escalated', 'Escalated'],
+              ['passed', 'Passed'],
+            ].map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => { setStatusFilter(val); setPage(1); }}
+                className={cx(styles.filterPill, statusFilter === val && styles.filterPillActive)}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => { setPriorityFilter((p) => (p === 'high' ? 'all' : 'high')); setPage(1); }}
+              className={cx(styles.filterPill, priorityFilter === 'high' && styles.filterPillActive)}
+            >
+              High Risk Only
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAtsFilter((a) => (a === 'below_90' ? 'all' : 'below_90')); setPage(1); }}
+              className={cx(styles.filterPill, atsFilter === 'below_90' && styles.filterPillActive)}
+            >
+              ATS &lt; 90
+            </button>
+          </div>
+
+          <div className={styles.inlineSearch}>
+            <FiSearch />
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search company, role, client, applicant..."
+            />
+          </div>
         </div>
-        <div className={styles.pagination}>‹ <b>1</b> 2 3 … 6 ›</div>
+
+        <div className={styles.queuePageList}>
+          {loading ? (
+            <div className={styles.complaintEmpty}>Loading server-paginated audit queue...</div>
+          ) : error ? (
+            <div className={styles.complaintEmpty}><span className={styles.redText}>{error}</span></div>
+          ) : rows.length === 0 ? (
+            <div className={styles.complaintEmpty}>No audit records match the current filters.</div>
+          ) : (
+            rows.map((item) => (
+              <div className={styles.queuePageRow} key={item.id}>
+                <div style={{ minWidth: 0 }}>
+                  <div className={styles.queueMiniTop}>
+                    <strong>{item.displayId}</strong>
+                    <QueueStatusBadge level={item.level} />
+                    {typeof item.atsScore === 'number' && (
+                      <Badge tone={item.atsScore >= 90 ? 'green' : item.atsScore >= 80 ? 'orange' : 'red'}>
+                        ATS {item.atsScore}%
+                      </Badge>
+                    )}
+                    {typeof item.recruiterScore === 'number' && (
+                      <Badge tone="blue">Rec {item.recruiterScore}%</Badge>
+                    )}
+                    {typeof item.hiringManagerScore === 'number' && (
+                      <Badge tone="gray">HM {item.hiringManagerScore}%</Badge>
+                    )}
+                    {!item.hasSnapshot && <Badge tone="orange">No Snapshot</Badge>}
+                  </div>
+                  <h3>{item.company ? `${item.company} — ${item.title}` : item.title}</h3>
+                  <p>Client: <strong>{item.client}</strong> · Assigned Auditor: {item.auditorName}</p>
+                  {item.autoTriageReason && (
+                    <p style={{ marginTop: 4, fontSize: 12, color: '#b45309' }}>
+                      Auto-triage: {item.autoTriageReason}
+                    </p>
+                  )}
+                  <div className={styles.queueMiniMeta}>
+                    <span><FiUser /> {item.owner}</span>
+                    <span><FiClock /> {item.age}</span>
+                    <span><FiInfo /> {item.source}</span>
+                  </div>
+                </div>
+                <Button onClick={() => openAudit(item.id)}>Start Audit</Button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className={styles.pagerBar}>
+          <span>
+            Showing {rows.length} of {pagination.totalCount} records · Page {pagination.page} of {pagination.totalPages}
+          </span>
+          <div className={styles.pagerControls}>
+            <button
+              type="button"
+              disabled={pagination.page <= 1 || loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              ← Previous
+            </button>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.totalPages || loading}
+              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+            >
+              Next →
+            </button>
+          </div>
+        </div>
       </Card>
     </div>
   );
@@ -1054,6 +1195,19 @@ function AiAuditingPage({ onOpenAudit }) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <button
           type="button"
+          onClick={() => { setScope('high_risk'); setLimit(50); }}
+          className={`rounded-2xl border p-4 text-left transition ${
+            scope === 'high_risk'
+              ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-100'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <strong className="block text-sm font-bold text-slate-950">High-Risk Batch (Up to 50)</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Prioritizes flagged &amp; ATS &lt; 90 items</small>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setScope('all')}
           className={`rounded-2xl border p-4 text-left transition ${
             scope === 'all'
@@ -1067,28 +1221,15 @@ function AiAuditingPage({ onOpenAudit }) {
 
         <button
           type="button"
-          onClick={() => setScope('pending')}
+          onClick={() => { setScope('pending'); setLimit(20); }}
           className={`rounded-2xl border p-4 text-left transition ${
-            scope === 'pending'
+            scope === 'pending' && limit === 20
               ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
               : 'border-slate-200 bg-white hover:bg-slate-50'
           }`}
         >
-          <strong className="block text-sm font-bold text-slate-950">Pending Queue Only</strong>
-          <small className="mt-0.5 block text-xs text-slate-500">Only newly queued / unreviewed items</small>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setLimit(20)}
-          className={`rounded-2xl border p-4 text-left transition ${
-            limit === 20
-              ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
-              : 'border-slate-200 bg-white hover:bg-slate-50'
-          }`}
-        >
-          <strong className="block text-sm font-bold text-slate-950">Broad Sweep (Up to 20)</strong>
-          <small className="mt-0.5 block text-xs text-slate-500">Full quality &amp; anti-exploit sweep</small>
+          <strong className="block text-sm font-bold text-slate-950">Pending Queue (Up to 20)</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Unreviewed queue sweep</small>
         </button>
 
         <button
@@ -1823,6 +1964,9 @@ function AnalyticsPage() {
   const [applicantFilter, setApplicantFilter] = useState('issues');
   const [clientFilter, setClientFilter] = useState('complaining');
   const [search, setSearch] = useState('');
+  const [applicantPage, setApplicantPage] = useState(1);
+  const [clientPage, setClientPage] = useState(1);
+  const PAGE_SIZE = 10;
 
   const loadAnalytics = async (days = windowDays) => {
     setLoading(true);
@@ -1869,6 +2013,20 @@ function AnalyticsPage() {
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(q));
   });
+
+  const applicantTotalPages = Math.max(1, Math.ceil(visibleApplicants.length / PAGE_SIZE));
+  const safeApplicantPage = Math.min(applicantPage, applicantTotalPages);
+  const pagedApplicants = visibleApplicants.slice(
+    (safeApplicantPage - 1) * PAGE_SIZE,
+    safeApplicantPage * PAGE_SIZE
+  );
+
+  const clientTotalPages = Math.max(1, Math.ceil(visibleClients.length / PAGE_SIZE));
+  const safeClientPage = Math.min(clientPage, clientTotalPages);
+  const pagedClients = visibleClients.slice(
+    (safeClientPage - 1) * PAGE_SIZE,
+    safeClientPage * PAGE_SIZE
+  );
 
   const liveMetrics = [
     {
@@ -1981,7 +2139,7 @@ function AnalyticsPage() {
             </div>
           ) : (
             <div className={styles.issueCardList}>
-              {visibleApplicants.map((item) => (
+              {pagedApplicants.map((item) => (
                 <div
                   key={item.applicantUserId}
                   className={cx(
@@ -2047,6 +2205,15 @@ function AnalyticsPage() {
                   )}
                 </div>
               ))}
+              {visibleApplicants.length > PAGE_SIZE && (
+                <div className={styles.pagerBar} style={{ borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                  <span>Page {safeApplicantPage} of {applicantTotalPages} ({visibleApplicants.length} total)</span>
+                  <div className={styles.pagerControls}>
+                    <button type="button" disabled={safeApplicantPage <= 1} onClick={() => setApplicantPage((p) => Math.max(1, p - 1))}>← Prev</button>
+                    <button type="button" disabled={safeApplicantPage >= applicantTotalPages} onClick={() => setApplicantPage((p) => Math.min(applicantTotalPages, p + 1))}>Next →</button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </Card>
@@ -2085,7 +2252,7 @@ function AnalyticsPage() {
             </div>
           ) : (
             <div className={styles.issueCardList}>
-              {visibleClients.map((client) => (
+              {pagedClients.map((client) => (
                 <div
                   key={client.clientId}
                   className={cx(
@@ -2145,6 +2312,15 @@ function AnalyticsPage() {
                   ) : null}
                 </div>
               ))}
+              {visibleClients.length > PAGE_SIZE && (
+                <div className={styles.pagerBar} style={{ borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                  <span>Page {safeClientPage} of {clientTotalPages} ({visibleClients.length} total)</span>
+                  <div className={styles.pagerControls}>
+                    <button type="button" disabled={safeClientPage <= 1} onClick={() => setClientPage((p) => Math.max(1, p - 1))}>← Prev</button>
+                    <button type="button" disabled={safeClientPage >= clientTotalPages} onClick={() => setClientPage((p) => Math.min(clientTotalPages, p + 1))}>Next →</button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </Card>

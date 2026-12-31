@@ -20,6 +20,7 @@ import {
 } from '../resumes/buildApplyLoopPdf.js';
 import { hashNormalizedResume } from '../operations/analyzeOperationsIntegrity.js';
 import { computeThreeLensScores } from '../ai/threeLensResumeScorer.js';
+import { autoTriageApplication } from '../audits/autoTriageApplication.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -367,6 +368,7 @@ export async function syncApplicationArtifacts({
         : 'Archived in ApplyLoop Tracker';
   }
 
+  let finalApplication = application;
   if (Object.keys(updates).length > 0) {
     updates.updated_at = new Date().toISOString();
     const { data: updatedRow } = await supabase
@@ -376,18 +378,25 @@ export async function syncApplicationArtifacts({
       .select('*')
       .single();
 
-    return {
-      application: updatedRow || { ...application, ...updates },
-      syncStatus: updates.sync_status,
-      syncMessage: updates.sync_message,
-      googleConfigured: hasGoogleCreds,
-    };
+    finalApplication = updatedRow || { ...application, ...updates };
+  }
+
+  // Risk-based zero-cost auto-triage into Audit Queue (non-fatal)
+  try {
+    await autoTriageApplication({
+      supabase,
+      application: finalApplication,
+      client,
+      fallbackAuditorId: actorUserId,
+    });
+  } catch {
+    // Non-fatal triage hook
   }
 
   return {
-    application,
-    syncStatus: application.sync_status || 'archived_locally',
-    syncMessage: application.sync_message || '',
+    application: finalApplication,
+    syncStatus: updates.sync_status || application.sync_status || 'archived_locally',
+    syncMessage: updates.sync_message || application.sync_message || '',
     googleConfigured: hasGoogleCreds,
   };
 }

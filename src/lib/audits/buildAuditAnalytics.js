@@ -89,10 +89,18 @@ export function buildAuditAnalytics({
     };
   };
 
-  // Enrich applications with 3-lens scores & duplicate resume tracking
+  // Enrich applications with 3-lens scores & duplicate resume tracking (no heavy text blobs required)
   const resumeHashUsageByApplicant = new Map();
   const appById = new Map();
   const enrichedApps = applications.map((app) => {
+    const applicantUserId = app.created_by || app.applicant_user_id || null;
+    const clientRow =
+      (app.client_id && clientById.get(app.client_id)) ||
+      (app.client_user_id && clientByUserId.get(app.client_user_id)) ||
+      null;
+    const clientId = clientRow?.id || app.client_id || null;
+    const clientUserId = clientRow?.user_id || app.client_user_id || null;
+
     let atsScore = toNum(app.ats_score);
     let recruiterScore = toNum(app.recruiter_score);
     let hiringManagerScore = toNum(app.hiring_manager_score);
@@ -112,16 +120,19 @@ export function buildAuditAnalytics({
       hiringManagerScore = computed.hiringManagerScore;
     }
 
-    const clientRow = clientByUserId.get(app.client_user_id) || null;
     const allowStatic = Boolean(clientRow?.allow_static_resume);
     const hash = app.resume_content_hash || '';
-    if (hash && !allowStatic && app.applicant_user_id) {
-      const key = `${app.applicant_user_id}:${hash}`;
+    if (hash && !allowStatic && applicantUserId) {
+      const key = `${applicantUserId}:${hash}`;
       resumeHashUsageByApplicant.set(key, (resumeHashUsageByApplicant.get(key) || 0) + 1);
     }
 
     const item = {
       ...app,
+      applicant_user_id: applicantUserId,
+      client_id: clientId,
+      client_user_id: clientUserId,
+      created_at: app.applied_at || app.created_at,
       atsScore,
       recruiterScore,
       hiringManagerScore,
@@ -222,7 +233,7 @@ export function buildAuditAnalytics({
   });
 
   audits.forEach((a) => {
-    const uid = a.applications?.applicant_user_id;
+    const uid = a.applications?.created_by || a.applications?.applicant_user_id;
     const bucket = ensureApplicantBucket({ applicantUserId: uid });
     if (!bucket) return;
     bucket.totalAudits += 1;
@@ -458,7 +469,10 @@ export function buildAuditAnalytics({
   });
 
   enrichedApps.forEach((app) => {
-    const bucket = ensureClientBucket({ clientUserId: app.client_user_id });
+    const bucket = ensureClientBucket({
+      clientId: app.client_id,
+      clientUserId: app.client_user_id,
+    });
     if (!bucket) return;
     bucket.totalApps += 1;
     if (typeof app.atsScore === 'number') {
@@ -638,8 +652,13 @@ export function buildAuditAnalytics({
     ...audits
       .filter((a) => ['revision_requested', 'escalated'].includes(a.status))
       .map((a) => {
-        const clientInfo = resolveClientName({ clientUserId: a.applications?.client_user_id });
-        const appInfo = resolveApplicantName({ applicantUserId: a.applications?.applicant_user_id });
+        const clientInfo = resolveClientName({
+          clientId: a.applications?.client_id,
+          clientUserId: a.applications?.client_user_id,
+        });
+        const appInfo = resolveApplicantName({
+          applicantUserId: a.applications?.created_by || a.applications?.applicant_user_id,
+        });
         return {
           id: `audit-${a.id}`,
           type: a.status === 'escalated' ? 'Audit Escalation' : 'Audit Revision',

@@ -1,6 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAuditAnalytics } from '../src/lib/audits/buildAuditAnalytics.js';
+import { evaluateAuditTriage } from '../src/lib/audits/autoTriageApplication.js';
+
+test('evaluateAuditTriage auto-flags risky applications high/medium and samples clean ones at configured rate', () => {
+  const dupFlagged = evaluateAuditTriage({
+    atsScore: 94,
+    hasSnapshot: true,
+    duplicateResumeCount: 3,
+    allowStaticResume: false,
+  });
+  assert.equal(dupFlagged.shouldEnqueue, true);
+  assert.equal(dupFlagged.priority, 'high');
+  assert.equal(dupFlagged.source, 'quality_query');
+
+  const staticAllowedClean = evaluateAuditTriage({
+    atsScore: 94,
+    hasSnapshot: true,
+    duplicateResumeCount: 3,
+    allowStaticResume: true,
+    randomSamplePercent: 20,
+    randomRoll: 75,
+  });
+  assert.equal(staticAllowedClean.shouldEnqueue, false);
+  assert.equal(staticAllowedClean.decision, 'auto_passed_clean');
+
+  const sampledClean = evaluateAuditTriage({
+    atsScore: 94,
+    hasSnapshot: true,
+    duplicateResumeCount: 1,
+    randomSamplePercent: 20,
+    randomRoll: 5,
+  });
+  assert.equal(sampledClean.shouldEnqueue, true);
+  assert.equal(sampledClean.priority, 'low');
+  assert.equal(sampledClean.source, 'random_audit');
+
+  const lowAts = evaluateAuditTriage({
+    atsScore: 84,
+    hasSnapshot: true,
+    duplicateResumeCount: 1,
+  });
+  assert.equal(lowAts.shouldEnqueue, true);
+  assert.equal(lowAts.priority, 'medium');
+});
 
 test('buildAuditAnalytics identifies which applicants have issues and which clients are complaining', () => {
   const now = new Date('2026-12-31T18:00:00Z').getTime();
