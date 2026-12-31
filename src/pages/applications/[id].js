@@ -18,6 +18,7 @@ import {
 import DashboardLayout from '../../shared/components/DashboardLayout';
 import ApproveModal from '../../shared/components/ApproveModal';
 import ClientWorkRating from '../../shared/components/ClientWorkRating';
+import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
 import { createClient } from '../../lib/supabase/client';
 
 async function getAccessToken() {
@@ -835,6 +836,11 @@ export default function ApplicationDetailPage() {
                   }
                 />
               )}
+
+              <ApplicationAttachmentsBar
+                application={application}
+                canUploadProof={false}
+              />
 
               <div className="mt-6">
                 <h2 className="text-sm font-bold text-gray-900 dark:text-white mb-3">

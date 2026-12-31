@@ -51,6 +51,7 @@ import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePrevi
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
 import ApplicationProofModal from '../../shared/components/ApplicationProofModal';
+import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -2155,108 +2156,68 @@ function ApplicationDetail({ application, onBack }) {
           )}
         </dd>
       </dl>
-      <div className={styles.documentRow}>
-        <PdfDocument
-          name={
-            application.resume ||
-            'N/A'
-          }
-        />
-        <PdfDocument
-          name={
-            application.coverLetter ||
-            'N/A'
-          }
-        />
-      </div>
+      <ApplicationAttachmentsBar
+        application={application}
+        canUploadProof
+      />
 
-      {application.tailoredResumeText && (
-        <section className={styles.copySection}>
-          <h3>
-            Resume Used for This Application
-          </h3>
-
-          <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900/30">
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6 text-gray-700 dark:text-gray-300">
-              {application.tailoredResumeText}
-            </pre>
+      <section className={styles.copySection}>
+        <h3>Job Description</h3>
+        {(application.jobDetails || []).length > 0 ? (
+          <div
+            style={{
+              marginTop: 10,
+              borderRadius: 12,
+              border: '1px solid #e2e8f0',
+              background: '#fff',
+              padding: '20px 22px',
+              boxShadow: '0 1px 3px rgba(15,23,42,0.03)',
+            }}
+          >
+            {application.jobDetails.map((item, index) => (
+              <div
+                key={`${index}-${String(item).slice(0, 24)}`}
+                style={{
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  fontSize: 13.5,
+                  lineHeight: 1.7,
+                  color: '#334155',
+                  marginBottom: index < application.jobDetails.length - 1 ? 14 : 0,
+                }}
+              >
+                {item}
+              </div>
+            ))}
           </div>
+        ) : (
+          <p style={{ marginTop: 8, fontSize: 13, color: '#64748b' }}>
+            No job description recorded for this application.
+          </p>
+        )}
+      </section>
+
+      {(application.qualities || []).length > 0 && (
+        <section className={styles.copySection}>
+          <h3>Qualities and Characteristics</h3>
+          <ul>
+            {application.qualities.map((item, index) => (
+              <li key={`${index}-${item}`}>{item}</li>
+            ))}
+          </ul>
         </section>
       )}
 
-      <section className={styles.copySection}>
-        <h3>Job Details</h3>
-        <ul>
-          {(
-            application.jobDetails ||
-            []
-          ).length > 0 ? (
-            application.jobDetails.map(
-              (item, index) => (
-                <li
-                  key={`${index}-${item}`}
-                >
-                  {item}
-                </li>
-              )
-            )
-          ) : (
-            <li>
-              No job details recorded.
-            </li>
-          )}
-        </ul>
-      </section>
-
-      <section className={styles.copySection}>
-        <h3>
-          Qualities and Characteristics
-        </h3>
-        <ul>
-          {(
-            application.qualities ||
-            []
-          ).length > 0 ? (
-            application.qualities.map(
-              (item, index) => (
-                <li
-                  key={`${index}-${item}`}
-                >
-                  {item}
-                </li>
-              )
-            )
-          ) : (
-            <li>
-              No qualities recorded.
-            </li>
-          )}
-        </ul>
-      </section>
-
-      <section className={styles.copySection}>
-        <h3>Other Details</h3>
-        <ul>
-          {(
-            application.otherDetails ||
-            []
-          ).length > 0 ? (
-            application.otherDetails.map(
-              (item, index) => (
-                <li
-                  key={`${index}-${item}`}
-                >
-                  {item}
-                </li>
-              )
-            )
-          ) : (
-            <li>
-              No other details recorded.
-            </li>
-          )}
-        </ul>
-      </section>
+      {(application.otherDetails || []).length > 0 && (
+        <section className={styles.copySection}>
+          <h3>Other Details</h3>
+          <ul>
+            {application.otherDetails.map((item, index) => (
+              <li key={`${index}-${item}`}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
