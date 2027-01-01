@@ -16,7 +16,9 @@ import crypto from 'node:crypto';
 import { parseResumeTextToTemplate } from '../resumes/applyloopResumeTemplate.js';
 import {
   buildApplyLoopPdfBuffer,
-  formatCompanyPdfFileName,
+  buildSnapshotPdfBuffer,
+  formatCompanyCountPdfFileName,
+  formatCompanySnapshotPdfFileName,
 } from '../resumes/buildApplyLoopPdf.js';
 import { hashNormalizedResume } from '../operations/analyzeOperationsIntegrity.js';
 import { computeThreeLensScores } from '../ai/threeLensResumeScorer.js';
@@ -279,10 +281,37 @@ function safeSlug(value, fallback = 'item') {
   );
 }
 
+function normalizeCompanyKey(company = '') {
+  return String(company || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+}
+
+async function resolveCompanyApplicationCount(supabase, row) {
+  try {
+    const { data: siblings } = await supabase
+      .from('applications')
+      .select('id, company, created_at')
+      .eq('client_id', row.client_id)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
+
+    const targetKey = normalizeCompanyKey(row.company);
+    if (!targetKey || !Array.isArray(siblings) || siblings.length === 0) return 1;
+
+    const matching = siblings.filter((s) => normalizeCompanyKey(s.company) === targetKey);
+    const idx = matching.findIndex((s) => s.id === row.id);
+    return idx >= 0 ? idx + 1 : Math.max(1, matching.length);
+  } catch {
+    return 1;
+  }
+}
+
 /**
  * Archives the tailored `.pdf` resume & optional confirmation snapshot to Supabase Storage,
- * and pushes BOTH to the client's Google Drive Resume Folder + appends a row to the client's
- * Google Sheet Application Tracker when Google Service Account credentials are configured.
+ * and pushes BOTH to the client's Google Drive Resume Folder (`<Company_Name>_<count>.pdf`
+ * and `<Company_Name>_<count>_Snapshot.pdf`) + appends a row to the client's Google Sheet Tracker.
  */
 export async function syncApplicationArtifacts({
   supabase,
@@ -319,7 +348,9 @@ export async function syncApplicationArtifacts({
   const storage = supabase.storage.from('client-resumes');
   const clean = String(row.tailored_resume_text || tailoredResumeText || '').trim();
   const owner = client?.user_id || row.client_id;
-  const pdfName = formatCompanyPdfFileName(row.company);
+  const companyCount = await resolveCompanyApplicationCount(supabase, row);
+  const pdfName = formatCompanyCountPdfFileName(row.company, companyCount);
+  const snapshotPdfName = formatCompanySnapshotPdfFileName(row.company, companyCount);
   const folderId = extractGoogleDriveFolderId(client?.resume_folder_url);
   const spreadsheetId = extractGoogleSpreadsheetId(client?.tracking_sheet_url);
   const configured = await isGoogleWorkspaceSyncConfiguredAsync(supabase);
@@ -411,11 +442,35 @@ export async function syncApplicationArtifacts({
       }
       if (row.proof_snapshot_path && !row.drive_snapshot_url) {
         const path = row.proof_snapshot_path;
-        const uploaded = await uploadBufferToGoogleDrive({ accessToken: await getToken(), folderId,
-          fileName: row.proof_snapshot_name || 'Confirmation.png',
-          mimeType: /\.jpe?g$/i.test(path) ? 'image/jpeg' : /\.webp$/i.test(path) ? 'image/webp' : 'image/png',
-          buffer: await download(path) });
-        await save({ drive_snapshot_url: uploaded.webViewLink });
+        const rawBuf = await download(path);
+        const rawMime = /\.jpe?g$/i.test(path)
+          ? 'image/jpeg'
+          : /\.webp$/i.test(path)
+            ? 'image/webp'
+            : 'image/png';
+        const wrapped = await buildSnapshotPdfBuffer({
+          imageBuffer: rawBuf,
+          mimeType: rawMime,
+          company: row.company,
+          position: row.position,
+          clientName,
+          appliedAt: row.applied_at || row.created_at,
+          applicationId: row.id,
+        });
+        const driveSnapshotFileName = wrapped.isPdf
+          ? snapshotPdfName
+          : snapshotPdfName.replace(/\.pdf$/i, wrapped.ext || '.webp');
+        const uploaded = await uploadBufferToGoogleDrive({
+          accessToken: await getToken(),
+          folderId,
+          fileName: driveSnapshotFileName,
+          mimeType: wrapped.mimeType,
+          buffer: wrapped.buffer,
+        });
+        await save({
+          drive_snapshot_url: uploaded.webViewLink,
+          proof_snapshot_name: driveSnapshotFileName,
+        });
       }
       if (steps.resume === 'failed' || steps.proof === 'failed') throw new Error('Waiting for files');
     });

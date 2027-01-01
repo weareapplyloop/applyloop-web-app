@@ -9,6 +9,11 @@ import {
   buildOnboardingCallEmail,
 } from '../src/lib/onboarding/onboardingScheduler.js';
 import { analyzeChatThreadRisk } from '../src/lib/messages/analyzeChatRisk.js';
+import {
+  buildSnapshotPdfBuffer,
+  formatCompanyCountPdfFileName,
+  formatCompanySnapshotPdfFileName,
+} from '../src/lib/resumes/buildApplyLoopPdf.js';
 
 test('evaluateSnapshotDuplicate blocks exact duplicate hash, allows same-company different-role with unique hash, and blocks same-role duplicate within 24h', () => {
   const now = new Date('2027-01-01T16:00:00Z').getTime();
@@ -184,4 +189,28 @@ test('analyzeChatThreadRisk flags off-platform risk, frustration, unanswered >24
   assert.equal(clean.flagCount, 0);
   assert.equal(clean.highestSeverity, 'clean');
   assert.equal(clean.unansweredHours, null);
+});
+
+test('numbered company PDF and Snapshot PDF builder generate company_name_count.pdf and valid PDF output', async () => {
+  assert.equal(formatCompanyCountPdfFileName('William Vaughn', 1), 'William_Vaughn_1.pdf');
+  assert.equal(formatCompanyCountPdfFileName('William Vaughn', 2), 'William_Vaughn_2.pdf');
+  assert.equal(formatCompanySnapshotPdfFileName('William Vaughn', 2), 'William_Vaughn_2_Snapshot.pdf');
+
+  // Minimal valid 1x1 PNG buffer
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const out = await buildSnapshotPdfBuffer({
+    imageBuffer: tinyPng,
+    mimeType: 'image/png',
+    company: 'William Vaughn',
+    position: 'Strategic Finance Manager',
+    clientName: 'Cassey Paula',
+    appliedAt: '2027-01-01T14:00:00Z',
+    applicationId: 'ea0ebcd8-555e-4dd8-803d-5e439584e683',
+  });
+  assert.equal(out.isPdf, true);
+  assert.equal(out.mimeType, 'application/pdf');
+  assert.ok(out.buffer.subarray(0, 5).toString('utf8') === '%PDF-');
 });

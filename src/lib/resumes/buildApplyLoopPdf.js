@@ -37,10 +37,139 @@ export function formatSubmissionPdfFileName(clientName = '', companyName = '') {
 
 /**
  * Filename used when saving to the Client's Resume Folder and displaying on
- * dashboards and profiles: e.g. `William_Vaughn.pdf`.
+ * dashboards and profiles: e.g. `William_Vaughn.pdf` (or `William_Vaughn_1.pdf` when count is passed).
  */
-export function formatCompanyPdfFileName(companyName = '') {
-  return `${sanitizeFileSegment(companyName, 'Resume')}.pdf`;
+export function formatCompanyPdfFileName(companyName = '', count = null) {
+  const base = sanitizeFileSegment(companyName, 'Resume');
+  const num = Number(count);
+  if (Number.isInteger(num) && num >= 1) {
+    return `${base}_${num}.pdf`;
+  }
+  return `${base}.pdf`;
+}
+
+/**
+ * Numbered Resume Folder filename: `<Company_Name>_<count>.pdf` (e.g. `Dana_1.pdf`, `Dana_2.pdf`).
+ */
+export function formatCompanyCountPdfFileName(companyName = '', count = 1) {
+  const safeCount = Number.isInteger(Number(count)) && Number(count) >= 1 ? Number(count) : 1;
+  return `${sanitizeFileSegment(companyName, 'Resume')}_${safeCount}.pdf`;
+}
+
+/**
+ * Numbered Submission Snapshot PDF filename for the Resume Folder:
+ * `<Company_Name>_<count>_Snapshot.pdf` (e.g. `Dana_1_Snapshot.pdf`, `Dana_2_Snapshot.pdf`).
+ */
+export function formatCompanySnapshotPdfFileName(companyName = '', count = 1) {
+  const safeCount = Number.isInteger(Number(count)) && Number(count) >= 1 ? Number(count) : 1;
+  return `${sanitizeFileSegment(companyName, 'Resume')}_${safeCount}_Snapshot.pdf`;
+}
+
+/**
+ * Wraps a PNG or JPEG confirmation snapshot image into a clean 1-page PDF document
+ * with application metadata header so snapshots save neatly alongside tailored resumes
+ * in the client's Google Drive Resume Folder.
+ */
+export async function buildSnapshotPdfBuffer({
+  imageBuffer,
+  mimeType = 'image/png',
+  company = '',
+  position = '',
+  clientName = '',
+  appliedAt = '',
+  applicationId = '',
+}) {
+  const mime = String(mimeType || '').toLowerCase();
+  const isPng = mime.includes('png');
+  const isJpg = mime.includes('jpeg') || mime.includes('jpg');
+
+  if (!imageBuffer || (!isPng && !isJpg)) {
+    return {
+      buffer: imageBuffer,
+      mimeType: mime || 'image/webp',
+      isPdf: false,
+      ext: mime.includes('webp') ? '.webp' : '.png',
+    };
+  }
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`${toWinAnsi(company || 'Application')} - Submission Confirmation Snapshot`);
+  pdfDoc.setCreator('ApplyLoop');
+  pdfDoc.setProducer('ApplyLoop');
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const embeddedImage = isPng
+    ? await pdfDoc.embedPng(imageBuffer)
+    : await pdfDoc.embedJpg(imageBuffer);
+
+  const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  const margin = 40;
+  let y = PAGE_HEIGHT - margin;
+
+  page.drawText('ApplyLoop — Submission Confirmation Snapshot', {
+    x: margin,
+    y: y - 14,
+    size: 13,
+    font: fontBold,
+    color: BLACK,
+  });
+  y -= 28;
+
+  const metaParts = [
+    company ? `Company: ${toWinAnsi(company)}` : '',
+    position ? `Role: ${toWinAnsi(position)}` : '',
+    clientName && !/^client$/i.test(clientName) ? `Client: ${toWinAnsi(clientName)}` : '',
+    appliedAt ? `Date: ${toWinAnsi(String(appliedAt).slice(0, 10))}` : '',
+    applicationId ? `ID: #${toWinAnsi(String(applicationId).replace(/-/g, '').slice(0, 8).toUpperCase())}` : '',
+  ].filter(Boolean);
+
+  if (metaParts.length > 0) {
+    const metaLines = wrapText(metaParts.join('  |  '), fontRegular, 9.5, PAGE_WIDTH - margin * 2);
+    for (const line of metaLines) {
+      page.drawText(line, {
+        x: margin,
+        y: y - 10,
+        size: 9.5,
+        font: fontRegular,
+        color: MUTED,
+      });
+      y -= 14;
+    }
+  }
+
+  y -= 6;
+  page.drawLine({
+    start: { x: margin, y },
+    end: { x: PAGE_WIDTH - margin, y },
+    thickness: 0.75,
+    color: RULE_COLOR,
+  });
+  y -= 16;
+
+  const maxImgW = PAGE_WIDTH - margin * 2;
+  const maxImgH = Math.max(120, y - margin);
+  const scale = Math.min(maxImgW / embeddedImage.width, maxImgH / embeddedImage.height, 1);
+  const drawW = embeddedImage.width * scale;
+  const drawH = embeddedImage.height * scale;
+  const drawX = margin + (maxImgW - drawW) / 2;
+  const drawY = y - drawH;
+
+  page.drawImage(embeddedImage, {
+    x: drawX,
+    y: drawY,
+    width: drawW,
+    height: drawH,
+  });
+
+  const pdfBytes = await pdfDoc.save();
+  return {
+    buffer: Buffer.from(pdfBytes),
+    mimeType: 'application/pdf',
+    isPdf: true,
+    ext: '.pdf',
+  };
 }
 
 /**

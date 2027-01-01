@@ -45,12 +45,13 @@ export default async function handler(req, res) {
 
       let pendingDriveSyncCount = 0;
       if (clientIdsWithFolder.length > 0) {
-        const { count } = await supabase
+        const { data: appRows } = await supabase
           .from('applications')
-          .select('id', { count: 'exact', head: true })
-          .in('client_id', clientIdsWithFolder)
-          .is('drive_resume_url', null);
-        pendingDriveSyncCount = Number(count || 0);
+          .select('id, drive_resume_url, proof_snapshot_path, drive_snapshot_url')
+          .in('client_id', clientIdsWithFolder);
+        pendingDriveSyncCount = (appRows || []).filter(
+          (a) => !a.drive_resume_url || (a.proof_snapshot_path && !a.drive_snapshot_url)
+        ).length;
       }
 
       const proto = req.headers['x-forwarded-proto'] || 'http';
@@ -184,13 +185,16 @@ export default async function handler(req, res) {
         return res.status(200).json({ synced: 0, failed: 0, message: 'No clients have a Resume Folder URL configured.' });
       }
 
-      const { data: pendingApps } = await supabase
+      const { data: allClientApps } = await supabase
         .from('applications')
         .select('*')
         .in('client_id', Array.from(clientMap.keys()))
-        .is('drive_resume_url', null)
         .order('created_at', { ascending: false })
-        .limit(25);
+        .limit(50);
+
+      const pendingApps = (allClientApps || [])
+        .filter((a) => !a.drive_resume_url || (a.proof_snapshot_path && !a.drive_snapshot_url))
+        .slice(0, 25);
 
       const userIds = [...new Set(Array.from(clientMap.values()).map((c) => c.user_id).filter(Boolean))];
       const { data: profiles } =
