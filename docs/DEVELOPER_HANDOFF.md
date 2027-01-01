@@ -1,23 +1,28 @@
 # ApplyLoop developer handoff
 
+[Home](../README.md) · [Role guide](USER_GUIDE.md) · [Workflow reference](WORKFLOWS.md) · [Verification](#verification)
+
 ## Local setup and accounts
 
-Follow the [README](../README.md) for Node 22 and local configuration. The Supabase CLI starts the local stack and applies migrations on first initialization. For a new migration in an existing development project, run `supabase migration up --local`. Use `supabase db reset --local` only on a disposable project. It deletes the local database and reapplies all migrations.
+Start with the [local setup instructions](../README.md#run-locally) and [practice account list](USER_GUIDE.md#accounts-and-workspaces). The [seed](../scripts/seed-local.mjs) links a Standard client to an applicant and a supervisor. It creates no application history, source resume, linker or prompt engineer account. Use synthetic records. Keep hosted credentials out of local verification.
 
-Run `npm run seed:local` on a fresh local stack with `LOCAL_SUPABASE_SECRET_KEY` set to that stack's service key. The script only contacts the loopback interface, defaults to port 54321 and accepts `LOCAL_SUPABASE_PORT` for a separate test instance. It stops if it finds existing profiles. It generates a shared local password for these synthetic accounts and prints it once. Never use these accounts or this script in a hosted environment.
+For an existing project, inspect the local migration list with `supabase migration list --local`. If migrations are missing, review the SQL and use `supabase migration up --local` on the intended development stack. A reset deletes the local database. Reserve `supabase db reset --local` for disposable data.
 
-| Login | What to check |
-| --- | --- |
-| applicant@example.test | Assigned client, Workshop, proof upload, submission and retry |
-| chief_applicant@example.test | Supervised applicant, revision, staff approval and client request |
-| user_client@example.test | Quota, document history, decision and support |
-| team_auditor@example.test | Queue, sampling, notes and corrections |
-| chief_auditor@example.test | Reassignment, escalation, rules and history |
-| operations@example.test | Renewal and assignment alerts |
-| admin@example.test | Onboarding, assignment targets and ticket replies |
-| owner@example.test | Projected subscriptions, support and operational alerts |
+## Request flow
 
-The seed links the applicant to a supervisor and assigns a Standard client. Use synthetic job links and a synthetic resume. Keep external service credentials out of local verification.
+The browser uses [Supabase Auth](../src/shared/context/AuthContext.js) and the profile's [role home](../src/shared/config/roles.js). Signed-in API requests carry a bearer token. Server handlers check the session, active profile and route permissions. Submission handlers also check client ownership or the [current staff assignment](../src/lib/auth/requireSubmissionScope.js) where applicable. Apply the same checks when adding routes.
+
+| To trace | Start at | Follow into |
+| --- | --- | --- |
+| Client job request | [Client job links](../src/pages/job-links.js) | [Request handler](../src/pages/api/client/job-requests.js) and [duplicate checks](../src/lib/jobs/jobLinkDeduplication.js) |
+| Workshop submission | [Applicant portal](../src/features/applicant/ApplicantPortal.js) | [Applications API](../src/pages/api/applications/index.js), `record_submission`, then [archiving](../src/lib/integrations/googleWorkspaceSync.js) |
+| Missing evidence | [Proof modal](../src/shared/components/ApplicationProofModal.js) | [Proof handler](../src/pages/api/applications/%5Bid%5D/proof.js) and [triage](../src/lib/audits/autoTriageApplication.js) |
+| Staff and client approvals | [Chief review](../src/pages/api/chief-applicant/review.js) and [client approval](../src/pages/api/client/applications/%5Bid%5D/approve.js) | [Shared review helper](../src/lib/applications/reviewSubmission.js) and `review_submission` |
+| History and tracker | [Dashboard](../src/pages/dashboard.js) and [shared tracker](../src/shared/components/UnifiedApplicationsTracker.js) | `GET /api/applications?view=dashboard` or `?view=tracker`. Fetch an individual staff record with `?detailId=<id>`. |
+| Audit decision | [Queue](../src/pages/api/audits/index.js) | [Action handler](../src/pages/api/audits/%5Bid%5D/action.js) and audit event history |
+| Payroll | [Owner payroll handler](../src/pages/api/admin/payroll.js) | [Staff reporting functions](../supabase/migrations/202612310005_staff_reporting.sql) |
+
+Read [API handlers](../src/pages/api) and the latest [migrations](../supabase/migrations) together. Later migrations replace some earlier function definitions. The [API contract draft](API_CONTRACT.md) is a historical design document.
 
 ## Release order
 
@@ -52,10 +57,44 @@ The owner ledger records payments made manually. It never transfers funds. Set `
 
 Google sync is optional. Configure the server with `GOOGLE_SERVICE_ACCOUNT_JSON` or `GOOGLE_SERVICE_ACCOUNT_EMAIL` and `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`. Give that account access only to the intended test folder and sheet, then set the client folder and tracker URLs. Without Google credentials, local archiving still runs. If a Drive upload succeeds but saving its link fails, inspect the folder for a duplicate after retry.
 
-Use `ONBOARDING_IMPORT_SECRET` for the optional import webhook. Configure AI models separately in the provider settings. The Hugging Face integration uses `HF_TOKEN` and an optional `HF_MODEL`. External providers are unnecessary for the automated checks.
+For Google Forms imports, configure `ONBOARDING_IMPORT_SECRET` on the server. Send the matching value in the `x-applyloop-webhook-secret` header to [`POST /api/integrations/google-forms/onboarding`](../src/pages/api/integrations/google-forms/onboarding.js). Keep it out of URLs and client bundles.
+
+For AI-assisted work, check the active provider, model, endpoint and credentials in **Models & APIs**. See the [provider configuration](../src/lib/ai/llmClient.js) for provider-specific environment keys. The Hugging Face integration uses `HF_TOKEN` and an optional `HF_MODEL`. Test with a synthetic resume and posting before using client material. The first handoff exercise and automated checks require no external model calls.
 
 ## Verification
 
 Run the commands in the README before release. The database suite requires a non-root account with the PostgreSQL server tools available through `pg_config`. It uses synthetic Auth and Storage schemas and exercises workflows under the service role. Run `npm run test:db -- --generate` to regenerate the public row definitions after a schema change. Review the generated diff and rerun `npm run check:fields`. This type check covers the shared projections in `src/lib/supabase/fields.js`.
 
-To run the browser test, build with `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` and a placeholder `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Start that build with `./node_modules/.bin/next start -H 127.0.0.1 -p 31764`. Run `npm run test:browser` from another terminal with Google Chrome installed. The test intercepts Supabase and API calls and blocks other external requests. It verifies dashboard search, download errors, dialog focus, mobile approval, navigation focus, search failure recovery and auditor reporting states.
+### Browser checks
+
+Use a clean checkout with dependencies installed, no real credentials and Google Chrome available. The test intercepts Supabase and API requests, then blocks other external traffic. The public URL is compiled into Next.js, so build with these exact values even if another local project uses a different port.
+
+Run in the first terminal from the repository root.
+
+```sh
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local-placeholder
+npm run build
+./node_modules/.bin/next start -H 127.0.0.1 -p 31764
+```
+
+In a second terminal, from the same checkout, run the browser suite.
+
+```sh
+npm run test:browser
+```
+
+The suite exercises client search, outage recovery, mobile navigation, download errors, dialog focus, client approval and auditor reporting. Stop the server with Ctrl+C. Close the first terminal to discard its exported placeholders. Rebuild with the correct environment before using a production build against a real stack.
+
+## Local troubleshooting
+
+| Symptom | How to resolve it |
+| --- | --- |
+| Missing Supabase environment variables | Check `.env.local` beside `package.json`, confirm both public names and the server key, then restart Next.js. |
+| Local stack reports a port conflict | Inspect `supabase status` and `docker ps`. Reuse the intended stack. For an isolated second copy, give it a distinct project ID and ports in its own config. Match the app URL and seed port to that copy. |
+| Seed says existing profiles were found | The guard prevents inserting test accounts over an existing workspace. Use its existing login or create a separate empty development stack. |
+| Local reset email missing | Open the local mail inbox shown by `supabase status`. Check the reset target against the Auth site URL and redirect settings in [config.toml](../supabase/config.toml). |
+| A new column or workflow function is missing | Check the target project and applied migrations. Verify the latest function exists and the API can see it before retrying. |
+| `pg_config`, `initdb` or `pg_ctl` missing | Install PostgreSQL server tools for the host. Check `pg_config --bindir` and ensure its directory contains the binaries. Run as a non-root user. |
+| Browser test times out on login | Check Chrome, the server port and the public URL used at build time. If it points at another port, rebuild using the browser instructions above. |
+| Google tracker retries cannot match a row | Check the application ID in column J on the first sheet. Reconcile older rows before retrying to prevent duplicate entries. |

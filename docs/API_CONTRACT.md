@@ -1,6 +1,6 @@
 # ApplyLoop API Contract Draft
 
-This document describes the frontend data requirements. Exact field names can change, but the backend and frontend teams should agree on one version before replacing mock data.
+> **Historical design draft.** The routes and payloads below were proposed during design. For the current implementation, use the [request flow](DEVELOPER_HANDOFF.md#request-flow), [API handlers](../src/pages/api) and [workflow reference](WORKFLOWS.md). Sign-in uses [Supabase Auth](../src/shared/context/AuthContext.js).
 
 ## Authentication
 
