@@ -53,6 +53,7 @@ import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePrevi
 import AiRunProgressBanner from '../../shared/components/AiRunProgressBanner';
 import LlmProvidersPanel from './LlmProvidersPanel';
 import ModelBenchmarkArena from './ModelBenchmarkArena';
+import EvaluationJudgePanel from './EvaluationJudgePanel';
 import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
 
 const PromptPerformanceChart = dynamic(
@@ -3743,6 +3744,22 @@ function PromptTestingView() {
       >
         Multi-Model Benchmark &amp; Scoring
       </button>
+      <button
+        type="button"
+        onClick={() => setTestingModeTab('judge')}
+        style={{
+          padding: '8px 15px',
+          borderRadius: 8,
+          border: 'none',
+          background: testingModeTab === 'judge' ? '#eff6ff' : 'transparent',
+          color: testingModeTab === 'judge' ? '#1d4ed8' : '#475569',
+          fontSize: 13.5,
+          fontWeight: testingModeTab === 'judge' ? 700 : 500,
+          cursor: 'pointer',
+        }}
+      >
+        Golden Resume &amp; AI Judges
+      </button>
     </div>
   );
 
@@ -3778,6 +3795,25 @@ function PromptTestingView() {
           prompts={prompts}
           models={models}
           clients={testingClients}
+        />
+      </>
+    );
+  }
+
+  if (testingModeTab === 'judge') {
+    return (
+      <>
+        {testingModeSwitcher}
+        <EvaluationJudgePanel
+          models={models}
+          prompts={prompts}
+          latestRun={latestRun}
+          activePrompt={globalPrompt}
+          activeVersion={latestVersion}
+          defaultModelId={selectedModelId}
+          onPromptDecisionComplete={() => {
+            loadTestingData();
+          }}
         />
       </>
     );
