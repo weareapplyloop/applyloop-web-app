@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   FiAward,
@@ -127,7 +127,7 @@ export default function ModelBenchmarkArena({
   const [copiedId, setCopiedId] = useState('');
   const abortRef = useRef(null);
 
-  const readyModels = models.filter((m) => m.configured);
+  const readyModels = useMemo(() => models.filter(m => m.configured), [models]);
   const otherModels = models.filter((m) => !m.configured);
 
   // Auto-select up to 2 truly ready models (preferring fast local models over vision-only models)
@@ -140,7 +140,7 @@ export default function ModelBenchmarkArena({
     });
     const defaults = (preferred.length > 0 ? preferred : models).slice(0, 2).map((m) => m.id);
     setSelectedModels(defaults);
-  }, [models, readyModels.length, selectedModels.length]);
+  }, [models, readyModels, selectedModels.length]);
 
   useEffect(() => {
     if (selectedPromptVersionId || prompts.length === 0) return;

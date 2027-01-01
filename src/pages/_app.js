@@ -35,8 +35,7 @@ const AuthWrapper = ({ children }) => {
   }, [
     isAuthenticated,
     isLoading,
-    router.isReady,
-    router.pathname,
+    router,
     user?.role,
   ]);
 

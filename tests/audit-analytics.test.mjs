@@ -201,3 +201,13 @@ test('buildAuditAnalytics identifies which applicants have issues and which clie
   assert.equal(result.weeklyTrend.length, 6);
   assert.ok(result.recentIncidents.length >= 3);
 });
+
+test('pending reviews do not lower an applicant pass rate or create a false zero', () => {
+  const report = (...states) => buildAuditAnalytics({
+    audits: states.map(status => ({status, applications:{created_by:'applicant'}})),
+  });
+  assert.equal(report('pending').applicantIssues[0].passRate, null);
+  const mixed = report('in_review','pending','passed','revision_requested');
+  assert.equal(mixed.summary.passRate,50);
+  assert.equal(mixed.applicantIssues[0].passRate,50);
+});

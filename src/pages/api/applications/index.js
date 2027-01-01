@@ -8,6 +8,10 @@ import {
 import {
   findDuplicateJobLink,
 } from '../../../lib/jobs/jobLinkDeduplication';
+import { readAll } from '../../../lib/supabase/readAll';
+import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
+import { createHash } from 'node:crypto';
+import { decodeProof } from '../../../lib/uploads/decodeProof';
 import { syncApplicationArtifacts } from '../../../lib/integrations/googleWorkspaceSync';
 import { inferJobType, normalizeJobTypeLabel } from '../../../lib/applications/inferJobType';
 import { computeThreeLensScores } from '../../../lib/ai/threeLensResumeScorer';
@@ -383,25 +387,8 @@ async function getApplicantClientIds(
     );
   }
 
-  const {
-    data: assignments,
-    error: assignmentsError,
-  } = await supabase
-    .from(
-      'client_applicant_assignments'
-    )
-    .select('client_id')
-    .eq(
-      'applicant_id',
-      applicant.id
-    );
-
-  if (assignmentsError) {
-    throw new PortalApiError(
-      500,
-      'Assigned Clients could not be loaded.'
-    );
-  }
+  const { data: assignments } = await readAll(supabase.from('client_applicant_assignments')
+    .select('client_id,id').eq('applicant_id', applicant.id).order('id'));
 
   return (
     assignments || []
@@ -779,6 +766,44 @@ async function listApplications(
     });
   }
 
+  if (req.query.view === 'tracker') {
+    if (profile.role === 'user_client') throw new PortalApiError(403, 'Staff access required.');
+    const size = Math.min(100, Math.max(1, parseInt(req.query.size,10) || 8));
+    const page = Math.max(1, parseInt(req.query.page,10) || 1);
+    const { data, error } = await supabase.rpc('staff_application_page', {
+      p_actor:profile.id, p_clients:allowedClientIds, p_applicant:getQueryValue(req.query.applicantId) || null,
+      p_search:String(req.query.search || '').trim().slice(0,200), p_offset:(page-1)*size, p_count:size,
+    });
+    if (error || !data) throw new PortalApiError(500, 'Tracker unavailable.');
+    return res.status(200).json({
+      summary:{ matching:data.total, totalApplications:data.total, persistedApplications:data.total },
+      applications:data.rows.map(row => ({
+        ...formatApplication(row,row.client_name), hasProofSnapshot:row.has_proof,
+        hasTailoredResume:row.has_resume, jobType:row.job_type || inferJobType(row),
+      })),
+    });
+  }
+
+  if (req.query.view === 'dashboard') {
+    if (allowedClientIds?.length !== 1) throw new PortalApiError(400, 'Select one client.');
+    const size = Math.min(100, Math.max(1, parseInt(req.query.size, 10) || 10));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const { data, error } = await supabase.rpc('client_history_page', {
+      p_client: allowedClientIds[0], p_status: String(req.query.status || 'All'),
+      p_search: String(req.query.search || '').trim().slice(0, 200), p_offset: (page - 1) * size, p_count: size,
+    });
+    if (error || !data) throw new PortalApiError(500, 'Application history unavailable.');
+    return res.status(200).json({
+      summary: data.summary,
+      applications: data.rows.map(row => ({
+        id: row.id, number: '#' + row.id.slice(0,8).toUpperCase(), company: row.company, position: row.position,
+        status: row.status, location: row.location, jobType: row.job_type || inferJobType(row), appliedAt: row.applied_at,
+        hasTailoredResume: row.has_resume, resumeName: row.resume_name, hasProofSnapshot: row.has_proof,
+        proofSnapshotName: row.proof_snapshot_name, clientApprovalStatus: row.client_approval_status,
+      })),
+    });
+  }
+
   let query = supabase
     .from('applications')
     .select(`
@@ -796,7 +821,6 @@ async function listApplications(
       preferences,
       job_url,
       resume_name,
-      tailored_resume_text,
       tailored_resume_pdf_path,
       tailored_resume_docx_path,
       drive_resume_url,
@@ -838,22 +862,18 @@ async function listApplications(
     );
   }
 
-  const {
-    data: applicationRows,
-    error: applicationsError,
-  } = await query;
-
-  if (applicationsError) {
-    console.error(
-      'Unable to load Applications:',
-      applicationsError
-    );
-
-    throw new PortalApiError(
-      500,
-      'Applications could not be loaded.'
-    );
+  if (profile.role === 'applicant') query = query.eq('current_applicant_user_id',profile.id);
+  if (profile.role === 'chief_applicant') {
+    const scope = await getChiefApplicantScope(supabase,profile.id);
+    query = query.in('current_applicant_user_id',scope.applicantUserIdList);
   }
+  if (req.query.applicantId) {
+    const { data: preview } = await supabase.from('applicants').select('user_id')
+      .eq('id',req.query.applicantId).single().throwOnError();
+    query = query.eq('current_applicant_user_id',preview.user_id);
+  }
+  if (req.query.detailId) query = query.eq('id',req.query.detailId);
+  const { data: applicationRows } = await readAll(query.order('id'));
 
   const jobRequestIds = [
     ...new Set(
@@ -872,42 +892,10 @@ async function listApplications(
   let jobRequestsById =
     new Map();
 
-  if (jobRequestIds.length > 0) {
-    const {
-      data: jobRequestRows,
-      error: jobRequestsError,
-    } = await supabase
-      .from('client_job_requests')
-      .select(
-        [
-          'id',
-          'client_id',
-          'request_source',
-        ].join(', ')
-      )
-      .in('id', jobRequestIds);
-
-    if (jobRequestsError) {
-      console.error(
-        'Unable to resolve Application origins:',
-        jobRequestsError
-      );
-
-      throw new PortalApiError(
-        500,
-        'Application sources could not be loaded.'
-      );
-    }
-
-    jobRequestsById =
-      new Map(
-        (jobRequestRows || []).map(
-          (request) => [
-            request.id,
-            request,
-          ]
-        )
-      );
+  for (let offset=0;offset<jobRequestIds.length;offset+=100) {
+    const { data } = await supabase.from('client_job_requests')
+      .select('id, client_id, request_source').in('id',jobRequestIds.slice(offset,offset+100)).throwOnError();
+    for (const job of data) jobRequestsById.set(job.id,job);
   }
 
   const clientIds = [
@@ -1196,8 +1184,10 @@ async function createApplication(
       req.body?.tailoredResumeText ||
       ''
     )
-      .trim()
-      .slice(0, 50000);
+      .trim();
+  if (tailoredResumeText.length > 120000) {
+    throw new PortalApiError(400, 'The tailored resume exceeds the 120,000 character limit.');
+  }
 
   const draftId =
     String(
@@ -1252,10 +1242,21 @@ async function createApplication(
       null,
   };
 
-  const rpcName =
-    jobRequestId
-      ? 'create_client_requested_application'
-      : 'create_applicant_application';
+  const requestedJobType = normalizeJobTypeLabel(req.body?.jobType || '');
+  const resolvedJobType =
+    requestedJobType ||
+    inferJobType({
+      location: String(req.body?.location || '').trim(),
+      job_details: jobDetails,
+      preferences,
+    });
+
+  const proof = decodeProof(req.body?.proofSnapshotBase64, req.body?.proofSnapshotMime, PortalApiError);
+  const jobType = resolvedJobType && resolvedJobType !== '—' ? resolvedJobType : null;
+
+  commonRpcParams.p_proof_hash = proof ? createHash('sha256').update(proof.buffer).digest('hex') : null;
+  commonRpcParams.p_reviewed_at = req.body?.reviewedAt || null;
+  commonRpcParams.p_reviewed_url = String(req.body?.jobUrl || '').trim();
 
   const rpcParams =
     jobRequestId
@@ -1277,9 +1278,9 @@ async function createApplication(
     data: applicationRows,
     error: insertError,
   } = await supabase.rpc(
-    rpcName,
-    rpcParams
+    'record_submission', { p_input: rpcParams, p_draft: draftId || null, p_type: jobType }
   );
+  if (insertError?.code === '22023') throw new PortalApiError(409, insertError.message);
 
   const application =
     Array.isArray(
@@ -1411,22 +1412,6 @@ async function createApplication(
     );
   }
 
-  const requestedJobType = normalizeJobTypeLabel(req.body?.jobType || '');
-  const resolvedJobType =
-    requestedJobType ||
-    inferJobType({
-      location: String(req.body?.location || '').trim(),
-      job_details: jobDetails,
-      preferences,
-    });
-
-  if (resolvedJobType && resolvedJobType !== '—') {
-    await supabase
-      .from('applications')
-      .update({ job_type: resolvedJobType })
-      .eq('id', application.id);
-  }
-
   const responseApplication = {
     ...application,
     job_type: resolvedJobType && resolvedJobType !== '—' ? resolvedJobType : null,
@@ -1438,21 +1423,6 @@ async function createApplication(
       null,
   };
 
-  if (draftId) {
-    const { error: draftCleanupError } = await supabase
-      .from('application_drafts')
-      .delete()
-      .eq('id', draftId)
-      .eq('applicant_id', applicant.id);
-
-    if (draftCleanupError) {
-      console.error(
-        'Unable to clear submitted application draft:',
-        draftCleanupError
-      );
-    }
-  }
-
   const [{ data: clientProfile }, { data: clientArtifacts }] = await Promise.all([
     supabase
       .from('profiles')
@@ -1461,30 +1431,16 @@ async function createApplication(
       .single(),
     supabase
       .from('clients')
-      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url')
+      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url, allow_static_resume')
       .eq('id', application.client_id)
       .maybeSingle(),
   ]);
 
-  let proofBuffer = null;
-  let proofMime = 'image/png';
-  if (typeof req.body?.proofSnapshotBase64 === 'string' && req.body.proofSnapshotBase64.trim()) {
-    const raw = req.body.proofSnapshotBase64.trim();
-    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-    if (match) {
-      proofMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-      proofBuffer = Buffer.from(match[2], 'base64');
-    } else {
-      proofMime = String(req.body?.proofSnapshotMime || 'image/png').toLowerCase();
-      proofBuffer = Buffer.from(raw, 'base64');
-    }
-    if (proofBuffer.length > 8 * 1024 * 1024) {
-      proofBuffer = null;
-    }
-  }
-
-  let finalApplication = responseApplication;
+  let finalApplication = { ...responseApplication, sync_status: 'sync_error',
+    sync_message: 'Archive unavailable. Retry from Tracker.' };
+  let steps = { archive: 'failed' };
   try {
+    if (!clientArtifacts) throw new Error('Client archive configuration unavailable.');
     const syncRes = await syncApplicationArtifacts({
       supabase,
       application: responseApplication,
@@ -1492,11 +1448,12 @@ async function createApplication(
       clientName: clientProfile?.full_name || 'Client',
       actorUserId: profile.id,
       tailoredResumeText: tailoredResumeText || '',
-      proofSnapshotBuffer: proofBuffer,
+      proofSnapshotBuffer: proof?.buffer,
       proofSnapshotName: String(req.body?.proofSnapshotName || '').trim(),
-      proofSnapshotMime: proofMime,
+      proofSnapshotMime: proof?.mime,
       proofConfirmationNote: String(req.body?.proofConfirmationNote || '').trim(),
     });
+    steps = syncRes.steps;
     if (syncRes?.application) {
       finalApplication = { ...responseApplication, ...syncRes.application };
     }
@@ -1505,8 +1462,8 @@ async function createApplication(
   }
 
   return res.status(201).json({
-    message:
-      'Application recorded, tailored resume archived, and tracker updated.',
+    message: 'Application recorded. ' + finalApplication.sync_message,
+    steps,
     application:
       formatApplication(
         finalApplication,

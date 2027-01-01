@@ -294,8 +294,8 @@ export function buildAuditAnalytics({
 
   const applicantIssues = Array.from(applicantBuckets.values())
     .map((b) => {
-      const applicantPassRate =
-        b.totalAudits > 0 ? Math.round((b.passed / b.totalAudits) * 100) : null;
+      const decidedAudits = b.passed + b.revisions + b.escalations;
+      const applicantPassRate = decidedAudits ? Math.round((b.passed / decidedAudits) * 100) : null;
       const applicantAvgAts = avg(b.atsScores);
       const applicantAvgRecruiter = avg(b.recruiterScores);
       const applicantAvgHm = avg(b.hmScores);
@@ -354,7 +354,8 @@ export function buildAuditAnalytics({
         passed: b.passed,
         revisions: b.revisions,
         escalations: b.escalations + b.staffEscalations,
-        passRate: applicantPassRate ?? 0,
+        decidedAudits,
+        passRate: applicantPassRate,
         hasAudits: b.totalAudits > 0,
         avgAts: applicantAvgAts,
         avgRecruiter: applicantAvgRecruiter,
@@ -724,7 +725,7 @@ export function buildAuditAnalytics({
       { label: 'Recruiter Screening Score', value: avgRecruiter ?? 0, hasData: avgRecruiter !== null, tone: (avgRecruiter ?? 0) >= 85 ? 'blue' : 'orange' },
       { label: 'Hiring Manager Depth Score', value: avgHiringManager ?? 0, hasData: avgHiringManager !== null, tone: (avgHiringManager ?? 0) >= 85 ? 'blue' : 'orange' },
       { label: 'Snapshot Proof Compliance', value: snapshotComplianceRate, hasData: enrichedApps.length > 0, tone: snapshotComplianceRate >= 90 ? 'green' : 'orange' },
-      { label: 'Audit First-Pass Rate', value: passRate, hasData: decided > 0, tone: passRate >= 85 ? 'green' : 'orange' },
+      { label: 'Audit pass rate', value: passRate, hasData: decided > 0, tone: passRate >= 85 ? 'green' : 'orange' },
       { label: 'Complaint Resolution Rate', value: complaintResolutionRate, hasData: complaints.length > 0, tone: complaintResolutionRate >= 85 ? 'green' : 'orange' },
     ],
     applicantIssues,

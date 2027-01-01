@@ -333,19 +333,11 @@ async function getAuditDetail(
     hiringManagerScore = benchmark.hiringManagerScore;
     scoringSource = benchmark.scoringSource || 'deterministic';
 
-    // Lazily persist so Watchtower & Dashboards get indexed scores immediately
-    await supabase
-      .from('applications')
-      .update({
-        ats_score: atsScore,
-        recruiter_score: recruiterScore,
-        hiring_manager_score: hiringManagerScore,
-        scoring_summary: benchmark,
-        scoring_source: scoringSource,
-        scored_at: new Date().toISOString(),
-      })
-      .eq('id', application.id);
   }
+
+  const { data: history } = await supabase.from('application_audit_events')
+    .select('id, action, reason, previous_status, new_status, created_at, actor:profiles!actor_user_id(full_name)')
+    .eq('audit_id', audit.id).order('created_at').throwOnError();
 
   const hasTailoredResume = Boolean(
     String(application.tailored_resume_text || '').trim() ||
@@ -356,6 +348,7 @@ async function getAuditDetail(
 
   return res.status(200).json({
     audit: {
+      history,
       id: audit.id,
       displayId:
         getDisplayId(

@@ -1,3 +1,4 @@
+import SupportThread from "./SupportThread";
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -286,6 +287,7 @@ export function EscalationsIssuesPage() {
                   </Badge>
                 </div>
                 <p>{issue.detail}</p>
+                {issue.source === "support_ticket" && <SupportThread ticketId={issue.id} getToken={getAccessToken} onResolved={loadEscalations} />}
                 <div className={styles.issueMeta}>
                   <span>Logged: <strong>{issue.createdAt ? new Date(issue.createdAt).toLocaleString() : '—'}</strong></span>
                 </div>
@@ -497,14 +499,14 @@ export function SettingsPage() {
               </div>
             ))}
           </SettingsSection>
-          <SettingsSection icon={FiDatabase} tone="amber" title="Manual Email & Stripe Status" subtitle="Operational workflow configuration">
+          <SettingsSection icon={FiDatabase} tone="amber" title="Email and renewals" subtitle="Operational workflow configuration">
             <div className={styles.backupRow}>
               <strong>Account Credential Emails</strong>
               <small>Sent manually by Administrators using the one-click credential copy modal.</small>
             </div>
             <div className={styles.backupRow}>
-              <strong>Stripe Billing Gateway</strong>
-              <small>Placeholder active — add STRIPE_SECRET_KEY in environment settings when ready to accept online checkout.</small>
+              <strong>Manual renewals</strong>
+              <small>Online checkout is disabled. Confirm renewals in client management.</small>
             </div>
           </SettingsSection>
         </div>

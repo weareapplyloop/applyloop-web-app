@@ -1,3 +1,5 @@
+import { readAll, readProfiles } from '../../../lib/supabase/readAll';
+import { listAssignments } from '../../../lib/applicants/autoAssign';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -21,14 +23,14 @@ export default async function handler(req, res) {
     const sinceIso =
       windowDays > 0 ? new Date(Date.now() - windowDays * 86400000).toISOString() : null;
 
-    // Zero text blobs: select only compact indexed columns so 10,000+ rows load in <150ms
+    // Keep large resume and proof data out of analytics.
     let auditsQuery = supabase
       .from('application_audits')
       .select(
         'id, application_id, auditor_user_id, status, ai_scan_score, audit_notes, escalation_reason, correction_notes, created_at, updated_at, applications(id, company, position, created_by, client_id, status)'
       )
       .order('updated_at', { ascending: false })
-      .limit(2000);
+      .order('id');
 
     let appsQuery = supabase
       .from('applications')
@@ -36,19 +38,19 @@ export default async function handler(req, res) {
         'id, company, position, status, created_by, client_id, ats_score, recruiter_score, hiring_manager_score, proof_snapshot_path, proof_snapshot_hash, resume_content_hash, applied_at, created_at'
       )
       .order('applied_at', { ascending: false })
-      .limit(10000);
+      .order('id');
 
     let complaintsQuery = supabase
       .from('client_complaints')
       .select('id, client_id, applicant_id, application_id, subject, description, severity, status, findings, resolution_notes, created_at, resolved_at')
       .order('created_at', { ascending: false })
-      .limit(1000);
+      .order('id');
 
     let escalationsQuery = supabase
       .from('chief_applicant_escalations')
       .select('id, client_id, applicant_id, title, description, severity, status, created_at')
       .order('created_at', { ascending: false })
-      .limit(1000);
+      .order('id');
 
     if (sinceIso) {
       auditsQuery = auditsQuery.gte('updated_at', sinceIso);
@@ -68,34 +70,13 @@ export default async function handler(req, res) {
       { data: assignments },
       { data: teamAuditors },
     ] = await Promise.all([
-      auditsQuery,
-      appsQuery,
-      complaintsQuery,
-      escalationsQuery,
-      supabase
-        .from('applicant_client_ratings')
-        .select('id, client_id, applicant_id, rating, note, created_at, updated_at')
-        .limit(1000),
-      supabase
-        .from('clients')
-        .select('id, user_id, status, allow_static_resume')
-        .limit(2000)
-        .then((r) =>
-          r.error ? supabase.from('clients').select('id, user_id, status').limit(2000) : r
-        ),
-      supabase
-        .from('applicants')
-        .select('id, user_id, work_email, availability')
-        .limit(1000),
-      supabase
-        .from('client_applicant_assignments')
-        .select('client_id, applicant_id, status')
-        .limit(3000),
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, role')
-        .in('role', ['team_auditor', 'chief_auditor'])
-        .eq('account_status', 'active'),
+      readAll(auditsQuery), readAll(appsQuery), readAll(complaintsQuery), readAll(escalationsQuery),
+      readAll(supabase.from('applicant_client_ratings').select('id, client_id, applicant_id, rating, note, created_at, updated_at').order('id')),
+      readAll(supabase.from('clients').select('id, user_id, status, allow_static_resume').order('id')),
+      readAll(supabase.from('applicants').select('id, user_id, work_email, availability').order('id')),
+      readAll(listAssignments(supabase)),
+      readAll(supabase.from('profiles').select('id, full_name, email, role')
+        .in('role', ['team_auditor', 'chief_auditor']).eq('account_status', 'active').order('id')),
     ]);
 
     const auditList = audits || [];
@@ -124,7 +105,7 @@ export default async function handler(req, res) {
 
     const { data: profiles } =
       userIds.length > 0
-        ? await supabase.from('profiles').select('id, full_name, email').in('id', userIds)
+        ? await readProfiles(supabase, userIds)
         : { data: [] };
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
@@ -157,7 +138,9 @@ export default async function handler(req, res) {
       }))
       .sort((a, b) => b.passRate - a.passRate);
 
-    const reviews = auditList.map((a) => {
+    const visibleReviews = profile.role === 'team_auditor'
+      ? auditList.filter(row => row.auditor_user_id === profile.id) : auditList;
+    const reviews = visibleReviews.map((a) => {
       const cRow = a.applications?.client_id ? clientById.get(a.applications.client_id) : null;
       return {
         id: a.id,
@@ -174,7 +157,9 @@ export default async function handler(req, res) {
       };
     });
 
+    const { data: historyGaps } = await supabase.rpc('audit_history_gaps').throwOnError();
     return res.status(200).json({
+      historyGaps, refreshedAt: new Date().toISOString(),
       windowDays,
       summary: computed.summary,
       scoreBenchmarks: computed.scoreBenchmarks,

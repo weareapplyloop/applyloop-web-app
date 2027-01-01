@@ -1,74 +1,54 @@
-import React from 'react';
-import { FiX } from 'react-icons/fi';
+import { useEffect, useRef, useState } from 'react';
 
-const ApproveModal = ({
-  isOpen,
-  onClose,
-  onConfirm,
-  isSubmitting = false,
-  error = '',
-}) => {
-  if (!isOpen) return null;
-
+export default function ApproveModal({ isOpen, onClose, onConfirm, company, position, isSubmitting, error }) {
+  const dialog = useRef(null);
+  const [notes, setNotes] = useState('');
+  const [changes, setChanges] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement;
+    const node = dialog.current;
+    setNotes('');
+    setChanges(false);
+    node.showModal();
+    node.querySelector('button')?.focus();
+    return () => {
+      node.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [isOpen]);
+  function containFocus(event) {
+    if (event.key !== 'Tab') return;
+    const items = dialog.current.querySelectorAll('button:enabled, textarea:enabled');
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm transition-opacity">
-      <div className="w-[500px] max-w-[calc(100vw-32px)] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 overflow-hidden transform transition-all animate-scaleIn">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-gray-50 dark:border-gray-700/50">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            Approve Application
-          </h2>
-
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-1 disabled:opacity-50"
-            aria-label="Close approval dialog"
-          >
-            <FiX className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="p-6">
-          <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-            Are you sure you want to approve this application?
-            Approving confirms that you have reviewed the
-            application and want ApplyLoop to proceed with it.
-          </p>
-
-          {error && (
-            <div className="mt-4 px-4 py-3 rounded-xl bg-red-50 border border-red-100 dark:bg-red-900/20 dark:border-red-900/40">
-              <p className="text-sm text-red-600 dark:text-red-400">
-                {error}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-3 px-6 py-4 bg-gray-50 dark:bg-gray-700/30 border-t border-gray-100 dark:border-gray-700/50">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="px-5 py-2.5 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-all dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-700 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={isSubmitting}
-            className="px-5 py-2.5 text-sm font-semibold text-white bg-[#1E50C3] hover:bg-[#1A45A7] rounded-xl hover:shadow-lg hover:shadow-blue-500/10 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isSubmitting
-              ? 'Approving...'
-              : 'Approve Application'}
-          </button>
-        </div>
+    <dialog onKeyDown={containFocus} ref={dialog} aria-labelledby="review-title" aria-describedby="review-description"
+      onCancel={event => { event.preventDefault(); if (!isSubmitting) onClose(); }}
+      className="m-auto w-[32rem] max-w-[94vw] rounded-2xl p-6 text-gray-900 shadow-xl backdrop:bg-black/50 dark:bg-gray-800 dark:text-white">
+      <h2 id="review-title" className="text-xl font-bold">{position} at {company}</h2>
+      <p id="review-description" className="mt-3 text-sm">
+        Confirm you reviewed this submission or send changes to the team. Your decision leaves the employer outcome unchanged. It does not resubmit the application.
+      </p>
+      {changes && <label className="mt-4 block text-sm font-semibold">What should we change?
+        <textarea className="mt-2 block w-full rounded-lg border p-3 dark:bg-gray-900" maxLength={5000}
+          rows={4} value={notes} onChange={e => setNotes(e.target.value)} />
+      </label>}
+      {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+      <div className="mt-6 flex flex-wrap justify-end gap-3 text-sm font-semibold">
+        <button disabled={isSubmitting} onClick={onClose}>Cancel</button>
+        <button disabled={isSubmitting} onClick={() => setChanges(!changes)}>{changes ? 'Back' : 'Request changes'}</button>
+        <button disabled={isSubmitting || (changes && !notes.trim())}
+          onClick={() => onConfirm(changes ? 'client_changes' : 'approve_client', changes ? notes : '')}
+          className="rounded-xl bg-blue-700 px-4 py-3 text-white disabled:opacity-50">
+          {isSubmitting ? 'Saving…' : changes ? 'Send request' : 'Approve application'}
+        </button>
       </div>
-    </div>
+    </dialog>
   );
-};
-
-export default ApproveModal;
+}

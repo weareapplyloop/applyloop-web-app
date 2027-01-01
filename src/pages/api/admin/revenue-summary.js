@@ -1,3 +1,4 @@
+import { readAll, readProfiles } from '../../../lib/supabase/readAll';
 import { ApiError, requireAdminOrOwner } from '../../../lib/auth/requireAdmin';
 import { CLIENT_PLAN_OPTIONS } from '../../../shared/config/clientPlans';
 
@@ -11,12 +12,12 @@ export default async function handler(req, res) {
     const { supabase } = await requireAdminOrOwner(req);
 
     const [{ data: subscriptions, error: subErr }, { data: clients }] = await Promise.all([
-      supabase
+      readAll(supabase
         .from('client_subscriptions')
-        .select('id, client_id, plan, monthly_price_cents, currency, status, current_period_start, current_period_end, grace_period_ends_at, last_renewed_at, paused_at'),
-      supabase
+        .select('id, client_id, plan, monthly_price_cents, currency, status, current_period_start, current_period_end, grace_period_ends_at, last_renewed_at, paused_at').order('id')),
+      readAll(supabase
         .from('clients')
-        .select('id, user_id, plan, status, application_limit, applications_completed'),
+        .select('id, user_id, plan, status, application_limit, applications_completed').order('id')),
     ]);
 
     if (subErr) {
@@ -26,7 +27,7 @@ export default async function handler(req, res) {
     const userIds = [...new Set((clients || []).map((c) => c.user_id).filter(Boolean))];
     const { data: profiles } =
       userIds.length > 0
-        ? await supabase.from('profiles').select('id, full_name, email').in('id', userIds)
+        ? await readProfiles(supabase, userIds)
         : { data: [] };
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
     const clientMap = new Map((clients || []).map((c) => [c.id, c]));
@@ -62,7 +63,8 @@ export default async function handler(req, res) {
         applicationLimit: plan.applicationLimit,
         totalSubscribers: matching.length,
         activeSubscribers: activeCount,
-        monthlyRevenueCents: activeCount * Math.round((plan.value === 'quarterly' ? plan.price / 3 : plan.price) * 100),
+        monthlyRevenueCents: matching.filter(s => ['active','grace_period'].includes(s.status))
+          .reduce((sum,s) => sum + Math.round(s.monthly_price_cents / (s.plan === 'quarterly' ? 3 : 1)), 0),
       };
     });
 
@@ -83,7 +85,7 @@ export default async function handler(req, res) {
     });
 
     return res.status(200).json({
-      stripeStatus: process.env.STRIPE_SECRET_KEY ? 'configured' : 'placeholder',
+      billingMode: 'manual', collectedCents: null,
       summary: {
         mrrCents,
         activeSubscriptions: activeSubs.length,

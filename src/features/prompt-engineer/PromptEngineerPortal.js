@@ -2672,6 +2672,7 @@ function PromptTestingView() {
     latestVersion?.id,
     latestVersion?.status,
     previousRun?.id,
+    previousRun?.testInput,
   ]);
 
   useEffect(() => {

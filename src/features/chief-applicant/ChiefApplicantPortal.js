@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import NextImage from 'next/image';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import {
@@ -147,7 +148,7 @@ function getSection(router) {
 }
 
 function Avatar({ size = 'small' }) {
-  return <img src="/chief-applicant-avatar.png" alt="Team member" className={cn(styles.avatar, size === 'large' && styles.avatarLarge)} />;
+  return <NextImage width={128} height={128} src="/chief-applicant-avatar.png" alt="Team member" className={cn(styles.avatar, size === 'large' && styles.avatarLarge)} />;
 }
 
 function PageHeader({
@@ -1957,7 +1958,7 @@ function ApplicationReviewPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  const loadReview = async () => {
+  const loadReview = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -1971,17 +1972,17 @@ function ApplicationReviewPage() {
       setApplications(list);
       setTeamMembers(data.teamMembers || []);
       setSummary(data.summary || {});
-      if (list.length > 0 && !selectedId) setSelectedId(list[0].id);
+      setSelectedId(current => list.some(row => row.id === current) ? current : list[0]?.id || '');
     } catch (err) {
       setError(err.message || 'Unable to load review queue.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadReview();
-  }, []);
+  }, [loadReview]);
 
   const rows = applications.filter((item) =>
     !search ||
@@ -1989,7 +1990,34 @@ function ApplicationReviewPage() {
       .toLowerCase()
       .includes(search.toLowerCase())
   );
-  const selected = rows.find((item) => item.id === selectedId) || rows[0] || null;
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(rows.length / 25));
+  const currentPage = Math.min(page, pages);
+  const visible = rows.slice((currentPage - 1) * 25, currentPage * 25);
+  const selected = visible.find((item) => item.id === selectedId) || visible[0] || null;
+  const previewId = selected?.id;
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    setFeedback('');
+    setReassignTarget('');
+  }, [previewId]);
+  useEffect(() => {
+    if (!previewId || loading) return;
+    let current = true;
+    setPreview(null);
+    (async () => {
+      const token = await getChiefAccessToken();
+      const res = await fetch('/api/chief-applicant/review?preview=' + encodeURIComponent(previewId), {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!res.ok) throw new Error('Preview unavailable');
+      const data = await res.json();
+      if (current) setPreview({ id: previewId, request: data.request, text: data.text || 'No tailored resume stored.' });
+    })().catch(() => {
+      if (current) setPreview({ id: previewId, text: 'Could not load the resume. Refresh to retry.' });
+    });
+    return () => { current = false; };
+  }, [previewId, loading]);
 
   const submitReviewAction = async (action) => {
     if (!selected) return;
@@ -2019,7 +2047,7 @@ function ApplicationReviewPage() {
 
   return (
     <>
-      <PageHeader search searchValue={search} onSearch={setSearch} />
+      <PageHeader search searchValue={search} onSearch={value => { setSearch(value); setPage(1); }} />
       {error && <p className={styles.redText}>{error}</p>}
       {notice && <p style={{ color: '#15803d', fontSize: 13, fontWeight: 600 }}>{notice}</p>}
       <div className={styles.stats}>
@@ -2030,7 +2058,7 @@ function ApplicationReviewPage() {
       </div>
       <div className={styles.reviewLayout}>
         <section className={styles.reviewQueue}>
-          <h2>Applications Queue</h2>
+          <h2>Review queue</h2><p className="text-xs text-slate-500">Corrections first, then oldest pending items</p>
           {loading ? (
             <p style={{ padding: 16 }}>Loading applications...</p>
           ) : (
@@ -2038,17 +2066,22 @@ function ApplicationReviewPage() {
               <table className={styles.dataTable}>
                 <thead><tr><th>Company</th><th>Client</th><th>Applicant</th><th>Status</th></tr></thead>
                 <tbody>
-                  {rows.map((item) => (
+                  {visible.map((item) => (
                     <tr key={item.id} className={selected?.id === item.id ? styles.selectedRow : ''} onClick={() => setSelectedId(item.id)}>
-                      <td><strong>{item.company}</strong><small>{item.position}</small></td>
+                      <td><button type="button" onClick={() => setSelectedId(item.id)}><strong>{item.company}</strong></button><small>{item.position}</small></td>
                       <td>{item.clientName}</td>
                       <td>{item.applicantName}</td>
-                      <td><StatusPill>{item.status}</StatusPill></td>
+                      <td><StatusPill>{item.status}</StatusPill><small>{item.staffReview?.replaceAll('_', ' ')}</small></td>
                     </tr>
                   ))}
                   {rows.length === 0 && <tr><td colSpan="4">No applications found.</td></tr>}
                 </tbody>
               </table>
+              {pages > 1 && <nav aria-label="Review pages" className="flex items-center justify-between p-3">
+                <button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+                <span>{currentPage} / {pages}</span>
+                <button disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Next</button>
+              </nav>}
             </div>
           )}
         </section>
@@ -2059,31 +2092,41 @@ function ApplicationReviewPage() {
                 <div><h2>{selected.company} — {selected.position}</h2><p>{selected.clientName} • Submitted by {selected.applicantName}</p></div>
                 <StatusPill>{selected.status}</StatusPill>
               </div>
+              {selected.sourceType === 'application' && <p>Staff review · {selected.staffReview?.replaceAll('_',' ')} — Client · {selected.clientApproval?.replaceAll('_',' ')}</p>}
+              {preview?.id === previewId && preview?.request && (
+                <aside className="my-3 whitespace-pre-wrap break-words rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+                  <strong className="block">Client requested changes</strong>
+                  {preview.request}
+                </aside>
+              )}
               <div className={styles.previewTabs}>
                 <button type="button" className={tab === 'resume' ? styles.tabActive : ''} onClick={() => setTab('resume')}><FiFileText /> Tailored Resume</button>
                 <button type="button" className={tab === 'feedback' ? styles.tabActive : ''} onClick={() => setTab('feedback')}><FiMessageSquare /> Notes & Link</button>
               </div>
               <pre className={styles.documentPreview} style={{ whiteSpace: 'pre-wrap' }}>
                 {tab === 'resume'
-                  ? selected.tailoredResumeText || 'No tailored resume text stored for this application.'
+                  ? (preview?.id === previewId ? preview.text : 'Loading resume…')
                   : `Job URL: ${selected.jobUrl || 'Not recorded'}\nLocation: ${selected.location || 'Not recorded'}\nLatest Feedback: ${selected.feedback || 'None'}`}
               </pre>
               <hr />
               <label className={styles.field}>
-                <strong>Review Notes / Feedback</strong>
+                <strong>{selected.staffReview === 'changes_requested' ? 'Resolution required for approval' : 'Review notes'}</strong>
+                {selected.staffReview !== 'approved' && selected.clientApproval === 'changes_requested' && <span>Approving shares your resolution with the client. Request approval again after resolving the issue.</span>}
                 <textarea value={feedback} onChange={(event) => setFeedback(event.target.value)} placeholder="Enter your review comments..." />
               </label>
-              {teamMembers.length > 0 && (
+              {selected.sourceType === 'application' && teamMembers.length > 0 && (
                 <label className={styles.field}>
                   <span>Reassign To Applicant (optional)</span>
                   <select value={reassignTarget} onChange={(e) => setReassignTarget(e.target.value)}>
                     <option value="">Keep current applicant</option>
-                    {teamMembers.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
+                    {teamMembers.filter(m => m.userId !== selected.applicantUserId && m.clients?.includes(selected.clientId)).map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
                   </select>
                 </label>
               )}
               <div className={styles.reviewActions}>
-                <button type="button" className={styles.primaryButton} onClick={() => submitReviewAction('approve')}><FiCheckCircle /> Approve</button>
+                {selected.staffReview !== 'approved' && <button type="button" className={styles.primaryButton} onClick={() => submitReviewAction('approve')}><FiCheckCircle /> {selected.sourceType === 'draft' ? 'Mark ready' : 'Approve staff review'}</button>}
+                {selected.staffReview === 'approved' && ['not_required','changes_requested'].includes(selected.clientApproval) &&
+                  <button type="button" className={styles.secondaryButton} onClick={() => submitReviewAction('request_client')}>Request client approval</button>}
                 <button type="button" className={styles.secondaryButton} onClick={() => submitReviewAction('request_revision')}><FiEdit3 /> Request Revision</button>
                 <button type="button" className={styles.secondaryButton} onClick={() => submitReviewAction('add_feedback')}><FiMessageSquare /> Add Feedback</button>
                 <button
@@ -2105,7 +2148,7 @@ function ApplicationReviewPage() {
                 >
                   <FiAlertTriangle /> Escalate to Staff
                 </button>
-                {reassignTarget && (
+                {selected.sourceType === 'application' && reassignTarget && (
                   <button type="button" className={styles.linkButton} onClick={() => submitReviewAction('reassign')}><FiUsers /> Reassign</button>
                 )}
               </div>
@@ -2309,7 +2352,7 @@ function FeedbackPage() {
         <StatCard label="Client Approved" value={summary.approvedCount || 0} foot="Confirmed applications" icon={FiTrendingUp} />
       </div>
       <section className={styles.largePanel}>
-        <h2>Client Feedback</h2>
+        <h2>Client Feedback</h2><p>Latest 60 client messages</p>
         <div className={styles.feedbackList}>
           {feedbackItems.map((item) => (
             <article className={styles.feedbackCard} key={item.id}>
@@ -2357,21 +2400,23 @@ function FeedbackPage() {
         />
       </div>
       <section className={styles.largePanel}>
-        <h2>Approval Queue</h2>
+        <h2>Recent approvals</h2><p>Latest 100 submissions. Open Application Review to search all work.</p>
         <div className={styles.approvalList}>
-          {approvals.slice(0, 10).map((item) => (
+          {approvals.map((item) => (
             <article className={styles.approvalCard} key={item.id}>
               <div className={styles.approvalHead}>
-                <div><strong>{item.company} — {item.position}</strong> <StatusPill>{item.approvalStatus}</StatusPill><p>{item.clientName} • {item.applicantName}</p></div>
+                <div><strong>{item.company} — {item.position}</strong> <StatusPill>Staff · {item.staffReview?.replaceAll('_',' ')}</StatusPill> <StatusPill>Client · {item.approvalStatus?.replaceAll('_',' ')}</StatusPill><p>{item.clientName} • {item.applicantName}</p></div>
                 <small>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</small>
               </div>
               <textarea
-                placeholder="Add approval notes..."
+                placeholder={item.staffReview !== 'approved' && item.approvalStatus === 'changes_requested' ? 'Explain the resolution. Approving shares it with the client.' : 'Add approval notes…'}
                 value={notesById[item.id] || ''}
                 onChange={(e) => setNotesById((prev) => ({ ...prev, [item.id]: e.target.value }))}
               />
               <div>
-                <button type="button" className={styles.primaryButton} onClick={() => handleAction(item.id, 'approve', item.id)}><FiSave /> Approve</button>
+                {item.staffReview !== 'approved' && <button type="button" className={styles.primaryButton} onClick={() => handleAction(item.id, 'approve', item.id)}><FiSave /> Approve staff review</button>}
+                {item.staffReview === 'approved' && ['not_required','changes_requested'].includes(item.approvalStatus) &&
+                  <button type="button" className={styles.secondaryButton} onClick={() => handleAction(item.id, 'request_client', item.id)}>Request client approval</button>}
                 <button type="button" className={styles.secondaryButton} onClick={() => handleAction(item.id, 'request_changes', item.id)}><FiX /> Request Changes</button>
               </div>
             </article>

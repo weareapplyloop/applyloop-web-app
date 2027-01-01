@@ -1,3 +1,4 @@
+import NextImage from 'next/image';
 import { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -58,7 +59,7 @@ export default function Login() {
           <section className="hidden bg-gradient-to-br from-[#0b3ea8] via-[#1554cc] to-[#5477e8] p-12 text-white lg:flex lg:flex-col lg:justify-between">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15">
-                <img
+                <NextImage width={44} height={44}
                   src="/logo.svg"
                   alt="ApplyLoop"
                   className="h-8 w-8"
@@ -94,7 +95,7 @@ export default function Login() {
           <section className="flex items-center p-6 sm:p-10 lg:p-14">
             <div className="mx-auto w-full max-w-lg">
               <div className="mb-8 flex items-center gap-3 lg:hidden">
-                <img
+                <NextImage width={44} height={44}
                   src="/logo.svg"
                   alt="ApplyLoop"
                   className="h-10 w-10"

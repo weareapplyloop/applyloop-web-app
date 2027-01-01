@@ -29,7 +29,7 @@ export default async function handler(req, res) {
           name: 'Supabase Database & Auth',
           detail: 'Core PostgreSQL, Storage, and Authentication',
           status:
-            process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SECRET_KEY
+            settingsRow && profiles
               ? 'Connected'
               : 'Not Configured',
         },
@@ -38,17 +38,17 @@ export default async function handler(req, res) {
           detail: activeLlm
             ? `Active: ${activeLlm.displayName || activeLlm.providerKey} · ${activeLlm.model} (Workshop, Tailored Resumes, Audits & Prompt Testing)`
             : 'Configure OpenAI, Claude, Gemini, Groq, HF, or OpenRouter in Prompt System / Models & APIs',
-          status: activeLlm ? 'Connected' : 'Not Configured',
+          status: activeLlm ? 'Configured' : 'Not Configured',
         },
         {
-          name: 'Stripe Payment Gateway',
-          detail: 'Client subscription billing (Placeholder until live keys added)',
-          status: process.env.STRIPE_SECRET_KEY ? 'Connected' : 'Placeholder',
+          name: 'Subscription management',
+          detail: 'The team confirms renewals manually. Online checkout is disabled.',
+          status: 'Manual',
         },
         {
           name: 'Google Forms / Sheets Onboarding',
           detail: 'External onboarding webhook & CSV/Sheet sync',
-          status: process.env.ONBOARDING_IMPORT_SECRET ? 'Connected' : 'CSV Sync Ready',
+          status: process.env.ONBOARDING_IMPORT_SECRET ? 'Configured' : 'CSV Sync Ready',
         },
       ];
 
@@ -87,7 +87,7 @@ export default async function handler(req, res) {
             Math.max(1, Math.round(Number(body.max_concurrent_workshop_profiles ?? 3)))
           ),
           maintenance_mode: Boolean(body.maintenance_mode),
-          stripe_enabled: Boolean(body.stripe_enabled),
+          stripe_enabled: false,
           updated_by: profile.id,
           updated_at: new Date().toISOString(),
         },

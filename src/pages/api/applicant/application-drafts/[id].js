@@ -382,6 +382,7 @@ async function updateDraft(
 
         tailored_resume_text:
           null,
+        cover_letter_text: null,
 
         resume_analysis:
           {},
@@ -426,9 +427,9 @@ async function updateDraft(
     .from(
       'application_drafts'
     )
-    .update(
-      updates
-    )
+    .update(updates)
+    .eq('updated_at', current.updated_at)
+    .in('status', ['active', 'ready_to_apply'])
     .eq(
       'id',
       draftId
@@ -438,7 +439,9 @@ async function updateDraft(
       applicant.id
     )
     .select('*')
-    .single();
+    .maybeSingle();
+
+  if (!error && !updated) throw new PortalApiError(409, 'Draft changed. Reopen it before saving.');
 
   if (
     error ||

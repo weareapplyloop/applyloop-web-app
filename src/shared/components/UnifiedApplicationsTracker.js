@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/router';
+import { useEffect, useState } from 'react';
 import {
   FiCamera,
   FiChevronLeft,
@@ -139,9 +140,14 @@ export default function UnifiedApplicationsTracker({
   pageSize = 8,
   refreshKey = 0,
 }) {
-  const isSelfFetching = !Array.isArray(records);
-  const [fetchedRecords, setFetchedRecords] = useState([]);
-  const [loading, setLoading] = useState(isSelfFetching);
+  const router = useRouter();
+  const previewId = readOnly ? router.query.previewApplicantId : '';
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const loadRemoteApplications = () => setReload(value => value + 1);
   const [localSearch, setLocalSearch] = useState('');
   const [scopeMode, setScopeMode] = useState(selectedClientId ? 'client' : 'all');
   const [page, setPage] = useState(1);
@@ -156,88 +162,57 @@ export default function UnifiedApplicationsTracker({
     }
   }, [selectedClientId]);
 
-  const loadRemoteApplications = async () => {
-    if (!isSelfFetching) return;
+  const term = String(search || localSearch).trim();
+  const clientId = clientFilter || (scopeMode === 'client' ? selectedClientId : '');
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page,totalPages);
+  const latestRecord = records?.[0]?.id;
+  useEffect(() => { setPage(1); }, [term, clientId, previewId]);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
     setLoading(true);
-    try {
-      const token = await getAccessToken();
-      if (!token) return;
-      const res = await fetch('/api/applications', {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      });
-      const payload = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(payload.applications)) {
-        setFetchedRecords(payload.applications);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isSelfFetching) {
-      loadRemoteApplications();
-    }
-  }, [isSelfFetching, refreshKey]);
-
-  const sourceRecords = isSelfFetching ? fetchedRecords : records;
-
-  const filtered = useMemo(() => {
-    const query = String(search || localSearch || '').trim().toLowerCase();
-    const effectiveClientFilter =
-      clientFilter || (scopeMode === 'client' && selectedClientId ? selectedClientId : '');
-
-    return (sourceRecords || []).filter((record) => {
-      if (effectiveClientFilter && record.clientId !== effectiveClientFilter) {
-        return false;
-      }
-      if (!query) return true;
-      const jobType = record.jobType || inferJobType(record);
-      const refNum = record.number || createReference(record.id);
-      return [
-        refNum,
-        record.client,
-        record.company,
-        record.position,
-        record.location,
-        jobType,
-        record.status,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
-    });
-  }, [sourceRecords, search, localSearch, clientFilter, scopeMode, selectedClientId]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const rows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, localSearch, clientFilter, scopeMode, selectedClientId]);
+    setError('');
+    const timer = setTimeout(async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) throw new Error('Sign in to refresh the tracker.');
+        const params = new URLSearchParams({view:'tracker',page:String(page),size:String(pageSize),search:term});
+        if (clientId) params.set('clientId',clientId);
+        if (previewId) params.set('applicantId',previewId);
+        const response = await fetch('/api/applications?' + params, {
+          headers:{Authorization:'Bearer ' + token}, cache:'no-store',signal:controller.signal,
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'Tracker unavailable.');
+        if (!active) return;
+        const count = body.summary?.matching || 0;
+        setTotal(count);
+        setRows(body.applications);
+        setPage(current => Math.min(current,Math.max(1,Math.ceil(count/pageSize))));
+      } catch (err) {
+        if (active) { setError(err.message); setRows([]); setTotal(0); }
+      } finally { if (active) setLoading(false); }
+    },term ? 220 : 0);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  },[clientId, page, pageSize, previewId, latestRecord, records?.length, refreshKey, reload, term]);
 
   const handleStatusChange = async (record, nextStatus) => {
     if (readOnly) return;
-    setLocalStatusOverrides((prev) => ({ ...prev, [record.id]: nextStatus }));
-    if (typeof onChangeRecord === 'function') {
-      await onChangeRecord(record.id, { status: nextStatus });
-      return;
-    }
     try {
-      const token = await getAccessToken();
-      await fetch(`/api/applications/${encodeURIComponent(record.id)}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-    } catch {
-      // ignore transient error
-    }
+      if (typeof onChangeRecord === 'function') {
+        if (await onChangeRecord(record.id, { status:nextStatus }) === false) return;
+      } else {
+        const token = await getAccessToken();
+        const response = await fetch('/api/applications/' + encodeURIComponent(record.id), {
+          method:'PATCH',headers:{Authorization:'Bearer ' + token,'Content-Type':'application/json'},
+          body:JSON.stringify({status:nextStatus}),
+        });
+        if (!response.ok) throw new Error('Unable to update this application.');
+      }
+      setLocalStatusOverrides(prev => ({...prev,[record.id]:nextStatus}));
+      loadRemoteApplications();
+    } catch (err) { setError(err.message); }
   };
 
   const handleOpenOrDownloadResume = async (event, record) => {
@@ -282,6 +257,7 @@ export default function UnifiedApplicationsTracker({
 
   return (
     <div className={title ? 'mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden' : ''}>
+      {error && <p role="alert" className="p-4 text-red-700">{error} <button type="button" className="underline" onClick={loadRemoteApplications}>Retry</button></p>}
       {title && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4">
           <div>
@@ -330,7 +306,7 @@ export default function UnifiedApplicationsTracker({
               />
             </div>
 
-            {isSelfFetching && (
+            {(
               <button
                 type="button"
                 onClick={loadRemoteApplications}
@@ -364,7 +340,7 @@ export default function UnifiedApplicationsTracker({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-            {loading ? (
+            {error ? null : loading ? (
               <tr>
                 <td colSpan={colCount} className="px-6 py-12 text-center text-xs text-slate-400">
                   Loading recorded applications…
@@ -466,7 +442,7 @@ export default function UnifiedApplicationsTracker({
                       >
                         <FiCamera className="h-3.5 w-3.5 shrink-0" />
                         <span>
-                          {hasProof
+                          {(localProofFlags[record.id]?.syncStatus || record.syncStatus) === 'sync_error' ? 'Retry archive' : hasProof
                             ? isSyncedGoogle
                               ? 'Proof & Drive ✓'
                               : 'Proof ✓'
@@ -513,11 +489,11 @@ export default function UnifiedApplicationsTracker({
         </table>
       </div>
 
-      {filtered.length > pageSize && (
+      {total > pageSize && (
         <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-5 py-3 text-xs text-slate-500">
           <span>
-            Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of{' '}
-            {filtered.length}
+            Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, total)} of{' '}
+            {total}
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -556,9 +532,7 @@ export default function UnifiedApplicationsTracker({
                 syncStatus: updated?.syncStatus || 'archived_locally',
               },
             }));
-            if (isSelfFetching) {
-              loadRemoteApplications();
-            }
+            loadRemoteApplications();
           }}
         />
       )}

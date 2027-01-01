@@ -1,3 +1,4 @@
+import NextImage from 'next/image';
 import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
@@ -80,42 +81,6 @@ const routeToSection = (segments) => {
   };
   return map[section] || 'dashboard';
 };
-
-const dashboardMetrics = [
-  { icon: FiFileText, title: 'Applications Audited Today', value: '48', note: '↑ 12 vs. yesterday', noteTone: 'green', tone: 'blue' },
-  { icon: FiCheckCircle, title: 'Quality Pass Rate', value: '9.8%', note: '↑ 2.3% this week', noteTone: 'green', tone: 'blue' },
-  { icon: FiXCircle, title: 'Failed Audits', value: '8', note: '↑ 3 since yesterday', noteTone: 'green', tone: 'red' },
-  { icon: FiAlertTriangle, title: 'Opened Queries', value: '12', note: '↓ 4 resolved today', noteTone: 'red', tone: 'red' },
-  { icon: FiAlertOctagon, title: 'Escalated Issues', value: '5', note: 'Immediate attention required', noteTone: 'neutral', tone: 'red' },
-  { icon: FiShield, title: 'Compliance Score', value: '94.2%', note: '↑ 1.5% improvement', noteTone: 'green', tone: 'green' },
-  { icon: FiMessageSquare, title: 'Client Complaints', value: '3', note: '↓ 2 resolved this week', noteTone: 'red', tone: 'red' },
-  { icon: FiAlertCircle, title: 'Corrective Action Pending', value: '11', note: '6 due within 48 hours', noteTone: 'neutral', tone: 'red' },
-];
-
-const qualityHealth = [
-  { label: 'Resume Quality Score', value: 93, change: '+2.4%', tone: 'blue' },
-  { label: 'Cover Letter Quality Score', value: 91, change: '+1.8%', tone: 'blue' },
-  { label: 'ATS Compliance Rate', value: 96, change: '-0.5%', tone: 'green', changeTone: 'red' },
-  { label: 'Team Accuracy Score', value: 94, change: '+3.2%', tone: 'blue' },
-  { label: 'Service Quality Index', value: 95, change: '+1.5%', tone: 'green' },
-];
-
-const liveFeed = [
-  ['Application #2841 passed audit', '2 minutes ago', 'green'],
-  ['Query raised against Applicant Sarah Mitchell', '8 minutes ago', 'orange'],
-  ['Premium client application flagged for review', '15 minutes ago', 'red'],
-  ['Corrective action completed by Marcus Johnson', '23 minutes ago', 'blue'],
-  ['Application #2840 passed audit', '28 minutes ago', 'green'],
-  ['Query raised against Applicant Emma Chen', '35 minutes ago', 'orange'],
-  ['ATS compliance issue flagged', '42 minutes ago', 'red'],
-];
-
-const recentQualityIssues = [
-  { id: 'NCR-145', status: 'open', tone: 'red', title: 'Resume formatting does not meet ATS standards', applicant: 'Applicant: Marcus Johnson', time: '2 hours ago' },
-  { id: 'QRY-892', status: 'pending', tone: 'orange', title: 'Cover letter lacks specific achievement metrics', applicant: 'Applicant: Sarah Mitchell', time: '4 hours ago' },
-  { id: 'CMP-067', status: 'open', tone: 'purple', title: 'Client reports generic application content', applicant: 'Applicant: Emma Chen', time: '6 hours ago' },
-  { id: 'NCR-144', status: 'pending', tone: 'red', title: 'Missing keyword optimization in resume', applicant: 'Applicant: David Park', time: '1 day ago' },
-];
 
 const AUDIT_SOURCE_LABELS = {
   random_audit: 'Random Audit',
@@ -201,35 +166,6 @@ function formatAuditQueueItem(audit) {
   };
 }
 
-const applicationReviewRows = [
-  { id: 'APP-2847', client: 'Maya Patel', applicant: 'Olabanji David', chief: 'Raya Dava', quality: 'Excellent', qualityTone: 'green', date: '2026-05-23', status: 'Passed', statusTone: 'green' },
-  { id: 'APP-2847', client: 'Isreal Moon', applicant: 'Olabanji David', chief: 'Raya Dava', quality: 'Good', qualityTone: 'blue', date: '2026-05-23', status: 'In-review', statusTone: 'blue' },
-  { id: 'APP-2847', client: 'Isreal Moon', applicant: 'Olabanji David', chief: 'Raya Dava', quality: 'Failed', qualityTone: 'red', date: '2026-05-23', status: 'Failed', statusTone: 'red' },
-  { id: 'APP-2848', client: 'Amara Singh', applicant: 'Liam Johnson', chief: 'Raya Dava', quality: 'Good', qualityTone: 'blue', date: '2026-06-01', status: 'In-review', statusTone: 'blue' },
-  { id: 'APP-2849', client: 'Felipe Costa', applicant: 'Nia Roberts', chief: 'Raya Dava', quality: 'Good', qualityTone: 'blue', date: '2026-05-29', status: 'Passed', statusTone: 'green' },
-  { id: 'APP-2850', client: 'Sofia Müller', applicant: 'Kenji Tanaka', chief: 'Raya Dava', quality: 'Excellent', qualityTone: 'green', date: '2026-06-03', status: 'Passed', statusTone: 'green' },
-];
-
-const teamRows = [
-  { name: 'Sarah Mitchell', role: 'Chief Applicant', score: 96, applications: 142, pass: '98%', trend: '+2.3%', payout: '$464.00', tone: 'green' },
-  { name: 'Michael Torres', role: 'Applicant', score: 94, applications: 128, pass: '96%', trend: '+2.3%', payout: '$464.00', tone: 'blue' },
-  { name: 'Emma Chen', role: 'Applicant', score: 91, applications: 98, pass: '93%', trend: '-1.5%', payout: '$464.00', tone: 'blue' },
-  { name: 'David Park', role: 'Applicant', score: 89, applications: 87, pass: '90%', trend: '+2.3%', payout: '$464.00', tone: 'orange' },
-  { name: 'Lisa Anderson', role: 'Junior Applicant', score: 85, applications: 64, pass: '87%', trend: '+2.3%', payout: '$464.00', tone: 'orange' },
-  { name: 'Michael Torres', role: 'Applicant', score: 94, applications: 128, pass: '96%', trend: '+2.3%', payout: '$464.00', tone: 'blue' },
-  { name: 'Emma Chen', role: 'Applicant', score: 91, applications: 98, pass: '93%', trend: '-1.5%', payout: '$464.00', tone: 'blue' },
-  { name: 'David Park', role: 'Applicant', score: 89, applications: 87, pass: '90%', trend: '+2.3%', payout: '$464.00', tone: 'orange' },
-  { name: 'Lisa Anderson', role: 'Junior Applicant', score: 85, applications: 64, pass: '87%', trend: '+2.3%', payout: '$464.00', tone: 'orange' },
-];
-
-const reportCards = [
-  { key: 'daily', title: 'Daily Audit Report', detail: 'Comprehensive overview of all audits completed today', tone: 'blue' },
-  { key: 'weekly', title: 'Weekly Quality Report', detail: 'Quality metrics and trends for the past 7 days', tone: 'green' },
-  { key: 'monthly', title: 'Monthly Compliance Report', detail: 'Compliance status and adherence metrics for the month', tone: 'purple' },
-  { key: 'team', title: 'Team Performance Report', detail: 'Individual and team quality performance metrics', tone: 'orange' },
-  { key: 'client', title: 'Client Satisfaction Report', detail: 'Client complaints, feedback, and satisfaction scores', tone: 'red' },
-];
-
 const reportTitles = {
   daily: 'Generate Daily Audit Report',
   weekly: 'Generate Weekly Quality Report',
@@ -237,15 +173,6 @@ const reportTitles = {
   team: 'Generate Team Performance Report',
   client: 'Generate Client Satisfaction Report',
 };
-
-const complaints = [
-  { id: 'CMP-067', priority: 'URGENT', stage: 'INVESTIGATION', title: 'Poor Resume Quality', detail: 'Client reports resume lacks industry-specific keywords and achievements appear generic', applicant: 'Olabanji David', chief: 'Marcus Johnson', client: 'Amanda Waller', date: 'May 30, 2026', tone: 'orange' },
-  { id: 'CMP-066', priority: 'HIGH', stage: 'CORRECTIVE ACTION', title: 'Generic Cover Letter', detail: 'Cover letter does not address specific company values or position requirements', applicant: 'Olabanji David', chief: 'Marcus Johnson', client: 'Amanda Waller', date: 'May 30, 2026', tone: 'purple' },
-  { id: 'CMP-065', priority: 'HIGH', stage: 'FINDINGS', title: 'Wrong Job Applications', detail: "Multiple applications submitted for positions outside client's experience level", applicant: 'Olabanji David', chief: 'Marcus Johnson', client: 'Amanda Waller', date: 'May 30, 2026', tone: 'blue' },
-  { id: 'CMP-064', priority: 'NORMAL', stage: 'RESOLVED', title: 'Communication Issues', detail: 'Client was not informed of application submission delays', applicant: 'Olabanji David', chief: 'Marcus Johnson', client: 'Amanda Waller', date: 'May 30, 2026', tone: 'green' },
-];
-
-const chartWeeks = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6'];
 
 function PageTitle({
   title,
@@ -342,7 +269,7 @@ function ProgressRow({ label, value, change, tone = 'blue', changeTone = 'green'
   );
 }
 
-function MiniLineChart({ values = [94, 92, 95, 97, 96, 98], color = '#10b981', min = 85, max = 100, labels = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6'] }) {
+function MiniLineChart({ values = [], color = '#10b981', min = 85, max = 100, labels = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6'] }) {
   const width = 760;
   const height = 230;
   const padX = 50;
@@ -371,26 +298,34 @@ function MiniLineChart({ values = [94, 92, 95, 97, 96, 98], color = '#10b981', m
   );
 }
 
-function HorizontalBars() {
-  const rows = [['ATS Formatting', 24], ['Missing Keywords', 18], ['Generic Content', 15], ['Achievement Metrics', 12], ['Client Instructions', 9], ['Cover Letter Quality', 7]];
-  return <div className={styles.horizontalBars}>{rows.map(([label, value]) => <div className={styles.hBarRow} key={label}><span>{label}</span><div><i style={{ width: `${(value / 24) * 100}%` }} /></div></div>)}</div>;
-}
-
-function VerticalBars({ values = [45, 38, 52, 41, 35, 28], labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'] }) {
-  const max = Math.max(...values);
-  return <div className={styles.verticalBars}>{values.map((value, index) => <div className={styles.vBarColumn} key={`${labels[index]}-${value}`}><div className={styles.vBarTrack}><i style={{ height: `${(value / max) * 100}%` }} /></div><span>{labels[index]}</span></div>)}</div>;
-}
-
-function DonutChart() {
-  return <div className={styles.donutWrap}><div className={styles.donut} /><div className={styles.donutLabels}><span className={styles.greenText}>No Rework:<br />87%</span><span className={styles.redText}>Major Rework:<br />3%</span><span className={styles.orangeText}>Minor Rework:<br />10%</span></div></div>;
-}
-
 function QueueStatusBadge({ level }) {
   const tone = level === 'HIGH' ? 'red' : level === 'MEDIUM' ? 'orange' : 'gray';
   return <Badge tone={tone}>{level}</Badge>;
 }
 
-function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading, auditQueueError }) {
+function useAuditReport(days) {
+  const [state, setState] = useState({ loading: true });
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setState({ loading: true });
+    (async () => {
+      const token = await getAuditorAccessToken();
+      const res = await fetch('/api/audits/analytics?days=' + days, {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+      });
+      const analytics = await res.json();
+      if (!res.ok) throw new Error(analytics.error || 'Report unavailable');
+      if (current) setState({ analytics });
+    })().catch(error => { if (current) setState({ error: error.message }); });
+    return () => { current = false; };
+  }, [days, refresh]);
+  return { ...state, reload: () => setRefresh(n => n + 1) };
+}
+
+function DashboardPage({ openAudit, auditQueue, auditQueueLoading, auditQueueError }) {
+  const { analytics, loading, error, reload } = useAuditReport(7);
+  const summary = analytics?.summary;
   const [sampling, setSampling] = useState(false);
   const [sampleNotice, setSampleNotice] = useState('');
 
@@ -434,64 +369,41 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
       {sampleNotice && <Card><p style={{ fontSize: 13, fontWeight: 600, color: '#1f56c6' }}>{sampleNotice}</p></Card>}
       <StaffEscalationsBanner compact />
       <ClientChangeFlagsBanner compact />
-      <div style={{ marginBottom: 16 }}>
-        <ClientTailoredResumesPanel compact />
-      </div>
 
-      <div className={styles.statsGridFour}>
-        {dashboardMetrics.map((item) => <DashboardMetricCard item={item} key={item.title} />)}
-      </div>
-
+      <Card>
+        <div className={styles.sectionHead}>
+          <h2>Team metrics · last 7 days</h2>
+          <Button tone="outline" onClick={reload} disabled={loading}>Refresh metrics</Button>
+        </div>
+        {loading && <p role="status">Loading quality metrics…</p>}
+        {error && <p role="alert">{error}</p>}
+        {summary && <>
+          <p>Updated {new Date(analytics.refreshedAt).toLocaleString()}</p>
+          {analytics.historyGaps > 0 && <p role="alert">{analytics.historyGaps} audits have incomplete history across all dates. Counts use current records.</p>}
+          <div className={styles.statsGridFour}>
+            {[
+              { title:'Audits updated', value:summary.totalAudits, icon:FiFileText, tone:'blue' },
+              { title:'Pass rate', value:summary.passed + summary.revisionRequested + summary.escalated ? summary.passRate + '%' : '—', icon:FiCheckCircle, tone:'green' },
+              { title:'Corrections requested', value:summary.revisionRequested, icon:FiAlertTriangle, tone:'orange' },
+              { title:'Escalations', value:summary.escalated, icon:FiAlertOctagon, tone:'red' },
+            ].map(item => <DashboardMetricCard key={item.title} item={item} />)}
+          </div>
+        </>}
+      </Card>
       <div className={styles.dashboardColumns}>
         <div className={styles.dashboardColumn}>
           <Card>
-            <div className={styles.sectionHead}><div><h2>Quality Health Dashboard</h2></div></div>
-            <div className={styles.dashboardQualityList}>
-              {qualityHealth.map((row) => <ProgressRow key={row.label} {...row} />)}
-            </div>
-          </Card>
-
-          <Card>
-            <div className={styles.sectionHead}><div><h2>Quality Performance Trends</h2><p>6-week quality metrics overview</p></div></div>
-            <MiniLineChart values={[94, 92, 95, 97, 96, 98]} min={90} max={100} color="#3b82f6" />
-            <div className={styles.chartLegend}><span className={styles.legendGreen}><i /> Pass Rate (%)</span><span className={styles.legendBlue}><i /> Avg Quality Score</span></div>
-          </Card>
-
-          <Card>
-            <div className={styles.sectionHead}><div><h2>Recent Quality Issues</h2><p>Non-conformances, queries, and complaints</p></div></div>
-            <div className={styles.issueList}>
-              {recentQualityIssues.map((issue) => (
-                <div key={issue.id} className={styles.issueRow}>
-                  <div className={cx(styles.issueIcon, styles[`tone_${issue.tone === 'purple' ? 'purple' : issue.tone}`])}>{issue.status === 'pending' ? <FiAlertCircle /> : issue.tone === 'purple' ? <FiAlertTriangle /> : <FiXCircle />}</div>
-                  <div className={styles.issueBody}>
-                    <div className={styles.issueTop}><strong>{issue.id}</strong><Badge tone={issue.tone}>{issue.status}</Badge></div>
-                    <p>{issue.title}</p>
-                    <small>{issue.applicant} &nbsp; • &nbsp; {issue.time}</small>
-                  </div>
-                  <button className={styles.linkButton}>Review</button>
-                </div>
-              ))}
-            </div>
-            <button className={styles.linkButton}>View All Issues →</button>
+            <h2>Recent reviews</h2>
+            {analytics && !analytics.reviews.length && <p>No reviews assigned in the last seven days.</p>}
+            {analytics?.reviews.slice(0,8).map(row => (
+              <button className={styles.queueMiniItem} key={row.id} onClick={() => openAudit(row.id)}>
+                <span>{row.company} · {row.position}<br /><small>{row.auditorName} · {new Date(row.updatedAt).toLocaleString()}</small></span>
+                <strong>{row.status.replaceAll('_',' ')}</strong>
+              </button>
+            ))}
           </Card>
         </div>
-
         <div className={styles.dashboardColumn}>
-          <Card>
-            <div className={styles.sectionHead}><div><h2>Live Audit Feed</h2></div></div>
-            <div className={styles.liveFeedList}>
-              {liveFeed.map(([title, time, tone], index) => (
-                <div className={styles.liveFeedItem} key={`${title}-${index}`}>
-                  <span className={cx(styles.feedIcon, styles[`tone_${tone}`])}>{tone === 'green' ? <FiCheckCircle /> : tone === 'orange' ? <FiAlertCircle /> : tone === 'red' ? <FiAlertTriangle /> : <FiFileText />}</span>
-                  <div>
-                    <strong>{title}</strong>
-                    <small>{time}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-
           <Card>
             <div className={styles.sectionHead}><div><h2>Audit Queue</h2><p>Applications pending review</p></div></div>
             <div className={styles.queueMiniList}>
@@ -527,59 +439,20 @@ function DashboardPage({ openAudit, openBreakdown, auditQueue, auditQueueLoading
         </div>
       </div>
 
-      <Card className={styles.tableCard}>
-        <div className={styles.tableSectionTitle}><h2>Team Quality Performance</h2><p>Individual quality scores and metrics</p></div>
+      {analytics && <Card className={styles.tableCard}>
+        <div className={styles.tableSectionTitle}><h2>Team quality · last 7 days</h2></div>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>TEAM MEMBER</th><th>QUALITY SCORE</th><th>APPLICATIONS</th><th>PASS RATE</th><th>TREND</th>
-              </tr>
-            </thead>
-            <tbody>
-              {teamRows.map((row, index) => (
-                <tr key={`${row.name}-${index}`}>
-                  <td><strong>{row.name}</strong><small>{row.role}</small></td>
-                  <td><span className={cx(styles.scoreBubble, styles[`score_${row.tone}`])}>{row.score}</span></td>
-                  <td>{row.applications}</td>
-                  <td>{row.pass}</td>
-                  <td><span className={row.trend.startsWith('-') ? styles.redText : styles.greenText}><FiTrendingUp /> {row.trend}</span></td>
-                </tr>
-              ))}
-            </tbody>
+            <thead><tr><th>Applicant</th><th>Audits</th><th>Pass rate</th><th>Average ATS</th></tr></thead>
+            <tbody>{analytics.teamQualityScores.map(row => <tr key={row.applicantUserId}>
+              <td>{row.name}</td><td>{row.totalAudits}</td><td>{row.passRate != null ? row.passRate + '%' : '—'}</td><td>{row.avgAts ?? '—'}</td>
+            </tr>)}</tbody>
           </table>
+          {!analytics.teamQualityScores.length && <p>No team results yet.</p>}
         </div>
-      </Card>
+      </Card>}
 
-      <div className={styles.summaryCardsThree}>
-        <Card>
-          <h2>Common Quality Issues</h2>
-          <div className={styles.summaryList}>
-            <div><span><i className={styles.dotRed} /> ATS Formatting</span><strong>12</strong></div>
-            <div><span><i className={styles.dotOrange} /> Missing Keywords</span><strong>8</strong></div>
-            <div><span><i className={styles.dotOrange} /> Generic Content</span><strong>6</strong></div>
-            <div><span><i className={styles.dotBlue} /> Achievement Metrics</span><strong>4</strong></div>
-          </div>
-        </Card>
-        <Card>
-          <h2>Audit Distribution</h2>
-          <div className={styles.distList}>
-            <div><label>Random Audits</label><div className={styles.progress}><i className={styles.progress_blue} style={{ width: '65%' }} /></div><strong>65%</strong></div>
-            <div><label>Client Complaints</label><div className={styles.progress}><i className={styles.progress_red} style={{ width: '20%' }} /></div><strong>20%</strong></div>
-            <div><label>Quality Queries</label><div className={styles.progress}><i className={styles.progress_orange} style={{ width: '15%' }} /></div><strong>15%</strong></div>
-          </div>
-        </Card>
-        <Card>
-          <h2>Compliance Status</h2>
-          <div className={styles.summaryList}>
-            <div><span>ATS Compliance</span><strong>98% <i className={styles.dotGreen} /></strong></div>
-            <div><span>Client Preferences</span><strong>96% <i className={styles.dotGreen} /></strong></div>
-            <div><span>Quality Standards</span><strong>89% <i className={styles.dotOrange} /></strong></div>
-            <div><span>Documentation</span><strong>100% <i className={styles.dotGreen} /></strong></div>
-          </div>
-        </Card>
-      </div>
-
+      <ClientTailoredResumesPanel compact />
       <OperationsWatchtowerPanel title="Audit Watchtower — Timelines, Renewals, Declines & Anti-Exploit" />
     </div>
   );
@@ -898,6 +771,17 @@ function AuditQueueDetailPage({
 
       <div className={styles.detailGrid}>
         <Card className={styles.detailPanel}>
+          <details className="mb-5">
+            <summary className="cursor-pointer font-semibold">Audit history ({audit.history?.length || 0})</summary>
+            {!audit.history?.some(event => event.action === 'created') && <p>Earlier history may be incomplete.</p>}
+            {audit.history?.map(event => (
+              <div key={event.id} className="my-2 rounded-lg bg-slate-50 p-3 text-sm">
+                <strong>{event.actor?.full_name || 'Auditor'} · {(event.action || event.new_status).replaceAll('_',' ')}</strong>
+                <p>{event.reason}</p>
+                <small>{new Date(event.created_at).toLocaleString()}</small>
+              </div>
+            ))}
+          </details>
           <h2>Job Details</h2>
 
           <div className={styles.detailStack}>
@@ -1284,8 +1168,8 @@ function AiAuditingPage({ onOpenAudit }) {
               : 'border-slate-200 bg-white hover:bg-slate-50'
           }`}
         >
-          <strong className="block text-sm font-bold text-slate-950">All Recent Applications</strong>
-          <small className="mt-0.5 block text-xs text-slate-500">Auto-picks every submitted application</small>
+          <strong className="block text-sm font-bold text-slate-950">Recent audit records</strong>
+          <small className="mt-0.5 block text-xs text-slate-500">Includes completed reviews and pending audits</small>
         </button>
 
         <button
@@ -1598,7 +1482,7 @@ function TeamQualityPage() {
                     </td>
                     <td>{row.revisions}</td>
                     <td>{row.escalations}</td>
-                    <td><Badge tone={row.passRate >= 85 ? 'green' : row.passRate >= 70 ? 'orange' : 'red'}>{row.passRate}%</Badge></td>
+                    <td>{row.passRate == null ? '—' : <Badge tone={row.passRate >= 85 ? 'green' : row.passRate >= 70 ? 'orange' : 'red'}>{row.passRate}%</Badge>}</td>
                   </tr>
                 ))}
                 {scores.length === 0 && (
@@ -2027,9 +1911,8 @@ function ReportsPage() {
 
 function AnalyticsPage() {
   const { user } = useAuth();
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [windowDays, setWindowDays] = useState(30);
+  const { analytics, loading, error, reload } = useAuditReport(windowDays);
   const [applicantFilter, setApplicantFilter] = useState('issues');
   const [clientFilter, setClientFilter] = useState('complaining');
   const [search, setSearch] = useState('');
@@ -2037,25 +1920,8 @@ function AnalyticsPage() {
   const [clientPage, setClientPage] = useState(1);
   const PAGE_SIZE = 10;
 
-  const loadAnalytics = async (days = windowDays) => {
-    setLoading(true);
-    try {
-      const token = await getAuditorAccessToken();
-      const res = await fetch(`/api/audits/analytics?days=${days}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) setAnalytics(data);
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadAnalytics(windowDays);
-  }, [windowDays]);
+  if (error) return <Card><p role="alert">{error}</p><Button onClick={reload}>Retry</Button></Card>;
+  if (loading) return <Card><p role="status">Loading report…</p></Card>;
 
   const summary = analytics?.summary || {};
   const applicantIssues = analytics?.applicantIssues || [];
@@ -2124,7 +1990,7 @@ function AnalyticsPage() {
     },
     {
       title: 'Audit Pass Rate',
-      value: `${summary.passRate ?? 0}%`,
+      value: summary.passed + summary.revisionRequested + summary.escalated ? summary.passRate + '%' : '—',
       note: `${summary.passed ?? 0} passed · ${summary.revisionRequested ?? 0} rev · ${summary.escalated ?? 0} esc`,
       tone: (summary.passRate ?? 0) >= 85 ? 'green' : 'orange',
       noteTone: (summary.passRate ?? 0) >= 85 ? 'green' : 'neutral',
@@ -2624,8 +2490,8 @@ function AuditRulesSettings() {
           <FormField label="Minimum Quality Score (%)">
             <input type="number" min="0" max="100" disabled={!canEdit} value={rules.min_quality_score ?? 85} onChange={(e) => setRules((r) => ({ ...r, min_quality_score: Number(e.target.value) }))} />
           </FormField>
-          <FormField label="Minimum ATS Score (%)">
-            <input type="number" min="0" max="100" disabled={!canEdit} value={rules.min_ats_score ?? 80} onChange={(e) => setRules((r) => ({ ...r, min_ats_score: Number(e.target.value) }))} />
+          <FormField label="Minimum ATS score (90–100%)">
+            <input type="number" min="90" max="100" disabled={!canEdit} value={rules.min_ats_score ?? 90} onChange={(e) => setRules((r) => ({ ...r, min_ats_score: Math.min(100, Math.max(90, Number(e.target.value))) }))} />
           </FormField>
           <FormField label="Max Revisions Before Escalation">
             <input type="number" min="1" max="10" disabled={!canEdit} value={rules.max_revisions_before_escalation ?? 3} onChange={(e) => setRules((r) => ({ ...r, max_revisions_before_escalation: Number(e.target.value) }))} />
@@ -2668,7 +2534,7 @@ function SettingsPage({ designation = 'Team Auditor' }) {
   return <div className={styles.stack}><PageTitle
       title="Profile & Settings"
       subtitle="Manage your account settings and preferences."
-    /><img src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Audit Rules</button></div>{tab === 'personal' ? <><PersonalSettings designation={designation} /><div style={{ marginTop: 20 }}><OrgChartPanel /></div></> : <AuditRulesSettings />}</div>;
+    /><NextImage width={128} height={128} src="/images/team-auditor-profile.png" className={styles.profilePhoto} alt="Profile" /><div className={styles.profileTabs}><button className={tab === 'personal' ? styles.profileTabActive : ''} onClick={() => setTab('personal')}>Personal Information</button><button className={tab === 'rules' ? styles.profileTabActive : ''} onClick={() => setTab('rules')}>Audit Rules</button></div>{tab === 'personal' ? <><PersonalSettings designation={designation} /><div style={{ marginTop: 20 }}><OrgChartPanel /></div></> : <AuditRulesSettings />}</div>;
 }
 
 function Modal({ title, subtitle, children, footer, onClose, wide = false }) {

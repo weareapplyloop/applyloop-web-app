@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
+import { jobFingerprint, scopedProof } from '../../lib/uploads/submissionScope';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
@@ -51,6 +52,7 @@ import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBann
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePreview';
 import DeployedPromptBadge from '../../shared/components/DeployedPromptBadge';
+import { RetrySubmission, SubmissionProof } from './SubmissionProof';
 import WorkshopTabBar from '../../shared/components/WorkshopTabBar';
 import ApplicationProofModal from '../../shared/components/ApplicationProofModal';
 import ApplicationAttachmentsBar from '../../shared/components/ApplicationAttachmentsBar';
@@ -616,7 +618,7 @@ function LegacyApplicationTableUnused({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {hasProof ? (isSyncedGoogle ? 'Proof & Drive ✓' : 'Proof ✓') : '+ Snapshot'}
+                    {(localProofFlags[record.id]?.syncStatus || record.syncStatus) === 'sync_error' ? 'Retry archive' : hasProof ? (isSyncedGoogle ? 'Proof & Drive ✓' : 'Proof ✓') : '+ Snapshot'}
                   </button>
                 </td>
               </tr>
@@ -2513,10 +2515,8 @@ function WorkshopPage({
     setResumeReviewed,
   ] = useState(false);
 
-  const [proofSnapshotDataUrl, setProofSnapshotDataUrl] = useState('');
-  const [proofSnapshotName, setProofSnapshotName] = useState('');
-  const [proofSnapshotMime, setProofSnapshotMime] = useState('image/png');
-  const [proofConfirmationNote, setProofConfirmationNote] = useState('');
+  const [attachment, setAttachment] = useState(null);
+  const [retries, setRetries] = useState([]);
 
   const [
     activeJobRequestId,
@@ -2802,6 +2802,7 @@ function WorkshopPage({
   }, [
     activeClients,
     isPreview,
+    isPrimaryTab,
     onUpdateJobRequest,
     router.isReady,
     router.query.clientId,
@@ -2821,15 +2822,13 @@ function WorkshopPage({
           )
     );
 
-  const resumeFingerprint =
-    JSON.stringify([
-      selectedClientId,
-      companyName.trim(),
-      position.trim(),
-      jobLocation.trim(),
-      jobUrl.trim(),
-      jobDescription.trim(),
-    ]);
+  const resumeFingerprint = jobFingerprint(
+    selectedClientId, companyName, position, jobLocation, jobUrl, jobDescription
+  );
+  const { key: proofKey, proof } = scopedProof(attachment, resumeFingerprint, activeDraftId, activeJobRequestId);
+  useEffect(() => {
+    setAttachment(current => current?.key === proofKey ? current : null);
+  }, [proofKey]);
 
   const tailoredResumeIsCurrent =
     Boolean(
@@ -3087,7 +3086,7 @@ function WorkshopPage({
   const canMarkApplied =
     Boolean(
       coreJobDetailsComplete &&
-      finalReviewReady &&
+      finalReviewReady && !proof.reading && !proof.invalid &&
       resumeReviewed &&
       !isRecordingApplication &&
       !isQuotaReached &&
@@ -5513,10 +5512,11 @@ function WorkshopPage({
           activeDraftId,
           {
             jobType: effectiveJobType !== '—' ? effectiveJobType : '',
-            proofSnapshotBase64: proofSnapshotDataUrl || undefined,
-            proofSnapshotName: proofSnapshotName || undefined,
-            proofSnapshotMime: proofSnapshotMime || undefined,
-            proofConfirmationNote: proofConfirmationNote || undefined,
+            reviewedAt: activeDraft?.resumeReviewedAt,
+            proofSnapshotBase64: proof.image || undefined,
+            proofSnapshotName: proof.name || undefined,
+            proofSnapshotMime: proof.mime || undefined,
+            proofConfirmationNote: proof.note || undefined,
           }
         );
 
@@ -5525,9 +5525,12 @@ function WorkshopPage({
       }
 
       setJobType('');
-      setProofSnapshotDataUrl('');
-      setProofSnapshotName('');
-      setProofConfirmationNote('');
+      if (recorded.application?.syncStatus === 'sync_error') {
+        const retry = { ...proof, label: selectedClient.name + ' · ' + companyName,
+          id: recorded.application.id, message: recorded.application.syncMessage };
+        setRetries(items => [...items, retry]);
+      }
+      setAttachment(null);
 
       if (activeDraftId) {
         setApplicationDrafts((current) =>
@@ -5823,6 +5826,15 @@ function WorkshopPage({
         }
       />
 
+      {retries.map(item => <RetrySubmission key={item.id} getToken={getApplicantAccessToken} item={item}
+        onComplete={() => setRetries(items => items.filter(entry => entry.id !== item.id))} />)}
+      {!isPreview && <p className="my-4 rounded-xl bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-950" role="status">
+        {!coreJobDetailsComplete ? '1 of 5 · Choose a client and complete the job details' :
+          !fitAnalysisIsCurrent ? '2 of 5 · Check job fit' :
+          !tailoredResumeIsCurrent ? '3 of 5 · Prepare a tailored resume' :
+          !resumeReviewed || !finalReviewReady ? '4 of 5 · Audit and review the resume' :
+          '5 of 5 · Confirm proof and mark as applied'}
+      </p>}
       {!isPreview && (
         <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -6824,69 +6836,9 @@ function WorkshopPage({
 
             {resumeReviewed &&
               tailoredResumeIsCurrent && (
-              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800">
-                  <FiCheckCircle />
-                  Final Review complete — attach your Submission Confirmation Snapshot (optional or add later from Tracker), then click Mark as Applied.
-                </div>
-                <div
-                  className="mt-3 grid gap-3 sm:grid-cols-2"
-                  onPaste={(event) => {
-                    const items = event.clipboardData?.items || [];
-                    for (const item of items) {
-                      if (item.type && item.type.startsWith('image/')) {
-                        const file = item.getAsFile();
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            setProofSnapshotDataUrl(String(reader.result || ''));
-                            setProofSnapshotName(file.name || `confirmation-${Date.now()}.png`);
-                            setProofSnapshotMime(file.type || 'image/png');
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                        break;
-                      }
-                    }
-                  }}
-                >
-                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-700">
-                    <span>Confirmation Screenshot (PNG/JPG/WEBP — or click &amp; paste Cmd+V)</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          setProofSnapshotDataUrl(String(reader.result || ''));
-                          setProofSnapshotName(file.name || 'confirmation.png');
-                          setProofSnapshotMime(file.type || 'image/png');
-                        };
-                        reader.readAsDataURL(file);
-                      }}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                    {proofSnapshotName && (
-                      <span className="text-[11px] font-semibold text-emerald-700">
-                        Attached: {proofSnapshotName} (will archive in Client Resume Folder &amp; Tracker)
-                      </span>
-                    )}
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-700">
-                    <span>Confirmation Email Ref / Note (Optional)</span>
-                    <input
-                      type="text"
-                      value={proofConfirmationNote}
-                      onChange={(e) => setProofConfirmationNote(e.target.value)}
-                      placeholder="e.g. Confirmation #WD-2941 received via email"
-                      className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-normal text-slate-900"
-                    />
-                  </label>
-                </div>
-              </div>
-            )}
+                <SubmissionProof key={proofKey} value={proof} disabled={isRecordingApplication}
+                  onChange={next => setAttachment({ ...next, key: proofKey })} />
+              )}
 
             {resumeGenerationError && (
               <div
@@ -9202,12 +9154,14 @@ export default function ApplicantPortal() {
           const accessToken =
             await getApplicantAccessToken();
 
-          const query =
-            isApplicantPreview
-              ? `?applicantId=${encodeURIComponent(
-                  previewApplicantId
-                )}`
-              : '';
+          const params = new URLSearchParams();
+          if (isApplicantPreview) params.set('applicantId',previewApplicantId);
+          if (applicationId) params.set('detailId',applicationId);
+          else if (section !== 'performance') {
+            params.set('view','tracker');
+            params.set('size','1');
+          }
+          const query = '?' + params;
 
           const response =
             await fetch(
@@ -9280,6 +9234,7 @@ export default function ApplicantPortal() {
       cancelled = true;
     };
   }, [
+    applicationId,section,
     isApplicantPreview,
     previewApplicantId,
     router.isReady,
@@ -9486,6 +9441,7 @@ export default function ApplicantPortal() {
           error?.message ||
             'The Application could not be updated.'
         );
+        return false;
       }
     };
   const openApplication = (application) => router.push(getApplicantRoute(`/applicant/clients/${application.clientId}/applications/${application.id}`));
@@ -9726,6 +9682,7 @@ export default function ApplicantPortal() {
                 company,
                 position,
                 location,
+                reviewedAt: proofPayload?.reviewedAt,
                 jobType: proofPayload?.jobType || undefined,
                 status:
                   'Submitted',
@@ -9876,11 +9833,8 @@ export default function ApplicantPortal() {
           );
         }
 
-        setToast(
-          'Application recorded in the client database.'
-        );
-
-        return true;
+        setToast(result.message || 'Application recorded.');
+        return result;
       } catch (error) {
         setToast(
           error?.message ||

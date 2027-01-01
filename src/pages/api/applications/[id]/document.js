@@ -1,3 +1,5 @@
+import { requireSubmissionScope } from '../../../../lib/auth/requireSubmissionScope';
+import { documentFields } from '../../../../lib/supabase/fields.js';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -44,22 +46,21 @@ export default async function handler(req, res) {
     const { data: application, error } = await supabase
       .from('applications')
       .select(
-        'id, company, position, client_id, client_user_id, applicant_user_id, resume_name, resume_path, cover_letter_name, cover_letter_path, tailored_resume_text, cover_letter_text'
+        documentFields + ', clients!client_id(user_id)'
       )
       .eq('id', applicationId)
       .maybeSingle();
 
-    if (error || !application) {
+    if (error) throw new PortalApiError(500, 'Document lookup failed.');
+    if (!application) {
       throw new PortalApiError(404, 'Application not found.');
     }
 
-    if (profile.role === 'user_client' && application.client_user_id !== profile.id) {
+    if (profile.role === 'user_client' && application.clients?.user_id !== profile.id) {
       throw new PortalApiError(403, 'You do not have access to this application document.');
     }
 
-    if (profile.role === 'applicant' && application.applicant_user_id !== profile.id) {
-      throw new PortalApiError(403, 'You do not have access to this application document.');
-    }
+    await requireSubmissionScope(supabase, profile, application);
 
     const storagePath =
       docType === 'resume' ? application.resume_path : application.cover_letter_path;
@@ -91,28 +92,6 @@ export default async function handler(req, res) {
         filename: filename.endsWith('.txt') ? filename : `${filename.replace(/\.[^.]+$/, '')}.txt`,
         content: textContent,
       });
-    }
-
-    // Fallback to client's base resume if resume document was requested
-    if (docType === 'resume' && application.client_id) {
-      const { data: client } = await supabase
-        .from('clients')
-        .select('resume_path')
-        .eq('id', application.client_id)
-        .maybeSingle();
-
-      if (client?.resume_path) {
-        const { data: signed } = await supabase.storage
-          .from('client-resumes')
-          .createSignedUrl(client.resume_path, 120);
-        if (signed?.signedUrl) {
-          return res.status(200).json({
-            mode: 'signed_url',
-            url: signed.signedUrl,
-            filename,
-          });
-        }
-      }
     }
 
     throw new PortalApiError(404, 'No file or generated document is available for this application.');

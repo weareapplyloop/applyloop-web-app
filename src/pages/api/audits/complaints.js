@@ -1,3 +1,4 @@
+import { listAssignments } from '../../../lib/applicants/autoAssign';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -37,10 +38,7 @@ export default async function handler(req, res) {
           .select('id, user_id, work_email, availability')
           .order('created_at', { ascending: false })
           .limit(200),
-        supabase
-          .from('client_applicant_assignments')
-          .select('client_id, applicant_id, status')
-          .limit(500),
+        listAssignments(supabase).throwOnError(),
       ]);
 
       if (error) {
@@ -80,7 +78,7 @@ export default async function handler(req, res) {
 
       const primaryApplicantByClient = new Map();
       (assignments || []).forEach((row) => {
-        if (row.client_id && row.applicant_id && row.status !== 'inactive') {
+        if (row.client_id && row.applicant_id) {
           if (!primaryApplicantByClient.has(row.client_id)) {
             primaryApplicantByClient.set(row.client_id, row.applicant_id);
           }

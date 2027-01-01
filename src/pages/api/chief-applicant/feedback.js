@@ -1,3 +1,7 @@
+import { readAll, readProfiles } from '../../../lib/supabase/readAll';
+import { reviewFields } from '../../../lib/supabase/fields.js';
+import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
+import { reviewSubmission } from '../../../lib/applications/reviewSubmission';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -15,26 +19,21 @@ export default async function handler(req, res) {
       throw new PortalApiError(403, 'Chief Applicant access is required.');
     }
 
+    const scope = profile.role === 'chief_applicant' ? await getChiefApplicantScope(supabase, profile.id) : null;
+    const scoped = (query, column = 'current_applicant_user_id') => scope ? query.in(column, scope.applicantUserIdList) : query;
+    const fields = reviewFields;
     if (req.method === 'GET') {
-      const [{ data: messages, error: msgErr }, { data: recentApps }, { data: clients }] =
-        await Promise.all([
-          supabase
-            .from('application_messages')
-            .select('id, application_id, sender_user_id, subject, message, visibility, created_at')
-            .order('created_at', { ascending: false })
-            .limit(60),
-          supabase
-            .from('applications')
-            .select('id, client_id, created_by, company, position, status, created_at')
-            .order('created_at', { ascending: false })
-            .limit(40),
-          supabase.from('clients').select('id, user_id'),
-        ]);
-
-      if (msgErr) {
-        console.error('Chief feedback GET error:', msgErr);
-        throw new PortalApiError(500, 'Unable to load feedback and approvals.');
-      }
+      const [{ data: messages, count }, { data: recentApps }, { data: clients }, pending, approved] = await Promise.all([
+        scoped(supabase.from('application_messages')
+          .select('id, application_id, sender_user_id, subject, message, visibility, created_at, applications!inner(current_applicant_user_id), sender:profiles!sender_user_id!inner(role)', { count:'exact' })
+          .eq('visibility','client').eq('sender.role','user_client'), 'applications.current_applicant_user_id')
+          .order('created_at', { ascending: false }).limit(60).throwOnError(),
+        scoped(supabase.from('applications').select(fields))
+          .order('created_at', { ascending: false }).limit(100).throwOnError(),
+        readAll(supabase.from('clients').select('id, user_id').order('id')),
+        ...['pending','approved'].map(status => scoped(supabase.from('applications')
+          .select('id',{ count: 'exact', head: true }).eq('client_approval_status',status)).throwOnError()),
+      ]);
 
       const clientUserByClientId = new Map((clients || []).map((c) => [c.id, c.user_id]));
       const appMap = new Map((recentApps || []).map((a) => [a.id, a]));
@@ -49,8 +48,8 @@ export default async function handler(req, res) {
       if (missingAppIds.length > 0) {
         const { data: extraApps } = await supabase
           .from('applications')
-          .select('id, client_id, created_by, company, position, status, created_at')
-          .in('id', missingAppIds);
+          .select('id, client_id, current_applicant_user_id, company, position, status, created_at')
+          .in('id', missingAppIds).throwOnError();
         (extraApps || []).forEach((a) => appMap.set(a.id, a));
       }
 
@@ -59,15 +58,12 @@ export default async function handler(req, res) {
           [
             ...(messages || []).map((m) => m.sender_user_id),
             ...(clients || []).map((c) => c.user_id),
-            ...[...appMap.values()].map((a) => a.created_by),
+            ...[...appMap.values()].map((a) => a.current_applicant_user_id),
           ].filter(Boolean)
         ),
       ];
 
-      const { data: profiles } =
-        userIds.length > 0
-          ? await supabase.from('profiles').select('id, full_name, role').in('id', userIds)
-          : { data: [] };
+      const { data: profiles } = await readProfiles(supabase,userIds,'id, full_name, role');
       const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
       const feedbackItems = (messages || []).map((msg) => {
@@ -82,7 +78,7 @@ export default async function handler(req, res) {
           subject: msg.subject || '',
           company: app?.company || 'Application',
           position: app?.position || '',
-          applicantName: app ? profileMap.get(app.created_by)?.full_name || 'Applicant' : '',
+          applicantName: app ? profileMap.get(app.current_applicant_user_id)?.full_name || 'Applicant' : '',
           body: msg.message || '',
           createdAt: msg.created_at,
         };
@@ -96,9 +92,10 @@ export default async function handler(req, res) {
           company: app.company,
           position: app.position,
           status: app.status,
-          approvalStatus: app.status === 'Submitted' ? 'approved' : 'pending',
+          approvalStatus: app.client_approval_status,
+          staffReview: app.staff_review_status,
           clientName: profileMap.get(clientUserId)?.full_name || 'Client',
-          applicantName: profileMap.get(app.created_by)?.full_name || 'Applicant',
+          applicantName: profileMap.get(app.current_applicant_user_id)?.full_name || 'Applicant',
           createdAt: app.created_at,
         };
       });
@@ -108,15 +105,19 @@ export default async function handler(req, res) {
         feedbackItems,
         approvals,
         summary: {
-          totalFeedback: feedbackItems.length,
-          pendingApprovals: approvals.filter((a) => a.approvalStatus !== 'approved').length,
-          approvedCount: approvals.filter((a) => a.approvalStatus === 'approved').length,
+          totalFeedback: count,
+          pendingApprovals: pending.count,
+          approvedCount: approved.count,
         },
       });
     }
 
     const { applicationId, action, notes = '', clientId = null } = req.body || {};
 
+    if (scope) {
+      const { data: ownApp } = await scoped(supabase.from('applications').select('id').eq('id', applicationId)).maybeSingle();
+      if (!ownApp || (clientId && !scope.clientIds.has(clientId))) throw new PortalApiError(403, 'Select an application from your team.');
+    }
     if (action === 'escalate') {
       const text = String(notes || '').trim();
       if (!text) throw new PortalApiError(400, 'Enter escalation details.');
@@ -128,7 +129,7 @@ export default async function handler(req, res) {
         description: text,
         severity: 'high',
         status: 'open',
-      });
+      }).throwOnError();
 
       return res.status(201).json({
         message: 'Escalation created and flagged across Applicants, Admin, Owner, and Auditors (hidden from Clients).',
@@ -152,7 +153,7 @@ export default async function handler(req, res) {
             : 'Chief Applicant Response',
         message: body,
         visibility: action === 'respond' ? 'client' : 'internal',
-      });
+      }).throwOnError();
 
       return res.status(201).json({
         message:
@@ -162,22 +163,8 @@ export default async function handler(req, res) {
       });
     }
 
-    if (action === 'approve' || action === 'request_changes') {
-      await supabase
-        .from('applications')
-        .update({
-          status: action === 'approve' ? 'Submitted' : 'Waiting',
-          ...(notes.trim() ? { feedback: notes.trim() } : {}),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', applicationId);
-
-      return res.status(200).json({
-        message:
-          action === 'approve'
-            ? 'Application approved.'
-            : 'Changes requested on application.',
-      });
+    if (['approve','request_changes','request_client'].includes(action)) {
+      return res.status(200).json(await reviewSubmission(supabase, profile.id, applicationId, action, notes));
     }
 
     throw new PortalApiError(400, 'Unsupported feedback action.');

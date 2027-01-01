@@ -23,6 +23,10 @@ async function getToken() {
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 8388608) {
+      reject(new Error('Choose a PNG, JPG or WebP screenshot up to 8 MB.'));
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Could not read image file.'));
@@ -32,10 +36,14 @@ function readFileAsDataUrl(file) {
 
 /**
  * Modal for uploading/pasting (`Cmd+V`) a Submission Confirmation Snapshot,
- * viewing proof of submission, downloading the archived Tailored `.docx` resume,
+ * viewing proof of submission, downloading the archived tailored resume,
  * and checking Google Drive Resume Folder + Google Sheet Application Tracker sync.
  */
-export default function ApplicationProofModal({
+export default function ApplicationProofModal(props) {
+  return props.applicationId ? <ProofSession key={props.applicationId} {...props} /> : null;
+}
+
+function ProofSession({
   applicationId,
   canUpload = true,
   onClose,
@@ -125,7 +133,12 @@ export default function ApplicationProofModal({
     }
   };
 
-  const handleSaveProof = async (resyncOnly = false) => {
+  const handleSaveProof = async (resyncOnly = false, withdraw = false) => {
+    if (withdraw && !window.confirm('Withdraw the failed upload? Any previously saved screenshot will be kept.')) return;
+    if (data?.proofRequired && !pendingImageDataUrl && !withdraw) {
+      setError('Choose a screenshot to retry this upload.');
+      return;
+    }
     setSaving(true);
     setError('');
     setNotice('');
@@ -138,7 +151,8 @@ export default function ApplicationProofModal({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          imageBase64: resyncOnly ? undefined : pendingImageDataUrl || undefined,
+          imageBase64: withdraw ? undefined : pendingImageDataUrl || undefined,
+          withdrawPendingProof: withdraw,
           fileName: pendingFileName || undefined,
           mimeType: pendingMime || undefined,
           confirmationNote,
@@ -148,9 +162,12 @@ export default function ApplicationProofModal({
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || 'Could not save proof.');
       setData(payload);
-      setPendingImageDataUrl('');
-      setPendingFileName('');
-      setNotice(payload.message || 'Submission proof saved & archived!');
+      if (payload.steps?.proof === 'saved') {
+        setPendingImageDataUrl('');
+        setPendingFileName('');
+      }
+      if (payload.syncStatus === 'sync_error') setError(payload.syncMessage);
+      else setNotice(payload.message || 'Saved.');
       if (typeof onUpdated === 'function') {
         onUpdated(payload);
       }
@@ -161,20 +178,19 @@ export default function ApplicationProofModal({
     }
   };
 
-  const handleCopyTrackerRow = () => {
+  const handleCopyTrackerRow = async () => {
     if (!data) return;
     const row = [
-      data.appliedAt ? new Date(data.appliedAt).toISOString().slice(0, 10) : '',
-      data.company || '',
-      data.position || '',
-      data.location || '',
-      data.status || 'Submitted',
-      data.driveResumeUrl || data.resumeName || '',
-      data.driveSnapshotUrl || data.proofSnapshotName || '',
-      data.proofConfirmationNote || '',
-    ].join('\t');
-    navigator.clipboard?.writeText(row);
-    setNotice('Tracker row copied — paste straight into Google Sheets!');
+      data.appliedAt?.slice(0, 10), data.company, data.position, data.location, data.jobUrl,
+      data.status || 'Submitted', data.driveResumeUrl || data.resumeName,
+      data.driveSnapshotUrl || data.proofSnapshotName, data.proofConfirmationNote, data.applicationId,
+    ].map(cell => String(cell || '').replace(/[\t\r\n]+/g, ' ').replace(/^(?=[=+@-])/, "'")).join('\t');
+    try {
+      await navigator.clipboard.writeText(row);
+      setNotice('Tracker row copied. Paste it into columns A through J.');
+    } catch {
+      setError('Could not copy the tracker row.');
+    }
   };
 
   if (!applicationId) return null;
@@ -275,15 +291,24 @@ export default function ApplicationProofModal({
                       color: data.syncStatus === 'synced_google' ? '#15803d' : '#3730a3',
                     }}
                   >
-                    {data.syncStatus === 'synced_google' ? 'Synced to Google Drive & Sheet ✓' : 'Archived in ApplyLoop Vault'}
+                    {data.syncStatus === 'sync_error' ? 'Retry needed' : data.syncStatus === 'synced_google' ? 'Google sync complete' : 'Saved in ApplyLoop'}
                   </span>
                 </div>
 
+                {canUpload && data.proofRequired && !pendingImageDataUrl && (
+                  <button type="button" disabled={saving} className="text-left text-xs font-semibold text-amber-800 underline"
+                    onClick={() => handleSaveProof(true,true)}>Withdraw pending upload</button>
+                )}
                 {data.syncMessage && (
                   <div style={{ fontSize: 12, color: '#475569' }}>{data.syncMessage}</div>
                 )}
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {data.archivedResumePdfUrl && (
+                    <a href={data.archivedResumePdfUrl} target="_blank" rel="noreferrer" className="rounded-lg bg-blue-700 p-2 text-xs font-semibold text-white">
+                      Download archived PDF
+                    </a>
+                  )}
                   {data.archivedResumeDocxUrl && (
                     <a
                       href={data.archivedResumeDocxUrl}
@@ -439,7 +464,7 @@ export default function ApplicationProofModal({
                     Click to upload confirmation screenshot — or press Cmd+V / Ctrl+V to paste directly
                   </div>
                   <div style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>
-                    PNG, JPG, or WEBP (max 8 MB). Saved to ApplyLoop Vault &amp; Client Resume Folder automatically.
+                    PNG, JPG, or WEBP (max 8 MB). Stored in ApplyLoop. Drive sync runs when configured.
                   </div>
                   <input
                     ref={fileInputRef}
@@ -450,6 +475,12 @@ export default function ApplicationProofModal({
                   />
                 </div>
 
+                {pendingImageDataUrl && <button type="button" className="text-sm underline" disabled={saving}
+                  onClick={() => {
+                    setPendingImageDataUrl('');
+                    setPendingFileName('');
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}>Remove pending attachment</button>}
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
                     Confirmation Email Reference / Note (Optional)
@@ -488,7 +519,7 @@ export default function ApplicationProofModal({
                       cursor: 'pointer',
                     }}
                   >
-                    <FiRefreshCw size={13} /> Re-Archive .docx &amp; Sync
+                    <FiRefreshCw size={13} /> {pendingImageDataUrl ? 'Retry with this image' : 'Retry archive and sync'}
                   </button>
                   <button
                     type="button"

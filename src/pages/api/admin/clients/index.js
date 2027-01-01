@@ -1,3 +1,4 @@
+import { autoAssign } from '../../../../lib/applicants/autoAssign';
 import { readFile, unlink } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import {
@@ -921,53 +922,8 @@ async function createClient(req, res) {
       );
     }
 
-    let autoAssignedApplicantName = '';
-    if (autoAssignApplicant) {
-      const [{ data: activeApplicants }, { data: existingAssigns }] =
-        await Promise.all([
-          supabase
-            .from('applicants')
-            .select('id, user_id, availability_status')
-            .eq('status', 'active'),
-          supabase
-            .from('client_applicant_assignments')
-            .select('applicant_id'),
-        ]);
-
-      if (activeApplicants?.length) {
-        const loadMap = new Map();
-        (existingAssigns || []).forEach((a) => {
-          loadMap.set(a.applicant_id, (loadMap.get(a.applicant_id) || 0) + 1);
-        });
-        const sorted = [...activeApplicants].sort(
-          (a, b) =>
-            Number(b.availability_status !== 'unavailable') -
-              Number(a.availability_status !== 'unavailable') ||
-            (loadMap.get(a.id) || 0) - (loadMap.get(b.id) || 0)
-        );
-        const picked = sorted[0];
-        if (picked) {
-          const { error: assignErr } = await supabase
-            .from('client_applicant_assignments')
-            .upsert(
-              {
-                client_id: client.id,
-                applicant_id: picked.id,
-                target_applications: Math.min(selectedPlan.applicationLimit, 100),
-              },
-              { onConflict: 'client_id,applicant_id' }
-            );
-          if (!assignErr) {
-            const { data: appProf } = await supabase
-              .from('profiles')
-              .select('full_name')
-              .eq('id', picked.user_id)
-              .maybeSingle();
-            autoAssignedApplicantName = appProf?.full_name || 'Assigned Applicant';
-          }
-        }
-      }
-    }
+    const { name: autoAssignedApplicantName, warning: assignmentWarning } = autoAssignApplicant
+      ? await autoAssign(supabase, client.id, adminProfile.id) : { name: '', warning: '' };
 
     const welcomeMessage = formatClientWelcomeMessage({
       fullName,
@@ -981,7 +937,8 @@ async function createClient(req, res) {
     return res.status(201).json({
       message: autoAssignedApplicantName
         ? `Client created and auto-assigned to ${autoAssignedApplicantName}.`
-        : 'Client created successfully.',
+        : assignmentWarning ? 'Client created. ' + assignmentWarning : 'Client created successfully.',
+      assignmentWarning,
       client: {
         ...client,
         email,

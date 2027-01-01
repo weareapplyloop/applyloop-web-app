@@ -9,7 +9,8 @@ export async function getChiefApplicantScope(supabase, chiefUserId) {
     supabase
       .from('chief_applicant_assignments')
       .select('applicant_id')
-      .eq('chief_user_id', chiefUserId),
+      .eq('chief_user_id', chiefUserId)
+      .eq('is_active', true),
     supabase
       .from('applicants')
       .select('id, user_id')

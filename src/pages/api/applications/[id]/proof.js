@@ -1,7 +1,9 @@
+import { requireSubmissionScope } from '../../../../lib/auth/requireSubmissionScope';
 import {
   PortalApiError,
   requirePortalProfile,
 } from '../../../../lib/auth/requirePortalProfile';
+import { decodeProof } from '../../../../lib/uploads/decodeProof';
 import { syncApplicationArtifacts } from '../../../../lib/integrations/googleWorkspaceSync';
 
 export const config = {
@@ -12,7 +14,6 @@ export const config = {
   },
 };
 
-const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const STAFF_ROLES = [
   'applicant',
   'chief_applicant',
@@ -22,31 +23,6 @@ const STAFF_ROLES = [
   'owner',
   'operations',
 ];
-
-function decodeBase64Image(raw = '', declaredMime = '') {
-  const str = String(raw || '').trim();
-  if (!str) return null;
-
-  let mime = String(declaredMime || '').trim().toLowerCase();
-  let b64 = str;
-
-  const dataUriMatch = str.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (dataUriMatch) {
-    mime = dataUriMatch[1].toLowerCase();
-    b64 = dataUriMatch[2];
-  }
-  if (mime === 'image/jpg') mime = 'image/jpeg';
-  if (!mime) mime = 'image/png';
-  if (!ALLOWED_IMAGE_MIMES.has(mime)) {
-    throw new PortalApiError(400, 'Proof snapshot must be a PNG, JPG, or WEBP image.');
-  }
-
-  const buffer = Buffer.from(b64, 'base64');
-  if (!buffer.length || buffer.length > 8 * 1024 * 1024) {
-    throw new PortalApiError(400, 'Proof snapshot image must be under 8 MB.');
-  }
-  return { buffer, mime };
-}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -69,17 +45,20 @@ export default async function handler(req, res) {
       .eq('id', applicationId)
       .maybeSingle();
 
-    if (appErr || !application) {
+    if (appErr) throw new PortalApiError(500, 'Application lookup failed.');
+    if (!application) {
       throw new PortalApiError(404, 'Application could not be found.');
     }
 
     const { data: client } = await supabase
       .from('clients')
-      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url')
+      .select('id, user_id, main_folder_url, resume_folder_url, tracking_sheet_url, allow_static_resume')
       .eq('id', application.client_id)
       .maybeSingle();
 
-    const ownerUserId = application.client_user_id || client?.user_id || null;
+    if (!client) throw new PortalApiError(500, 'Could not load the client.');
+    await requireSubmissionScope(supabase, profile, application);
+    const ownerUserId = client?.user_id || null;
 
     if (profile.role === 'user_client') {
       if (ownerUserId !== profile.id) {
@@ -129,11 +108,13 @@ export default async function handler(req, res) {
       return {
         applicationId: appRow.id,
         company: appRow.company,
+        jobUrl: appRow.job_url,
         position: appRow.position,
         location: appRow.location || '',
         status: appRow.status,
         appliedAt: appRow.applied_at,
         clientName: clientProfile?.full_name || 'Client',
+        proofRequired: Boolean(appRow.pending_proof_hash),
         hasProofSnapshot: Boolean(appRow.proof_snapshot_path || appRow.drive_snapshot_url),
         proofSnapshotUrl,
         proofSnapshotName: appRow.proof_snapshot_name || '',
@@ -159,10 +140,10 @@ export default async function handler(req, res) {
       return res.status(200).json(payload);
     }
 
-    // POST: Upload/paste confirmation snapshot + optional note + archive .docx & sync to Google Drive/Sheet
+    // POST: Upload/paste confirmation snapshot + optional note + archive PDF & sync to Google Drive/Sheet
     const body = req.body || {};
     const decoded = body.imageBase64
-      ? decodeBase64Image(body.imageBase64, body.mimeType)
+      ? decodeProof(body.imageBase64, body.mimeType, PortalApiError)
       : null;
 
     if (!decoded && !String(body.confirmationNote || '').trim() && !body.resyncOnly) {
@@ -176,6 +157,7 @@ export default async function handler(req, res) {
       clientName: clientProfile?.full_name || 'Client',
       actorUserId: profile.id,
       tailoredResumeText: application.tailored_resume_text || '',
+      withdrawPendingProof: !decoded && body.withdrawPendingProof === true,
       proofSnapshotBuffer: decoded?.buffer || null,
       proofSnapshotName: String(body.fileName || '').trim(),
       proofSnapshotMime: decoded?.mime || 'image/png',
@@ -185,6 +167,7 @@ export default async function handler(req, res) {
     const payload = await buildSignedResponse(syncResult.application);
     return res.status(200).json({
       ...payload,
+      steps: syncResult.steps,
       message: syncResult.syncMessage || 'Submission proof & resume archive updated.',
     });
   } catch (error) {

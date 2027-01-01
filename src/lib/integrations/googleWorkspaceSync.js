@@ -3,13 +3,13 @@
  *
  * When an Applicant completes a tailored resume & submits an application (or uploads
  * a submission confirmation snapshot):
- * 1. Builds & archives the formatted ApplyLoop Master `.docx` resume in Supabase Storage.
+ * 1. Builds & archives the formatted ApplyLoop Master `.pdf` resume in Supabase Storage.
  * 2. Archives the Submission Confirmation Snapshot image in Supabase Storage.
  * 3. When Google Service Account credentials are configured (`GOOGLE_SERVICE_ACCOUNT_JSON`
  *    or `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`):
- *    - Uploads BOTH the tailored `.docx` resume and confirmation snapshot directly into
+ *    - Uploads BOTH the tailored `.pdf` resume and confirmation snapshot directly into
  *      the client's Google Drive `resume_folder_url`.
- *    - Appends an updated row to the client's live Google Sheet `tracking_sheet_url`.
+ *    - Writes a row keyed by application ID to the client's live Google Sheet `tracking_sheet_url`.
  */
 
 import crypto from 'node:crypto';
@@ -98,7 +98,7 @@ async function getGoogleAccessToken() {
   const assertion = `${header}.${claim}.${signature}`;
 
   const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
+    method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -136,7 +136,7 @@ async function uploadBufferToGoogleDrive({
   const res = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink',
     {
-      method: 'POST',
+      method: 'POST', signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': `multipart/related; boundary=${boundary}`,
@@ -156,27 +156,6 @@ async function uploadBufferToGoogleDrive({
   };
 }
 
-async function appendRowToGoogleSheet({ accessToken, spreadsheetId, values }) {
-  const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
-    spreadsheetId
-  )}/values/A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ values: [values] }),
-  });
-
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(payload?.error?.message || `Google Sheets append failed (${res.status}).`);
-  }
-  return payload;
-}
-
 function safeSlug(value, fallback = 'item') {
   return (
     String(value || fallback)
@@ -188,7 +167,7 @@ function safeSlug(value, fallback = 'item') {
 }
 
 /**
- * Archives the tailored `.docx` resume & optional confirmation snapshot to Supabase Storage,
+ * Archives the tailored `.pdf` resume & optional confirmation snapshot to Supabase Storage,
  * and pushes BOTH to the client's Google Drive Resume Folder + appends a row to the client's
  * Google Sheet Application Tracker when Google Service Account credentials are configured.
  */
@@ -203,200 +182,172 @@ export async function syncApplicationArtifacts({
   proofSnapshotName = '',
   proofSnapshotMime = 'image/png',
   proofConfirmationNote = '',
+  withdrawPendingProof = false,
 }) {
-  const updates = {};
-  const messages = [];
-  const dateTag = new Date().toISOString().slice(0, 10);
-  const companySlug = safeSlug(application.company, 'Company');
-  const roleSlug = safeSlug(application.position, 'Role');
-  const ownerFolder = application.client_user_id || client?.user_id || application.client_id;
-
-  let pdfBuffer = null;
-  const pdfFileName = formatCompanyPdfFileName(application.company);
-
-  // 1. Archive formatted ApplyLoop Master `.pdf` named `<Company_Name>.pdf` in Supabase Storage
-  const cleanResume = String(tailoredResumeText || application.tailored_resume_text || '').trim();
-  if (cleanResume) {
-    const resumeHash = hashNormalizedResume(cleanResume);
-    if (resumeHash) {
-      updates.resume_content_hash = resumeHash;
-    }
-    try {
-      const jdText = Array.isArray(application.job_details)
-        ? application.job_details.join('\n')
-        : String(application.job_details || '');
-      const threeLens = computeThreeLensScores({
-        resumeText: cleanResume,
-        jobDescription: jdText,
-        company: application.company || '',
-        position: application.position || '',
-      });
-      updates.ats_score = threeLens.atsScore;
-      updates.recruiter_score = threeLens.recruiterScore;
-      updates.hiring_manager_score = threeLens.hiringManagerScore;
-      updates.scoring_summary = threeLens;
-      updates.scoring_source = threeLens.scoringSource || 'deterministic';
-      updates.scored_at = new Date().toISOString();
-    } catch {
-      // Non-fatal scoring error
-    }
-    try {
-      const safeFullName =
-        clientName && !/^client$/i.test(String(clientName).trim()) ? clientName : '';
-      const parsed = parseResumeTextToTemplate(cleanResume, { fullName: safeFullName });
-
-      pdfBuffer = await buildApplyLoopPdfBuffer(parsed);
-      const pdfStoragePath = `${ownerFolder}/applications/${application.id}/${pdfFileName}`;
-      const { error: pdfUploadErr } = await supabase.storage
-        .from('client-resumes')
-        .upload(pdfStoragePath, pdfBuffer, {
-          contentType: 'application/pdf',
-          upsert: true,
-        });
-      if (!pdfUploadErr) {
-        updates.tailored_resume_pdf_path = pdfStoragePath;
-        updates.resume_name = pdfFileName;
-        messages.push(`Saved ${pdfFileName} in Client Resume Folder`);
-      }
-    } catch (err) {
-      console.error('Resume PDF archive warning:', err?.message || err);
-    }
+  // Acquire a short lease before contacting storage. A retry always reloads the persisted state.
+  const lease = crypto.randomUUID();
+  const expectedHash = proofSnapshotBuffer
+    ? crypto.createHash('sha256').update(proofSnapshotBuffer).digest('hex') : null;
+  const now = Date.now();
+  const { data: current, error: lockError } = await supabase.from('applications')
+    .update({ ...(expectedHash ? { pending_proof_hash: expectedHash } : {}),
+      artifact_sync_token: lease, artifact_sync_until: new Date(now + 180000).toISOString(),
+      sync_status: 'sync_error', sync_message: 'Archive pending. Retry if the upload was interrupted.' })
+    .eq('id', application.id).or('artifact_sync_until.is.null,artifact_sync_until.lt.' + new Date(now).toISOString())
+    .select('*').maybeSingle();
+  if (lockError || !current) throw new Error('Archive is busy or unavailable. Retry shortly.');
+  let row = current;
+  async function save(patch) {
+    const { data, error } = await supabase.from('applications').update(patch)
+      .eq('id', row.id).eq('artifact_sync_token', lease).select('*').single();
+    if (error || !data) throw new Error('Archive metadata could not be saved.');
+    row = data;
   }
-
-  // 2. Archive Submission Confirmation Snapshot image in Supabase Storage
-  let snapshotFileName = '';
-  if (proofSnapshotBuffer && Buffer.isBuffer(proofSnapshotBuffer)) {
-    const ext =
-      proofSnapshotMime === 'image/jpeg'
-        ? '.jpg'
-        : proofSnapshotMime === 'image/webp'
-          ? '.webp'
-          : '.png';
-    snapshotFileName =
-      safeSlug(proofSnapshotName?.replace(/\.[^.]+$/, ''), `Proof_${companySlug}_${roleSlug}_${dateTag}`) +
-      ext;
-    const snapPath = `${ownerFolder}/proofs/${application.id}/${snapshotFileName}`;
-    const { error: snapErr } = await supabase.storage
-      .from('client-resumes')
-      .upload(snapPath, proofSnapshotBuffer, {
-        contentType: proofSnapshotMime || 'image/png',
-        upsert: true,
-      });
-    if (snapErr) {
-      throw new Error(`Could not save confirmation snapshot: ${snapErr.message}`);
-    }
-    updates.proof_snapshot_path = snapPath;
-    updates.proof_snapshot_name = snapshotFileName;
-    updates.proof_snapshot_hash = crypto
-      .createHash('sha256')
-      .update(proofSnapshotBuffer)
-      .digest('hex');
-    updates.proof_uploaded_at = new Date().toISOString();
-    if (actorUserId) updates.proof_uploaded_by = actorUserId;
-    messages.push('Proof snapshot saved');
-  }
-
-  if (typeof proofConfirmationNote === 'string' && proofConfirmationNote.trim()) {
-    updates.proof_confirmation_note = proofConfirmationNote.trim().slice(0, 2000);
-  }
-
-  // 3. Optional automatic Google Drive Resume Folder upload + Google Sheet Tracker row append
-  const resumeFolderId = extractGoogleDriveFolderId(client?.resume_folder_url || '');
-  const trackingSheetId = extractGoogleSpreadsheetId(client?.tracking_sheet_url || '');
-  const hasGoogleCreds = isGoogleWorkspaceSyncConfigured();
-
-  if (hasGoogleCreds && (resumeFolderId || trackingSheetId)) {
-    try {
-      const accessToken = await getGoogleAccessToken();
-
-      if (resumeFolderId && pdfBuffer) {
-        const uploadedResume = await uploadBufferToGoogleDrive({
-          accessToken,
-          folderId: resumeFolderId,
-          fileName: pdfFileName,
-          mimeType: 'application/pdf',
-          buffer: pdfBuffer,
-        });
-        updates.drive_resume_url = uploadedResume.webViewLink;
-        messages.push(`${pdfFileName} uploaded to Google Drive Resume Folder`);
-      }
-
-      if (resumeFolderId && proofSnapshotBuffer) {
-        const uploadedSnap = await uploadBufferToGoogleDrive({
-          accessToken,
-          folderId: resumeFolderId,
-          fileName: snapshotFileName || `Proof_${companySlug}_${dateTag}.png`,
-          mimeType: proofSnapshotMime || 'image/png',
-          buffer: proofSnapshotBuffer,
-        });
-        updates.drive_snapshot_url = uploadedSnap.webViewLink;
-        messages.push('Snapshot uploaded to Google Drive Resume Folder');
-      }
-
-      if (trackingSheetId && !application.tracker_sheet_synced_at) {
-        await appendRowToGoogleSheet({
-          accessToken,
-          spreadsheetId: trackingSheetId,
-          values: [
-            dateTag,
-            application.company || '',
-            application.position || '',
-            application.location || '',
-            application.job_url || '',
-            application.status || 'Submitted',
-            updates.drive_resume_url || application.drive_resume_url || pdfFileName || '',
-            updates.drive_snapshot_url || application.drive_snapshot_url || snapshotFileName || '',
-            updates.proof_confirmation_note || application.proof_confirmation_note || '',
-          ],
-        });
-        updates.tracker_sheet_synced_at = new Date().toISOString();
-        messages.push('Google Sheet Application Tracker updated');
-      }
-
-      updates.sync_status = 'synced_google';
-      updates.sync_message = messages.join(' · ');
-    } catch (googleErr) {
-      console.error('Google Drive/Sheets sync warning:', googleErr?.message || googleErr);
-      updates.sync_status = 'sync_error';
-      updates.sync_message = `${messages.join(' · ')} (Google sync warning: ${googleErr?.message || 'failed'})`;
-    }
-  } else {
-    updates.sync_status = 'archived_locally';
-    updates.sync_message =
-      messages.length > 0
-        ? `${messages.join(' · ')} (Add GOOGLE_SERVICE_ACCOUNT_JSON to auto-push to Google Drive & Sheet)`
-        : 'Archived in ApplyLoop Tracker';
-  }
-
-  let finalApplication = application;
-  if (Object.keys(updates).length > 0) {
-    updates.updated_at = new Date().toISOString();
-    const { data: updatedRow } = await supabase
-      .from('applications')
-      .update(updates)
-      .eq('id', application.id)
-      .select('*')
-      .single();
-
-    finalApplication = updatedRow || { ...application, ...updates };
-  }
-
-  // Risk-based zero-cost auto-triage into Audit Queue (non-fatal)
-  try {
-    await autoTriageApplication({
-      supabase,
-      application: finalApplication,
-      client,
-      fallbackAuditorId: actorUserId,
-    });
-  } catch {
-    // Non-fatal triage hook
-  }
-
-  return {
-    application: finalApplication,
-    syncStatus: updates.sync_status || application.sync_status || 'archived_locally',
-    syncMessage: updates.sync_message || application.sync_message || '',
-    googleConfigured: hasGoogleCreds,
+  const storage = supabase.storage.from('client-resumes');
+  const clean = String(row.tailored_resume_text || tailoredResumeText || '').trim();
+  const owner = client?.user_id || row.client_id;
+  const pdfName = formatCompanyPdfFileName(row.company);
+  const folderId = extractGoogleDriveFolderId(client?.resume_folder_url);
+  const spreadsheetId = extractGoogleSpreadsheetId(client?.tracking_sheet_url);
+  const configured = isGoogleWorkspaceSyncConfigured();
+  const steps = {
+    resume: clean ? 'pending' : 'not_required',
+    proof: current.pending_proof_hash || proofSnapshotBuffer || proofConfirmationNote ? 'pending' : row.proof_snapshot_path ? 'saved' : 'not_attached',
+    drive: configured && folderId ? 'pending' : 'not_configured',
+    tracker: configured && spreadsheetId ? 'pending' : 'not_configured',
+    triage: 'pending',
   };
+  let trackerIssue = '';
+  async function step(key, work) {
+    if (steps[key] !== 'pending') return;
+    try {
+      await work();
+      steps[key] = 'saved';
+    } catch (error) {
+      console.error('Archive step failed', row.id, key, error.code || error.name);
+      if (key === 'tracker' && error.message?.includes('column J')) trackerIssue = ' ' + error.message;
+      steps[key] = 'failed';
+    }
+  }
+  let pdf;
+  try {
+    await step('resume', async () => {
+      const hash = hashNormalizedResume(clean);
+      if (!row.scored_at || row.resume_content_hash !== hash) {
+        const score = computeThreeLensScores({ resumeText: clean, jobDescription:
+          Array.isArray(row.job_details) ? row.job_details.join('\n') : String(row.job_details || ''),
+          company: row.company, position: row.position });
+        await save({ resume_content_hash: hash, ats_score: score.atsScore, recruiter_score: score.recruiterScore,
+          hiring_manager_score: score.hiringManagerScore, scoring_summary: score,
+          scoring_source: score.scoringSource || 'deterministic', scored_at: new Date().toISOString() });
+      }
+      if (row.tailored_resume_pdf_path) return;
+      pdf = await buildApplyLoopPdfBuffer(parseResumeTextToTemplate(clean, {
+        fullName: /^client$/i.test(clientName) ? '' : clientName,
+      }));
+      const path = owner + '/applications/' + row.id + '/' + pdfName;
+      const { error } = await storage.upload(path, pdf, { contentType: 'application/pdf', upsert: true });
+      if (error) throw error;
+      await save({ tailored_resume_pdf_path: path, resume_name: pdfName });
+    });
+
+    await step('proof', async () => {
+      if (row.pending_proof_hash && !expectedHash && !withdrawPendingProof) {
+        throw new Error('Reattach the missing screenshot.');
+      }
+      const patch = {};
+      if (row.pending_proof_hash) patch.pending_proof_hash = null;
+      if (proofConfirmationNote?.trim()) patch.proof_confirmation_note = proofConfirmationNote.trim().slice(0,2000);
+      if (proofSnapshotBuffer) {
+        const hash = expectedHash;
+        if (row.proof_snapshot_hash !== hash || !row.proof_snapshot_path) {
+          const ext = { 'image/png':'.png', 'image/jpeg':'.jpg', 'image/webp':'.webp' }[proofSnapshotMime];
+          const name = safeSlug(proofSnapshotName.replace(/\.[^.]+$/, ''), 'Confirmation') + ext;
+          const path = owner + '/proofs/' + row.id + '/' + hash + ext;
+          const { error } = await storage.upload(path, proofSnapshotBuffer, { contentType: proofSnapshotMime, upsert: true });
+          if (error) throw error;
+          Object.assign(patch, { proof_snapshot_path: path, proof_snapshot_name: name,
+            proof_snapshot_hash: hash, proof_uploaded_at: new Date().toISOString(), proof_uploaded_by: actorUserId,
+            drive_snapshot_url: null });
+        }
+      }
+      if (Object.keys(patch).length) await save(patch);
+    });
+
+    await step('triage', () => autoTriageApplication({
+      supabase, application: row, client, fallbackAuditorId: actorUserId,
+    }));
+    let token;
+    const getToken = () => token ||= getGoogleAccessToken();
+    async function download(path) {
+      const { data, error } = await storage.download(path);
+      if (error || !data) throw new Error('Stored file unavailable');
+      return Buffer.from(await data.arrayBuffer());
+    }
+    await step('drive', async () => {
+      if (row.tailored_resume_pdf_path && !row.drive_resume_url) {
+        const uploaded = await uploadBufferToGoogleDrive({ accessToken: await getToken(), folderId,
+          fileName: pdfName, mimeType: 'application/pdf', buffer: pdf || await download(row.tailored_resume_pdf_path) });
+        await save({ drive_resume_url: uploaded.webViewLink });
+      }
+      if (row.proof_snapshot_path && !row.drive_snapshot_url) {
+        const path = row.proof_snapshot_path;
+        const uploaded = await uploadBufferToGoogleDrive({ accessToken: await getToken(), folderId,
+          fileName: row.proof_snapshot_name || 'Confirmation.png',
+          mimeType: /\.jpe?g$/i.test(path) ? 'image/jpeg' : /\.webp$/i.test(path) ? 'image/webp' : 'image/png',
+          buffer: await download(path) });
+        await save({ drive_snapshot_url: uploaded.webViewLink });
+      }
+      if (steps.resume === 'failed' || steps.proof === 'failed') throw new Error('Waiting for files');
+    });
+    await step('tracker', async () => {
+      if (['proof','resume','drive'].some(key => steps[key] === 'failed')) throw new Error('Waiting for files');
+      await syncTrackerRow({ accessToken: await getToken(), spreadsheetId, row });
+      await save({ tracker_sheet_synced_at: new Date().toISOString() });
+    });
+    const failed = Object.keys(steps).filter(key => steps[key] === 'failed');
+    const syncStatus = failed.length ? 'sync_error' :
+      steps.drive === 'saved' || steps.tracker === 'saved' ? 'synced_google' : 'archived_locally';
+    const syncMessage = row.pending_proof_hash
+      ? 'Screenshot not saved. Reattach it in Tracker or withdraw the pending upload.'
+      : failed.length ? 'Retry needed for ' + failed.join(', ') + '.' + trackerIssue :
+      syncStatus === 'synced_google' ? 'Saved and synced to configured Google destinations.' : 'Saved in ApplyLoop. Google sync is off.';
+    await save({ sync_status: syncStatus, sync_message: syncMessage, artifact_sync_until: null, artifact_sync_token: null });
+    return { application: row, syncStatus, syncMessage, steps, googleConfigured: configured };
+  } catch (error) {
+    await supabase.from('applications').update({ artifact_sync_until: null, artifact_sync_token: null })
+      .eq('id', row.id).eq('artifact_sync_token', lease);
+    throw error;
+  }
+}
+
+// Column J stores the immutable application ID. A lost append response can be reconciled on retry.
+export async function syncTrackerRow({ accessToken, spreadsheetId, row, request = fetch }) {
+  const root = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(spreadsheetId) + '/values/';
+  const headers = { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' };
+  const lookup = await request(root + 'J:J', { headers, signal: AbortSignal.timeout(15000) });
+  if (!lookup.ok) throw new Error('Tracker lookup failed.');
+  const keys = (await lookup.json()).values || [];
+  const index = keys.findIndex(cells => cells[0] === row.id);
+  // Older trackers have no ID column. Never append a second row for a known legacy sync.
+  if (index < 0 && row.tracker_sheet_synced_at) {
+    throw new Error('Existing tracker row needs its application ID in column J.');
+  }
+  const values = [[(row.applied_at || row.created_at).slice(0,10), row.company, row.position, row.location || '',
+    row.job_url || '', row.status, row.drive_resume_url || row.resume_name || '',
+    row.drive_snapshot_url || row.proof_snapshot_name || '', row.proof_confirmation_note || '', row.id]];
+  if (index >= 0 && row.tracker_sheet_synced_at) {
+    const existing = await request(root + 'A' + (index+1) + ':J' + (index+1), {
+      headers, signal: AbortSignal.timeout(15000),
+    });
+    if (!existing.ok) throw new Error('Tracker row unavailable.');
+    const previous = (await existing.json()).values?.[0];
+    if (previous?.[9] !== row.id) throw new Error('Tracker row moved during sync.');
+    if (values[0].every((value,i) => value === previous[i])) return;
+  }
+  const target = index < 0 ? 'A:J:append?insertDataOption=INSERT_ROWS&' : 'A' + (index+1) + ':J' + (index+1) + '?';
+  const result = await request(root + target + 'valueInputOption=RAW', {
+    method: index < 0 ? 'POST' : 'PUT', headers, signal: AbortSignal.timeout(15000), body: JSON.stringify({ values }),
+  });
+  if (!result.ok) throw new Error('Tracker update failed.');
 }

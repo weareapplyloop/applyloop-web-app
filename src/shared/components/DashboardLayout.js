@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import NextImage from 'next/image';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
@@ -86,6 +87,34 @@ export default function DashboardLayout({
   const router = useRouter();
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuTrigger = useRef(null);
+  const drawer = useRef(null);
+  const closeTrigger = useRef(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const launcher = menuTrigger.current;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const dismiss = () => setMobileOpen(false);
+    closeTrigger.current?.focus();
+    function onKey(event) {
+      if (event.key === 'Escape') dismiss();
+      if (event.key !== 'Tab') return;
+      const items = [...drawer.current.querySelectorAll('a[href],button:enabled,input:enabled')]
+        .filter(node => node.getClientRects().length);
+      const first = items[0], last = items.at(-1);
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+    desktop.addEventListener('change',dismiss);
+    document.addEventListener('keydown',onKey);
+    return () => {
+      desktop.removeEventListener('change',dismiss);
+      document.removeEventListener('keydown',onKey);
+      if (!desktop.matches) launcher?.focus();
+    };
+  }, [mobileOpen]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -716,10 +745,10 @@ export default function DashboardLayout({
   return (
     <div className="applyloop-glance-scope applyloop-premium-workspace user-client-compact min-h-screen bg-slate-50 text-slate-900">
       {mobileOpen && <button className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" aria-label="Close menu" onClick={() => setMobileOpen(false)} />}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white transition-all duration-200 ${
+      <aside id="client-navigation" ref={drawer} aria-label="Client navigation"
+        className={`fixed inset-y-0 left-0 z-40 flex-col border-r border-slate-200 bg-white transition-all duration-200 ${
           sidebarCollapsed ? 'w-64 lg:w-20' : 'w-64'
-        } ${mobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+        } ${mobileOpen ? 'flex translate-x-0' : 'hidden lg:flex -translate-x-full'} lg:translate-x-0`}
       >
         <div
           className={`flex h-24 items-center border-b border-slate-200 ${
@@ -740,7 +769,7 @@ export default function DashboardLayout({
             title="ApplyLoop"
             className="flex min-w-0 items-center gap-3"
           >
-            <img
+            <NextImage width={44} height={44}
               src="/logo.svg"
               alt="ApplyLoop"
               className="h-11 w-11 shrink-0 rounded-xl object-cover"
@@ -767,7 +796,7 @@ export default function DashboardLayout({
           >
             {sidebarCollapsed ? <FiChevronRight className="h-4 w-4" /> : <FiChevronLeft className="h-4 w-4" />}
           </button>
-          <button onClick={() => setMobileOpen(false)} className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 lg:hidden"><FiX /></button>
+          <button aria-label="Close navigation" ref={closeTrigger} onClick={() => setMobileOpen(false)} className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 lg:hidden"><FiX /></button>
         </div>
 
         <nav className={`min-h-0 flex-1 space-y-2 overflow-y-auto ${sidebarCollapsed ? 'p-4 lg:px-2.5 lg:py-4' : 'p-4'}`}>
@@ -921,7 +950,8 @@ export default function DashboardLayout({
           <div className="flex min-h-24 items-center justify-between gap-4 px-5 py-4 sm:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <button
-                onClick={() => setMobileOpen(true)}
+                aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="client-navigation"
+                ref={menuTrigger} onClick={() => setMobileOpen(true)}
                 className="rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 shadow-sm lg:hidden"
               >
                 <FiMenu className="h-5 w-5" />

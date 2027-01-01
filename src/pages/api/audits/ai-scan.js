@@ -10,44 +10,6 @@ export const config = {
   maxDuration: 60,
 };
 
-/**
- * Ensures recent submitted applications in `public.applications` have corresponding
- * `application_audits` rows so AI Audit & Audit Queue never miss live applications.
- */
-async function ensureAuditRowsForRecentApplications({
-  supabase,
-  auditorUserId,
-  limit = 20,
-}) {
-  const { data: recentApps } = await supabase
-    .from('applications')
-    .select('id, created_at')
-    .order('applied_at', { ascending: false })
-    .limit(Math.max(limit * 2, 40));
-
-  const appIds = (recentApps || []).map((a) => a.id).filter(Boolean);
-  if (appIds.length === 0) return;
-
-  const { data: existingAudits } = await supabase
-    .from('application_audits')
-    .select('application_id')
-    .in('application_id', appIds);
-
-  const existingSet = new Set((existingAudits || []).map((r) => r.application_id));
-  const missingIds = appIds.filter((id) => !existingSet.has(id));
-  if (missingIds.length === 0) return;
-
-  const inserts = missingIds.map((applicationId) => ({
-    application_id: applicationId,
-    auditor_user_id: auditorUserId,
-    status: 'pending',
-    priority: 'medium',
-    source: 'scheduled_review',
-  }));
-
-  await supabase.from('application_audits').insert(inserts);
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -62,13 +24,6 @@ export default async function handler(req, res) {
 
     const limit = Math.min(50, Math.max(1, Number(req.body?.limit || 20)));
     const scope = String(req.body?.scope || 'all').toLowerCase(); // 'all' | 'pending' | 'high_risk'
-
-    // 1. Auto-enroll any unaudited submitted applications so AI scan always picks them up!
-    await ensureAuditRowsForRecentApplications({
-      supabase,
-      auditorUserId: profile.id,
-      limit,
-    });
 
     // 2. Load audits to scan (risk-prioritized when scope === 'high_risk')
     let query = supabase
@@ -172,20 +127,21 @@ export default async function handler(req, res) {
             .from('clients')
             .select('id, user_id, allow_static_resume')
             .in('id', batchClientIds)
-            .then((r) =>
-              r.error ? supabase.from('clients').select('id, user_id').in('id', batchClientIds) : r
-            )
+            .throwOnError()
         : Promise.resolve({ data: [] }),
       batchJobReqIds.length > 0
         ? supabase
             .from('client_job_requests')
             .select('id, client_id, status, created_at')
             .in('id', batchJobReqIds)
-            .then((r) => (r.error ? { data: [] } : r))
+            .throwOnError()
         : Promise.resolve({ data: [] }),
       supabase.from('audit_rules').select('*').eq('id', 'default').maybeSingle(),
     ]);
 
+    if ([dupResumeRes,dupSnapshotRes,recentCreatorBurstRes].some(result => result.error)) {
+      throw new PortalApiError(500, 'Unable to load audit evidence.');
+    }
     const clients = clientsRes?.data || [];
     const jobRequests = jobReqsRes?.data || [];
     const rules = rulesRes?.data || null;
@@ -200,7 +156,7 @@ export default async function handler(req, res) {
         ? await supabase
             .from('profiles')
             .select('id, full_name, email, role')
-            .in('id', neededProfileIds)
+            .in('id', neededProfileIds).throwOnError()
         : { data: [] };
 
     // Merge batch apps + indexed hash/burst siblings cleanly without scanning whole DB
@@ -221,10 +177,9 @@ export default async function handler(req, res) {
     const profileById = new Map((profiles || []).map((p) => [p.id, p]));
     const jobReqById = new Map(jobRequests.map((jr) => [jr.id, jr]));
 
-    const minQuality = Math.max(
-      ATS_BENCHMARK_THRESHOLD,
-      Number(rules?.min_quality_score || ATS_BENCHMARK_THRESHOLD)
-    );
+    if (rulesRes.error) throw new PortalApiError(500, 'Audit rules unavailable.');
+    const minQuality = Number(rules?.min_quality_score ?? 85);
+    const minAts = Math.max(ATS_BENCHMARK_THRESHOLD, Number(rules?.min_ats_score ?? 90));
     const results = [];
     let lastModelUsed = 'applyloop-deterministic-free';
 
@@ -266,6 +221,7 @@ export default async function handler(req, res) {
           workflow: 'ai_audit_free_three_lens',
         },
       });
+      const meetsAts = Number.isFinite(threeLens.atsScore) && threeLens.atsScore >= minAts;
       if (threeLens.modelUsed) lastModelUsed = threeLens.modelUsed;
 
       // Persist 3-lens scores directly onto public.applications so Watchtower & all dashboards scale cleanly
@@ -279,14 +235,14 @@ export default async function handler(req, res) {
           scoring_source: threeLens.scoringSource || 'deterministic',
           scored_at: new Date().toISOString(),
         })
-        .eq('id', app.id);
+        .eq('id', app.id).throwOnError();
 
       const flags = [...deterministic.flags];
-      if (!threeLens.meetsAtsThreshold) {
+      if (!meetsAts) {
         flags.unshift({
           category: 'ats_benchmark',
           severity: threeLens.atsScore < 75 ? 'critical' : 'warning',
-          message: `ATS Score ${threeLens.atsScore}% is below the ${ATS_BENCHMARK_THRESHOLD}% benchmark (Recruiter ${threeLens.recruiterScore}% · Hiring Manager ${threeLens.hiringManagerScore}%).${
+          message: `ATS Score ${threeLens.atsScore}% is below the ${minAts}% benchmark (Recruiter ${threeLens.recruiterScore}% · Hiring Manager ${threeLens.hiringManagerScore}%).${
             threeLens.missingTopKeywords?.length
               ? ` Missing JD keywords: ${threeLens.missingTopKeywords.slice(0, 5).join(', ')}.`
               : ''
@@ -305,7 +261,7 @@ export default async function handler(req, res) {
 
       const score = Math.min(deterministic.score, threeLens.overallScore || deterministic.score);
       const passedThreshold =
-        threeLens.meetsAtsThreshold &&
+        meetsAts &&
         score >= minQuality &&
         dedupedFlags.filter((f) => f.severity === 'critical').length === 0;
 
@@ -319,7 +275,7 @@ export default async function handler(req, res) {
         .update({
           ai_scan_score: score,
           priority:
-            !threeLens.meetsAtsThreshold || dedupedFlags.some((f) => f.severity === 'critical')
+            !meetsAts || dedupedFlags.some((f) => f.severity === 'critical')
               ? 'high'
               : audit.priority || 'medium',
           ai_scan_summary: {
@@ -327,14 +283,14 @@ export default async function handler(req, res) {
             structuredFlags: dedupedFlags,
             checks: {
               ...deterministic.checks,
-              atsBenchmarkOk: threeLens.meetsAtsThreshold,
+              atsBenchmarkOk: meetsAts,
             },
             threeLens: {
               atsScore: threeLens.atsScore,
               recruiterScore: threeLens.recruiterScore,
               hiringManagerScore: threeLens.hiringManagerScore,
-              threshold: ATS_BENCHMARK_THRESHOLD,
-              meetsAtsThreshold: threeLens.meetsAtsThreshold,
+              threshold: minAts,
+              meetsAtsThreshold: meetsAts,
               scoringSource: threeLens.scoringSource,
             },
             staticResumeAllowed: deterministic.staticResumeAllowed,
@@ -343,7 +299,7 @@ export default async function handler(req, res) {
           },
           updated_at: new Date().toISOString(),
         })
-        .eq('id', audit.id);
+        .eq('id', audit.id).throwOnError();
 
       results.push({
         auditId: audit.id,
@@ -357,14 +313,14 @@ export default async function handler(req, res) {
         atsScore: threeLens.atsScore,
         recruiterScore: threeLens.recruiterScore,
         hiringManagerScore: threeLens.hiringManagerScore,
-        meetsAtsThreshold: threeLens.meetsAtsThreshold,
+        meetsAtsThreshold: meetsAts,
         scoringSource: threeLens.scoringSource,
         aiVerdict: threeLens.aiVerdict || '',
         missingTopKeywords: threeLens.missingTopKeywords || [],
         passedThreshold,
         checks: {
           ...deterministic.checks,
-          atsBenchmarkOk: threeLens.meetsAtsThreshold,
+          atsBenchmarkOk: meetsAts,
         },
         staticResumeAllowed: deterministic.staticResumeAllowed,
         flags: dedupedFlags,
@@ -377,7 +333,7 @@ export default async function handler(req, res) {
       flaggedCount: results.filter((r) => !r.passedThreshold).length,
       belowAtsThresholdCount: results.filter((r) => !r.meetsAtsThreshold).length,
       minQualityThreshold: minQuality,
-      atsThreshold: ATS_BENCHMARK_THRESHOLD,
+      atsThreshold: minAts,
       provider: lastModelUsed.startsWith('local_ollama:') ? 'local_ollama' : 'applyloop-deterministic',
       model: lastModelUsed,
       results,

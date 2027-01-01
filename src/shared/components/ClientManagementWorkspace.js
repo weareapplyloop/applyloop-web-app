@@ -2667,7 +2667,7 @@ export default function ClientManagementWorkspace({
 
       setCredentialContext('created');
       setCredentialsSaved(false);
-      setCredentials(result.credentials);
+      setCredentials({ ...result.credentials, assignmentWarning: result.assignmentWarning });
       setSelectedFileName('');
 
       const clientsReloaded = await loadClients();
@@ -3994,6 +3994,7 @@ export default function ClientManagementWorkspace({
         >
           {credentials ? (
             <div className="px-6 py-8 sm:px-8">
+              {credentials.assignmentWarning && <p role="alert" className="mb-4 rounded bg-amber-50 p-3 text-amber-900">{credentials.assignmentWarning}</p>}
               <div className="flex flex-col items-center text-center">
                 <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100">
                   <FiCheckCircle className="h-8 w-8 text-emerald-600" />

@@ -97,13 +97,13 @@ export default async function handler(
         applied_at,
         preferences,
         job_url,
-        resume_name,
+        resume_name, tailored_resume_pdf_path, tailored_resume_text, cover_letter_text,
         cover_letter_name,
         feedback,
         job_details,
         qualities,
         other_details,
-        client_approval_status,
+        client_approval_status, review_round,
         client_approved_at,
         resume_path,
         cover_letter_path,
@@ -223,8 +223,12 @@ export default async function handler(
       );
     }
 
+    const { data: milestones } = await supabase.from('application_milestones')
+      .select('label,created_at').eq('application_id', applicationId).order('created_at').order('id').throwOnError();
+
     return res.status(200).json({
       application: {
+        milestones: milestones.length ? milestones : [{ label: 'Application recorded', created_at: application.created_at }],
         id: application.id,
         number: createReference(
           application.id
@@ -244,9 +248,9 @@ export default async function handler(
           application.preferences || [],
         jobUrl: application.job_url,
         resumeName:
-          application.resume_name,
+          application.resume_name || (application.tailored_resume_pdf_path || application.tailored_resume_text ? 'Tailored resume.pdf' : null),
         coverLetterName:
-          application.cover_letter_name,
+          application.cover_letter_name || (application.cover_letter_text ? 'Cover letter.txt' : null),
         feedback: application.feedback,
         jobDetails:
           application.job_details || [],
@@ -254,6 +258,7 @@ export default async function handler(
           application.qualities || [],
         otherDetails:
           application.other_details || [],
+        reviewRound: application.review_round,
         clientApprovalStatus:
           application.client_approval_status,
         clientApprovedAt:

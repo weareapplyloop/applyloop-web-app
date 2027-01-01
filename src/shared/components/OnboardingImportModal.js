@@ -286,6 +286,7 @@ export default function OnboardingImportModal({ open, onClose, getAccessToken, o
                       <span className="font-bold text-slate-900">{row.fullName}</span>
                       <span className="ml-2 text-slate-500">{row.email}</span>
                       {row.plan && <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{row.plan}</span>}
+                      {row.assignmentWarning && <p role="alert" className="text-amber-800">{row.assignmentWarning}</p>}
                       {row.assignedApplicantName && (
                         <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
                           Matched: {row.assignedApplicantName}

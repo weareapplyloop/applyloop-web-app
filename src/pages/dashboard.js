@@ -1,3 +1,4 @@
+import NextImage from 'next/image';
 import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -25,9 +26,6 @@ import RateApplicantButton from '../shared/components/RateApplicantButton';
 import { createClient } from '../lib/supabase/client';
 import { inferJobType } from '../lib/applications/inferJobType';
 import { parseResumeTextToTemplate } from '../lib/resumes/applyloopResumeTemplate';
-
-// ─── Mock data import (replace with API call when backend is ready) ──────────
-// Backend: GET /api/applications
 
 async function getAccessToken() {
   const supabase = createClient();
@@ -66,6 +64,8 @@ function formatApplicationDate(value) {
   });
 }
 
+const ITEMS_PER_PAGE = 10;
+
 export default function Dashboard() {
   const router = useRouter();
 
@@ -76,12 +76,11 @@ export default function Dashboard() {
         : router.query.previewClientId || ''
       : '';
 
-  const [applications, setApplications] = useState([]);
-  const [applicationSummary, setApplicationSummary] = useState({
-    totalApplications: 0,
-    persistedApplications: 0,
-    historicalApplications: 0,
-  });
+  const [result, setResult] = useState(null);
+  const [reload, setReload] = useState(0);
+  const currentResult = result?.scope === previewClientId ? result : null;
+  const applicationSummary = currentResult?.summary || {};
+  const applications = currentResult?.applications || [];
   const [isLoadingApplications, setIsLoadingApplications] = useState(true);
   const [applicationsError, setApplicationsError] = useState('');
   const [activeFilter, setActiveFilter] = useState('All');
@@ -133,12 +132,13 @@ export default function Dashboard() {
       try {
         const accessToken = await getAccessToken();
 
-        const query = previewClientId
-          ? `?clientId=${encodeURIComponent(previewClientId)}`
-          : '';
-
+        const params = new URLSearchParams({
+          view: 'dashboard', page: String(currentPage), size: String(ITEMS_PER_PAGE),
+          status: activeFilter, search: searchQuery,
+        });
+        if (previewClientId) params.set('clientId', previewClientId);
         const response = await fetch(
-          `/api/applications${query}`,
+          '/api/applications?' + params,
           {
             headers: {
               Authorization: `Bearer ${accessToken}`,
@@ -208,27 +208,10 @@ export default function Dashboard() {
           });
 
         if (!cancelled) {
-          setApplications(applicationRows);
-
-          setApplicationSummary(
-            data.summary || {
-              totalApplications:
-                applicationRows.length,
-              persistedApplications:
-                applicationRows.length,
-              historicalApplications: 0,
-            }
-          );
+          setResult({ scope:previewClientId, applications:applicationRows, summary:data.summary });
         }
       } catch (error) {
         if (!cancelled) {
-          setApplications([]);
-          setApplicationSummary({
-            totalApplications: 0,
-            persistedApplications: 0,
-            historicalApplications: 0,
-          });
-
           setApplicationsError(
             error.message ||
               'Unable to load your applications.'
@@ -241,13 +224,13 @@ export default function Dashboard() {
       }
     };
 
-    loadApplications();
-
+    const timer = setTimeout(loadApplications, searchQuery ? 250 : 0);
     return () => {
+      clearTimeout(timer);
       cancelled = true;
     };
   }, [
-    previewClientId,
+    previewClientId, currentPage, activeFilter, searchQuery, reload,
     router.isReady,
   ]);
 
@@ -497,71 +480,15 @@ export default function Dashboard() {
     }
   };
 
-  const normalizedSearch =
-    searchQuery.trim().toLowerCase();
-
-  const filteredApps = applications.filter(
-    (app) => {
-      const matchesStatus =
-        activeFilter === 'All' ||
-        app.status === activeFilter;
-
-      if (!matchesStatus) {
-        return false;
-      }
-
-      if (!normalizedSearch) {
-        return true;
-      }
-
-      const searchableValues = [
-        app.number,
-        app.company,
-        app.position,
-        app.role,
-        app.status,
-        app.location,
-        app.linkSource,
-        app.originLabel,
-        app.resumeName,
-        app.coverLetterName,
-        app.jobUrl,
-      ];
-
-      return searchableValues.some(
-        (value) =>
-          String(value || '')
-            .toLowerCase()
-            .includes(normalizedSearch)
-      );
-    }
-  );
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeFilter, searchQuery]);
-
-  const totalCount = Math.max(
-    applications.length,
-    Number(
-      applicationSummary.totalApplications || 0
-    )
-  );
-  const submittedCount = applications.filter(
-    app => app.status === 'Submitted'
-  ).length;
-  const waitingCount = applications.filter(
-    app => app.status === 'Waiting'
-  ).length;
-  const rejectedCount = applications.filter(
-    app => app.status === 'Rejected'
-  ).length;
-  const interviewCount = applications.filter(
-    app => app.status === 'Interview Scheduled'
-  ).length;
-  const offeredCount = applications.filter(
-    app => app.status === 'Offer Received'
-  ).length;
+  useEffect(() => { setCurrentPage(1); }, [activeFilter, searchQuery, previewClientId]);
+  const matching = applicationSummary.matching || 0;
+  const totalCount = applicationSummary.totalApplications || 0;
+  const counts = applicationSummary.counts || {};
+  const submittedCount = counts.Submitted || 0;
+  const waitingCount = counts.Waiting || 0;
+  const rejectedCount = counts.Rejected || 0;
+  const interviewCount = counts['Interview Scheduled'] || 0;
+  const offeredCount = counts['Offer Received'] || 0;
 
   const stats = [
     {
@@ -605,7 +532,7 @@ export default function Dashboard() {
     {
       value: 'All',
       label: 'All',
-      count: applications.length,
+      count: applicationSummary.persistedApplications || 0,
     },
     {
       value: 'Submitted',
@@ -636,7 +563,7 @@ export default function Dashboard() {
 
   const hasActiveFilters =
     activeFilter !== 'All' ||
-    Boolean(normalizedSearch);
+    Boolean(searchQuery.trim());
 
   const clearSearchQuery = () => {
     setSearchQuery('');
@@ -674,15 +601,11 @@ export default function Dashboard() {
 
 
   // Pagination config
-  const ITEMS_PER_PAGE = 10;
-  const totalPages = Math.max(1, Math.ceil(filteredApps.length / ITEMS_PER_PAGE));
-  const paginatedApps = filteredApps.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
+  const totalPages = Math.max(1, Math.ceil(matching / ITEMS_PER_PAGE));
+  const paginatedApps = applications;
 
   const resultStart =
-    filteredApps.length === 0
+    matching === 0
       ? 0
       : (
           currentPage - 1
@@ -691,7 +614,7 @@ export default function Dashboard() {
   const resultEnd =
     Math.min(
       currentPage * ITEMS_PER_PAGE,
-      filteredApps.length
+      matching
     );
 
   useEffect(() => {
@@ -820,8 +743,33 @@ export default function Dashboard() {
     >
       <SEO title="Home" />
 
+      {applicationsError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <span>{applicationsError} {currentResult ? 'Showing the last confirmed totals.' : 'Application totals unavailable.'}</span>
+          <button type="button" className="font-semibold underline" onClick={() => setReload(n => n+1)}>Retry</button>
+        </div>
+      )}
+      {!previewClientId && applicationSummary.pending?.length > 0 && (
+        <section className="mb-5 rounded-2xl border border-blue-200 bg-blue-50 p-5 text-slate-900">
+          <h2 className="font-bold">Needs your review ({applicationSummary.pending.length})</h2>
+          <div className="mt-2 max-h-48 overflow-auto">
+            {applicationSummary.pending.map(item => (
+              <Link key={item.id} href={'/applications/' + item.id} className="flex flex-col gap-1 py-2 text-sm font-semibold text-blue-800 hover:underline sm:flex-row sm:justify-between sm:gap-3">
+                <span>{item.position} · {item.company}</span><span className="shrink-0 whitespace-nowrap">Review documents →</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      {!!applicationSummary.limit && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 text-sm dark:text-white">
+          <progress aria-label="Applications used" value={applicationSummary.completed} max={applicationSummary.limit} className="h-2 accent-blue-700" />
+          <span>{applicationSummary.completed} of {applicationSummary.limit} applications used · <strong>{Math.max(0, applicationSummary.limit - applicationSummary.completed)} remaining</strong></span>
+        </div>
+      )}
+
       {/* Dashboard Summary */}
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 xl:gap-5">
+      <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-5 xl:gap-5">
         {stats.map(
           (stat) => {
             const Icon =
@@ -832,21 +780,21 @@ export default function Dashboard() {
                 key={
                   stat.label
                 }
-                className="min-w-0 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition hover:shadow-md dark:border-gray-700 dark:bg-gray-800 sm:p-5"
+                className="min-w-0 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800 sm:p-4"
               >
                 <div
-                  className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl ${stat.color}`}
+                  className={`mb-3 hidden h-10 w-10 items-center justify-center rounded-xl lg:flex ${stat.color}`}
                 >
                   <Icon className="h-5 w-5" />
                 </div>
 
                 <p className="text-2xl font-extrabold tracking-tight text-gray-950 dark:text-white sm:text-3xl">
                   {
-                    stat.count
+                    currentResult ? Number(stat.count).toLocaleString('en-US') : '—'
                   }
                 </p>
 
-                <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-gray-400 dark:text-gray-500">
+                <p className="mt-1.5 text-[10px] font-bold uppercase tracking-wide text-gray-600 dark:text-gray-500">
                   {
                     stat.label
                   }
@@ -857,15 +805,16 @@ export default function Dashboard() {
         )}
       </div>
 
+      <div className="flex min-w-0 flex-col">
       {/* Client Workspace Artifacts & Applicant Chat Strip */}
       {!previewClientId && (
-        <section className="mb-6 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-5 dark:border-gray-700 dark:bg-gray-800">
+        <section className="order-last mt-5 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-5 lg:order-none lg:mb-6 lg:mt-0 dark:border-gray-700 dark:bg-gray-800">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#1E50C3]">
                 Your ApplyLoop Workspace
               </p>
-              <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
+              <p className="mt-0.5 hidden text-sm text-gray-600 sm:block dark:text-gray-300">
                 Access your shared folders, live application tracking sheet, or message your assigned Applicant directly.
               </p>
             </div>
@@ -1016,7 +965,7 @@ export default function Dashboard() {
                 Applications
               </h2>
 
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 hidden text-sm text-gray-500 lg:block dark:text-gray-400">
                 Search and filter your application history.
               </p>
             </div>
@@ -1025,7 +974,7 @@ export default function Dashboard() {
               <FiSearch className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
 
               <input
-                type="search"
+                type="text"
                 value={
                   searchQuery
                 }
@@ -1036,7 +985,7 @@ export default function Dashboard() {
                     event.target.value
                   )
                 }
-                placeholder="Search company, position, location or status"
+                placeholder="Search applications"
                 aria-label="Search applications"
                 className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 pl-10 pr-12 text-sm text-gray-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-900/50 dark:text-white"
               />
@@ -1100,7 +1049,7 @@ export default function Dashboard() {
                         }`}
                       >
                         {
-                          filter.count
+                          currentResult ? Number(filter.count).toLocaleString('en-US') : '—'
                         }
                       </span>
                     </button>
@@ -1123,14 +1072,43 @@ export default function Dashboard() {
             )}
           </div>
 
-          <p className="mt-4 text-xs font-medium text-gray-400">
-            {hasActiveFilters
-              ? `${filteredApps.length} matching application${filteredApps.length === 1 ? '' : 's'}`
-              : `${applications.length} application${applications.length === 1 ? '' : 's'}`}
-          </p>
+          {!applicationsError && currentResult && !isLoadingApplications && (
+            <p className="mt-4 text-xs font-medium text-gray-600" role="status">
+              {matching ? resultStart.toLocaleString('en-US') + '–' + resultEnd.toLocaleString('en-US') + ' of ' + matching.toLocaleString('en-US') : '0'} {hasActiveFilters ? 'matching ' : ''}applications
+            </p>
+          )}
         </div>
 
-        <div className="w-full overflow-x-auto">
+        {applicationsError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 p-5 text-sm text-amber-950">
+            <span>We couldn’t load these results.</span>
+            <button type="button" className="font-semibold underline" onClick={() => setReload(n => n + 1)}>Try again</button>
+          </div>
+        ) : isLoadingApplications ? (
+          <p role="status" className="p-6 text-sm text-slate-600">Loading your applications…</p>
+        ) : !paginatedApps.length ? (
+          <p className="p-6 text-sm text-slate-600">{hasActiveFilters ? 'No applications match your search or filters.' : 'No applications have been recorded yet.'}</p>
+        ) : <>
+          <ul className="divide-y divide-slate-100 lg:hidden" aria-label="Application history">
+            {paginatedApps.map(app => (
+              <li key={app.id} className="space-y-2 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 break-words">
+                    <h3 className="text-base font-bold text-slate-950 dark:text-white">{app.company}</h3>
+                    <p className="text-sm text-slate-700 dark:text-gray-200">{app.position}</p>
+                  </div>
+                  {getStatusBadge(app.status)}
+                </div>
+                <p className="text-xs text-slate-600 dark:text-gray-300">{[formatApplicationDate(app.appliedAt),app.location].filter(Boolean).join(' · ')}</p>
+                <Link href={{pathname:'/applications/' + app.id,query:previewClientId ? {previewClientId} : {}}}
+                  aria-label={'Open ' + app.position + ' at ' + app.company}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700 dark:text-blue-300">
+                  {app.clientApprovalStatus === 'pending' ? 'Review submission' : 'View application'} →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        <div className="hidden w-full overflow-x-auto lg:block">
           <table className="w-full text-left border-collapse table-auto">
             <thead>
               <tr className="bg-gray-50/50 dark:bg-gray-700/50 border-b border-gray-100 dark:border-gray-700 text-[10px] sm:text-xs font-bold text-gray-500 dark:text-gray-400 select-none uppercase tracking-wider">
@@ -1146,36 +1124,7 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {isLoadingApplications ? (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-6 py-14 text-center"
-                  >
-                    <div className="flex flex-col items-center gap-3">
-                      <div className="w-8 h-8 rounded-full border-2 border-blue-100 border-t-[#1E50C3] animate-spin" />
-                      <span className="text-sm text-gray-500 dark:text-gray-400">
-                        Loading your applications...
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ) : applicationsError ? (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-6 py-14 text-center"
-                  >
-                    <p className="text-sm font-semibold text-red-600 dark:text-red-400">
-                      We could not load your applications.
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                      {applicationsError}
-                    </p>
-                  </td>
-                </tr>
-              ) : paginatedApps.length > 0 ? (
-                paginatedApps.map((app) => (
+              {paginatedApps.map((app) => (
                   <tr
                     key={app.id}
                     className="hover:bg-gray-50/40 dark:hover:bg-gray-700/20 transition-colors text-xs sm:text-sm text-gray-700 dark:text-gray-300"
@@ -1260,35 +1209,26 @@ export default function Dashboard() {
                       {getStatusBadge(app.status)}
                     </td>
                   </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={9} className="px-6 py-12 text-center text-gray-400 dark:text-gray-500">
-                    {hasActiveFilters
-                      ? 'No applications match your search or filters.'
-                      : 'No applications have been recorded yet.'}
-                  </td>
-                </tr>
-              )}
+                ))}
             </tbody>
           </table>
         </div>
 
         {/* Pagination Section */}
-        <div className="flex justify-between items-center px-6 py-4 bg-gray-50/50 dark:bg-gray-700/20 border-t border-gray-100 dark:border-gray-700 select-none">
+        <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-4 bg-gray-50/50 dark:bg-gray-700/20 border-t border-gray-100 dark:border-gray-700 select-none">
           <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">
-            Showing {resultStart}-{resultEnd} of {filteredApps.length} results
+            Showing {resultStart.toLocaleString('en-US')}–{resultEnd.toLocaleString('en-US')} of {matching.toLocaleString('en-US')} results
           </span>
           <div className="flex items-center gap-4">
             <button
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              aria-label="Previous page" onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
               className={`p-1.5 border border-gray-200 dark:border-gray-600 rounded-lg transition-all ${currentPage === 1 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600'}`}
             >
               <FiChevronLeft className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-1.5 text-sm font-semibold">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => Math.max(1, Math.min(currentPage - 2, totalPages - 4)) + i).map((page) => (
                 <button
                   key={page}
                   onClick={() => setCurrentPage(page)}
@@ -1303,7 +1243,7 @@ export default function Dashboard() {
               ))}
             </div>
             <button
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              aria-label="Next page" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages || totalPages === 0}
               className={`p-1.5 border border-gray-200 dark:border-gray-600 rounded-lg transition-all ${currentPage === totalPages || totalPages === 0 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600'}`}
             >
@@ -1311,6 +1251,9 @@ export default function Dashboard() {
             </button>
           </div>
         </div>
+        </>}
+      </div>
+
       </div>
 
       {snapshotPreview && (
@@ -1351,10 +1294,10 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="max-h-[75vh] overflow-auto bg-slate-50 p-4 flex items-center justify-center">
-              <img
+              <NextImage unoptimized width={1200} height={800}
                 src={snapshotPreview.url}
                 alt={snapshotPreview.name}
-                className="max-h-[68vh] max-w-full rounded-xl border border-slate-200 object-contain shadow-sm"
+                className="h-auto w-auto max-h-[68vh] max-w-full rounded-xl border border-slate-200 object-contain shadow-sm"
               />
             </div>
           </div>

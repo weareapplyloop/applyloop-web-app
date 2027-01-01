@@ -20,23 +20,23 @@ export default async function handler(req, res) {
           .from('client_support_tickets')
           .select('id, subject, category, status, priority, created_at, updated_at')
           .order('updated_at', { ascending: false })
-          .limit(50),
+          .limit(50).throwOnError(),
         supabase
           .from('client_complaints')
           .select('id, subject, severity, status, created_at, updated_at')
           .order('updated_at', { ascending: false })
-          .limit(50),
+          .limit(50).throwOnError(),
         supabase
           .from('chief_applicant_escalations')
           .select('id, title, severity, status, due_date, created_at')
           .order('created_at', { ascending: false })
-          .limit(50),
+          .limit(50).throwOnError(),
         supabase
           .from('application_audits')
           .select('id, status, escalation_reason, audit_notes, updated_at, applications(company, position)')
           .eq('status', 'escalated')
           .order('updated_at', { ascending: false })
-          .limit(50),
+          .limit(50).throwOnError(),
       ]);
 
       const items = [

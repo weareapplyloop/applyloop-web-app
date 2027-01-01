@@ -4,6 +4,7 @@ import {
 import {
   requireApplicantDraftContext,
   serializeApplicationDraft,
+  verifyAssignedClient,
 } from '../../../../../lib/applicants/applicationDrafts';
 import { extractResumeTextFromUrl } from '../../../../../lib/ai/extractResumeText';
 import { resolveActiveLlmConfig, runLlmCompletion } from '../../../../../lib/ai/llmClient';
@@ -15,7 +16,17 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { applicant, draft, profile, supabase } = await requireApplicantDraftContext(req);
+    const { applicant, profile, supabase } = await requireApplicantDraftContext(req);
+    const { data: draft } = await supabase.from('application_drafts').select('*')
+      .eq('id', req.query.id).eq('applicant_id', applicant.id)
+      .in('status', ['active','ready_to_apply']).maybeSingle().throwOnError();
+    if (!draft) throw new PortalApiError(404, 'No editable draft found.');
+    await verifyAssignedClient({ supabase, applicantId: applicant.id, clientId: draft.client_id });
+    for (const [field, column] of [['company','company'],['position','position'],['jobDescription','job_description']]) {
+      if (req.body?.[field] != null && String(req.body[field]).trim() !== draft[column].trim()) {
+        throw new PortalApiError(409, 'Save the job changes before generating a letter.');
+      }
+    }
     const activeLlm = await resolveActiveLlmConfig({ supabase });
 
     const { data: client, error: clientError } = await supabase
@@ -103,18 +114,14 @@ export default async function handler(req, res) {
         updated_at: new Date().toISOString(),
       })
       .eq('id', draft.id)
+      .eq('updated_at', draft.updated_at)
+      .in('status', ['active','ready_to_apply'])
       .eq('applicant_id', applicant.id)
       .select('*')
-      .single();
+      .maybeSingle();
 
-    if (updateError) {
-      // Even if column isn't migrated yet, still return generated text cleanly
-      return res.status(200).json({
-        coverLetterText,
-        draft: serializeApplicationDraft(draft),
-        model,
-      });
-    }
+    if (updateError) throw new PortalApiError(500, 'The letter could not be saved.');
+    if (!updatedDraft) throw new PortalApiError(409, 'Draft changed. Refresh before generating again.');
 
     return res.status(200).json({
       coverLetterText,

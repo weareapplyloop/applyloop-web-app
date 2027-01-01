@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -156,7 +156,7 @@ function getOwnerOverviewMetrics({
   clients = [],
   applications = [],
   applicationSummary = {},
-  audits = [],
+  pendingAudits = 0,
 }) {
   const activeClients =
     clients.filter(
@@ -206,7 +206,7 @@ function getOwnerOverviewMetrics({
       (total, client) =>
         total +
         Number(
-          client.planPrice || 0
+          (client.planPrice || 0) / (client.plan === 'quarterly' ? 3 : 1)
         ),
       0
     );
@@ -246,8 +246,7 @@ function getOwnerOverviewMetrics({
     interviewSuccessRate,
     estimatedMonthlyRevenue,
     activePlans,
-    pendingAudits:
-      audits.length,
+    pendingAudits,
     priorityClients,
   };
 }
@@ -637,8 +636,8 @@ function SearchFilters({
   );
 }
 
-function ActionButton({ children, icon: Icon, variant = 'primary', onClick }) {
-  return <button className={cn(styles.button, styles[`button_${variant}`])} onClick={onClick}>{Icon && <Icon />}{children}</button>;
+function ActionButton({ children, icon: Icon, variant = 'primary', onClick, disabled = false }) {
+  return <button disabled={disabled} className={cn(styles.button, styles[`button_${variant}`])} onClick={onClick}>{Icon && <Icon />}{children}</button>;
 }
 
 function Modal({ open, onClose, title, subtitle, children, footer, wide = false, initials }) {
@@ -769,9 +768,7 @@ function DashboardPage() {
             applicationSummary:
               applicationsResult
                 .summary || {},
-            audits:
-              auditsResult.audits ||
-              [],
+            pendingAudits: auditsResult.queueStats?.totalPending || 0,
           });
         } catch (error) {
           if (cancelled) {
@@ -847,157 +844,21 @@ function DashboardPage() {
         }
       >
         <Card>
-          <div
-            className={
-              styles.dashboardAnalyticsHeader
-            }
-          >
-            <h2>
-              Analytics Preview
-            </h2>
-
-            <label
-              className={
-                styles.inlineSelect
-              }
-            >
-              <span>
-                Reference visualization
-              </span>
-              <FiChevronDown />
-            </label>
-          </div>
-
-          <div
-            className={
-              styles.chartBlock
-            }
-          >
-            <p
-              className={
-                styles.chartTitle
-              }
-            >
-              Applications & Interviews
-              (Reference)
-            </p>
-
-            <AxisMultiLineChart
-              xLabels={[
-                'Mon',
-                'Tue',
-                'Wed',
-                'Thu',
-                'Fri',
-                'Sat',
-                'Sun',
-              ]}
-              maxY={80}
-              yStep={20}
-              series={[
-                {
-                  label:
-                    'Applications',
-                  color:
-                    '#3b82f6',
-                  values: [
-                    44,
-                    52,
-                    61,
-                    58,
-                    71,
-                    38,
-                    42,
-                  ],
-                },
-                {
-                  label:
-                    'Interviews',
-                  color:
-                    '#8b5cf6',
-                  values: [
-                    18,
-                    24,
-                    31,
-                    29,
-                    36,
-                    20,
-                    22,
-                  ],
-                },
-              ]}
-            />
-          </div>
-
-          <div
-            className={
-              styles.chartBlock
-            }
-          >
-            <div
-              className={
-                styles.chartHeaderMini
-              }
-            >
-              <p
-                className={
-                  styles.chartTitle
-                }
-              >
-                Revenue Growth
-                (Reference)
-              </p>
-
-              <label
-                className={
-                  styles.inlineSelect
-                }
-              >
-                <span>
-                  Reference visualization
-                </span>
-                <FiChevronDown />
-              </label>
-            </div>
-
-            <AxisBarChart
-              values={[
-                45000,
-                52000,
-                61000,
-                58000,
-                76000,
-              ]}
-              xLabels={[
-                'Jan',
-                'Feb',
-                'Mar',
-                'Apr',
-                'May',
-              ]}
-              maxY={80000}
-              yStep={20000}
-              color="#2d58cb"
-              legend="Revenue ($)"
-            />
-          </div>
-
-          <div
-            className={
-              styles.chartBlock
-            }
-          >
-            <p
-              className={
-                styles.chartTitle
-              }
-            >
-              Conversion Funnel
-              (Reference)
-            </p>
-
-            <ConversionFunnelChart />
-          </div>
+          <PanelTitle>Client service overview</PanelTitle>
+          {unavailable ? <p>Waiting for client data…</p> : <>
+            <p className="my-3 text-sm text-slate-600">Active clients by plan</p>
+            {Object.entries(overview.clients.filter(c => c.status === 'active').reduce((counts,c) => {
+              const plan = c.planLabel || c.plan || 'Unspecified';
+              counts[plan] = (counts[plan] || 0) + 1;
+              return counts;
+            }, {})).map(([plan,count]) => (
+              <div className="mb-4" key={plan}>
+                <div className="flex justify-between text-sm font-semibold"><span>{plan}</span><span>{count}</span></div>
+                <progress aria-label={plan} className="w-full accent-blue-600" value={count} max={Math.max(1, overview.clients.filter(c => c.status === 'active').length)} />
+              </div>
+            ))}
+            <Link href="/owner/subscription-revenue" className="text-sm font-semibold text-blue-700">View plan projections and renewals →</Link>
+          </>}
         </Card>
 
         <Card
@@ -5977,7 +5838,16 @@ function SubscriptionRevenuePage() {
     loadRevenue();
   }, []);
 
-  const summary = data?.summary || {};
+  if (loading || error || !data?.summary) {
+    return <>
+      <PageHeader section="subscription-revenue" />
+      {loading ? <p role="status">Loading subscriptions…</p> :
+        <div role="alert">{error || 'Subscription data unavailable.'}
+          <ActionButton variant="secondary" onClick={loadRevenue}>Retry</ActionButton>
+        </div>}
+    </>;
+  }
+  const summary = data.summary;
   const planBreakdown = data?.planBreakdown || [];
   const subscriptions = data?.subscriptions || [];
   const formatUsd = (cents) =>
@@ -5997,36 +5867,35 @@ function SubscriptionRevenuePage() {
       />
       {error && <p className={styles.redText}>{error}</p>}
       <div className={styles.statsGridFour}>
-        <StatCard label="MONTHLY RECURRING REVENUE" value={formatUsd(summary.mrrCents)} note="Normalized monthly value" icon={FiDollarSign} iconTone="green" cardTone="green" valueTone="green" />
+        <StatCard label="PROJECTED MONTHLY VALUE" value={formatUsd(summary.mrrCents)} note="Based on active plans" icon={FiDollarSign} iconTone="green" cardTone="green" valueTone="green" />
         <StatCard label="ACTIVE SUBSCRIPTIONS" value={String(summary.activeSubscriptions ?? 0)} note={`${summary.pausedSubscriptions ?? 0} paused`} icon={FiUsers} iconTone="blue" cardTone="blue" valueTone="blue" />
-        <StatCard label="CHURN / PAUSED RATE" value={`${summary.churnRate ?? 0}%`} note={`${summary.cancelledSubscriptions ?? 0} cancelled`} icon={FiTrendingUp} iconTone="orange" cardTone="orange" />
-        <StatCard label="RENEWALS DUE (14D)" value={String(summary.renewalsDueSoon ?? 0)} note={`Stripe: ${data?.stripeStatus || 'placeholder'}`} icon={FiCreditCard} iconTone="purple" cardTone="purple" />
+        <StatCard label="PAUSED OR CANCELLED" value={`${summary.churnRate ?? 0}%`} note={`${summary.cancelledSubscriptions ?? 0} cancelled`} icon={FiTrendingUp} iconTone="orange" cardTone="orange" />
+        <StatCard label="RENEWALS DUE (14D)" value={String(summary.renewalsDueSoon ?? 0)} note="Manual renewals" icon={FiCreditCard} iconTone="purple" cardTone="purple" />
       </div>
       <div className={styles.splitCharts}>
         <Card>
-          <PanelTitle>Monthly Revenue by Plan</PanelTitle>
+          <PanelTitle>Projected monthly value by plan</PanelTitle>
           <AxisBarChart
             values={planChartValues.length ? planChartValues : [0, 0, 0, 0]}
             xLabels={planChartLabels.length ? planChartLabels : ['Basic', 'Standard', 'Premium', 'Quarterly']}
             maxY={maxChart}
             yStep={Math.max(250, Math.round(maxChart / 4))}
             color="#8b5cf6"
-            legend="Monthly Revenue ($)"
+            legend="Projected value ($)"
           />
         </Card>
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
-            <PanelTitle>Stripe Billing Integration</PanelTitle>
-            <StatusBadge value={data?.stripeStatus === 'configured' ? 'Connected' : 'Placeholder'} />
+            <PanelTitle>Payment collection</PanelTitle>
+            <StatusBadge value="Manual" />
           </div>
-          <p style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.6, marginBottom: 16 }}>
-            Stripe checkout is currently in <strong>{data?.stripeStatus === 'configured' ? 'Configured' : 'Placeholder'}</strong> mode.
-            All active client subscriptions, 3-day grace periods, and manual renewal confirmations are tracked live in Supabase below.
+          <p className="text-sm text-slate-600">
+            Collected revenue is unavailable. Projections use subscription prices. Your team confirms renewals manually.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
             <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', background: '#f8fafc' }}>
-              <small style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#64748b' }}>Grace Period</small>
-              <strong style={{ display: 'block', marginTop: 4, fontSize: 16, color: '#0f172a' }}>3 Days</strong>
+              <small style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#64748b' }}>In grace period</small>
+              <strong style={{ display: 'block', marginTop: 4, fontSize: 16, color: '#0f172a' }}>{subscriptions.filter(item => item.status === 'grace_period').length}</strong>
             </div>
             <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', background: '#f8fafc' }}>
               <small style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: '#64748b' }}>Active / Paused</small>
@@ -6056,7 +5925,7 @@ function SubscriptionRevenuePage() {
                 <strong className={styles.planClients}>{plan.activeSubscribers}</strong>
               </div>
               <div>
-                <p className={styles.planMeta} style={{ margin: 0 }}>Normalized MRR</p>
+                <p className={styles.planMeta} style={{ margin: 0 }}>Projected monthly value</p>
                 <strong className={styles.planRevenue}>{formatUsd(plan.monthlyRevenueCents)}</strong>
               </div>
             </div>
@@ -6108,7 +5977,7 @@ function PayrollSystemPage() {
     chief_applicant_monthly_bonus_cents: 15000,
   });
 
-  const loadPayroll = async (from = fromDate, to = toDate) => {
+  const loadPayroll = useCallback(async (from, to) => {
     setLoading(true);
     setError('');
     try {
@@ -6132,15 +6001,16 @@ function PayrollSystemPage() {
         });
       }
     } catch (err) {
+      setData(null);
       setError(err.message || 'Unable to load payroll.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadPayroll('', '');
-  }, []);
+  }, [loadPayroll]);
 
   const saveRates = async () => {
     setSavingRates(true);
@@ -6157,7 +6027,7 @@ function PayrollSystemPage() {
       if (!res.ok) throw new Error(payload.error || 'Unable to save payroll rates.');
       setNotice('Payroll rates updated.');
       setEditingRates(false);
-      await loadPayroll();
+      await loadPayroll(fromDate, toDate);
     } catch (err) {
       setError(err.message || 'Unable to save payroll rates.');
     } finally {
@@ -6165,7 +6035,9 @@ function PayrollSystemPage() {
     }
   };
 
+  const periodReady = Boolean(data && !loading && fromDate && toDate && data.from === fromDate && data.to === toDate);
   const recordPayout = async (row) => {
+    if (!periodReady || row.overlap || payingUserId) return;
     if (!row || (row.netDueCents ?? row.estimatedTotalCents) <= 0) return;
     setPayingUserId(row.userId);
     setError('');
@@ -6176,6 +6048,7 @@ function PayrollSystemPage() {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          from: fromDate, to: toDate,
           staffUserId: row.userId,
           staffRole: row.role,
           completedUnits: row.completedUnits,
@@ -6187,7 +6060,7 @@ function PayrollSystemPage() {
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || 'Unable to record payout.');
       setNotice(`Recorded payout for ${row.name}.`);
-      await loadPayroll();
+      await loadPayroll(fromDate, toDate);
     } catch (err) {
       setError(err.message || 'Unable to record payout.');
     } finally {
@@ -6214,7 +6087,7 @@ function PayrollSystemPage() {
       (s.rateCents / 100).toFixed(2),
       (s.estimatedTotalCents / 100).toFixed(2),
       ((s.alreadyPaidCents || 0) / 100).toFixed(2),
-      ((s.netDueCents ?? s.estimatedTotalCents) / 100).toFixed(2),
+      s.overlap ? 'Review period' : (s.netDueCents / 100).toFixed(2),
     ]);
     const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -6246,18 +6119,25 @@ function PayrollSystemPage() {
               title="Pay period end"
               style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px', fontSize: 12 }}
             />
-            <ActionButton variant="secondary" onClick={() => loadPayroll(fromDate, toDate)}>Apply Period</ActionButton>
-            <ActionButton variant="secondary" onClick={exportCsv}>Export CSV</ActionButton>
+            <ActionButton variant="secondary" disabled={loading || !!payingUserId || savingRates} onClick={() => loadPayroll(fromDate, toDate)}>Apply Period</ActionButton>
+            <ActionButton variant="secondary" disabled={loading || !data || data.from !== fromDate || data.to !== toDate} onClick={exportCsv}>Export CSV</ActionButton>
           </div>
         }
       />
       {error && <p className={styles.redText}>{error}</p>}
       {notice && <p style={{ color: '#059669', fontWeight: 600, fontSize: 13 }}>{notice}</p>}
+      {loading && <p role="status">Calculating staff payroll…</p>}
+      {!loading && data && <>
+      <p className="mb-4 text-sm text-slate-600">
+        {data && <>Showing {data.from || 'the beginning'} through {data.to || 'today'} ({data.zone}). </>}
+        Apply both dates before recording a manual payment. Monthly bonuses are included only when you select one full calendar month.
+      </p>
+      {summary.overlap && <p role="alert">A recorded payout crosses a period boundary. Select its full period to reconcile it.</p>}
       <div className={styles.statsGridFour}>
         <StatCard label="GROSS ACCRUED" value={formatUsd(summary.totalEstimatedCents)} note="Based on verified work" icon={FiClock} iconTone="orange" cardTone="orange" />
-        <StatCard label="NET BALANCE DUE" value={formatUsd(summary.totalNetDueCents ?? summary.totalEstimatedCents)} note="After prior disbursements" icon={FaRegGem} iconTone="blue" cardTone="blue" valueTone="blue" />
-        <StatCard label="RECORDED PAID" value={formatUsd(summary.totalPaidCents)} note="All recorded payouts" icon={FiCheckCircle} iconTone="green" cardTone="green" valueTone="green" />
-        <StatCard label="STAFF WITH BALANCE" value={String(summary.pendingPayoutsCount ?? 0)} note={`Out of ${summary.staffCount ?? 0} active staff`} icon={FiUser} iconTone="orange" cardTone="orange" />
+        <StatCard label="NET BALANCE DUE" value={summary.overlap ? "Review" : formatUsd(summary.totalNetDueCents ?? summary.totalEstimatedCents)} note="After prior disbursements" icon={FaRegGem} iconTone="blue" cardTone="blue" valueTone="blue" />
+        <StatCard label="RECORDED PAID" value={formatUsd(summary.totalPaidCents)} note="In the selected period" icon={FiCheckCircle} iconTone="green" cardTone="green" valueTone="green" />
+        <StatCard label="STAFF WITH BALANCE" value={summary.overlap ? "Review" : String(summary.pendingPayoutsCount ?? 0)} note={`Out of ${summary.staffCount ?? 0} active staff`} icon={FiUser} iconTone="orange" cardTone="orange" />
       </div>
       <Card>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -6331,14 +6211,11 @@ function PayrollSystemPage() {
       </Card>
       <Card>
         <PanelTitle>Live Staff Earnings Breakdown</PanelTitle>
-        {loading ? (
-          <p style={{ padding: 16 }}>Calculating staff payroll...</p>
-        ) : (
           <table className={styles.table}>
             <thead><tr><th>STAFF MEMBER</th><th>ROLE</th><th>UNITS</th><th>RATE</th><th>GROSS</th><th>PAID</th><th>NET DUE</th><th>ACTION</th></tr></thead>
             <tbody>
               {staffEarnings.map((row) => {
-                const netDue = row.netDueCents ?? row.estimatedTotalCents;
+                const netDue = row.netDueCents;
                 return (
                   <tr key={row.userId}>
                     <td><strong>{row.name}</strong><small style={{ display: 'block', color: '#64748b' }}>{row.email}</small></td>
@@ -6347,14 +6224,14 @@ function PayrollSystemPage() {
                     <td>{formatUsd(row.rateCents)}</td>
                     <td>{formatUsd(row.estimatedTotalCents)}</td>
                     <td>{formatUsd(row.alreadyPaidCents || 0)}</td>
-                    <td className={styles.boldText}>{formatUsd(netDue)}</td>
+                    <td className={styles.boldText}>{row.overlap ? "Review period" : formatUsd(netDue)}</td>
                     <td>
                       <ActionButton
                         variant={netDue > 0 ? 'primary' : 'secondary'}
-                        disabled={netDue <= 0 || payingUserId === row.userId}
+                        disabled={!periodReady || row.overlap || netDue <= 0 || !!payingUserId}
                         onClick={() => recordPayout(row)}
                       >
-                        {payingUserId === row.userId ? 'Paying...' : netDue > 0 ? 'Mark Paid' : 'Settled'}
+                        {payingUserId === row.userId ? 'Recording…' : row.overlap ? 'Review period' : row.role === 'chief_applicant' && !row.completedUnits ? 'Select month' : netDue > 0 ? 'Mark paid' : 'Settled'}
                       </ActionButton>
                     </td>
                   </tr>
@@ -6365,8 +6242,7 @@ function PayrollSystemPage() {
               )}
             </tbody>
           </table>
-        )}
-        <div className={styles.pendingTotal}>Total Net Due: <strong>{formatUsd(summary.totalNetDueCents ?? summary.totalEstimatedCents)}</strong></div>
+        <div className={styles.pendingTotal}>Total Net Due: <strong>{summary.overlap ? 'Review period' : formatUsd(summary.totalNetDueCents)}</strong></div>
       </Card>
       {payouts.length > 0 && (
         <Card>
@@ -6387,6 +6263,7 @@ function PayrollSystemPage() {
           </table>
         </Card>
       )}
+      </>}
     </>
   );
 }
@@ -7538,8 +7415,6 @@ export default function OwnerPortal({ portalRole = USER_ROLES.OWNER }) {
     return <PlaceholderPage section={section} />;
   }, [
     applicantRefreshKey,
-    basePath,
-    detail,
     isOperations,
     section,
   ]);

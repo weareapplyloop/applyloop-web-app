@@ -1,3 +1,5 @@
+import { targetFields } from '../../../../../lib/supabase/fields.js';
+import { listAssignments } from '../../../../../lib/applicants/autoAssign';
 import { ApiError, requireAdmin } from '../../../../../lib/auth/requireAdmin';
 
 export default async function handler(req, res) {
@@ -124,24 +126,23 @@ export default async function handler(req, res) {
         .eq('role', 'chief_applicant')
         .eq('account_status', 'active')
         .order('full_name', { ascending: true }),
-      supabase
-        .from('client_applicant_assignments')
-        .select('id, client_id, target_applications, created_at')
-        .eq('applicant_id', applicant.id),
+      listAssignments(supabase, applicant.id).throwOnError(),
       supabase
         .from('clients')
         .select('id, user_id, plan, status, priority, application_limit, applications_completed, interviews, resume_path')
         .order('created_at', { ascending: false })
-        .limit(150),
+        .throwOnError(),
       supabase
         .from('applications')
         .select('id, client_id, company, position, status, created_at')
-        .eq('applicant_user_id', applicant.user_id)
+        .eq('created_by', applicant.user_id)
         .order('created_at', { ascending: false })
         .limit(100),
     ]);
 
     const clientUserIds = [...new Set((allClients || []).map((c) => c.user_id).filter(Boolean))];
+    const { data: targets } = await supabase.from('client_applicant_targets')
+      .select(targetFields).eq('applicant_id', applicant.id).throwOnError();
     const assignedClientIds = (clientAssignments || []).map((a) => a.client_id);
 
     const [{ data: clientProfiles }, { data: changeFlags }, { data: subscriptions }] =
@@ -159,7 +160,7 @@ export default async function handler(req, res) {
         assignedClientIds.length > 0
           ? supabase
               .from('client_subscriptions')
-              .select('client_id, status, current_period_end')
+              .select('client_id, status, current_period_start, current_period_end')
               .in('client_id', assignedClientIds)
           : { data: [] },
       ]);
@@ -200,7 +201,7 @@ export default async function handler(req, res) {
           limit,
           completionRate: pct,
           interviews: Number(c.interviews || 0),
-          targetApplications: Number(assign.target_applications || 0),
+          targetApplications: Number(targets.find(t => t.client_id === c.id && t.period_start === sub?.current_period_start)?.application_target || 0),
           subscriptionStatus: sub?.status || 'active',
           periodEnd: sub?.current_period_end || null,
           unreviewedChanges: cFlags.length,
@@ -253,7 +254,7 @@ export default async function handler(req, res) {
       });
     }
     if (
-      (applicant.availability === 'unavailable' || applicant.status === 'paused') &&
+      (applicant.availability === 'inactive' || applicantProfile?.account_status !== 'active') &&
       assignedClients.length > 0
     ) {
       autoFlags.push({
@@ -261,7 +262,7 @@ export default async function handler(req, res) {
         scope: 'applicant',
         severity: 'critical',
         title: 'Unavailable Applicant Holding Active Clients',
-        detail: `This applicant is marked ${applicant.status === 'paused' ? 'paused' : 'unavailable'} while assigned to ${assignedClients.length} client(s). Reassign or check in immediately.`,
+        detail: `This applicant is marked ${applicant.availability === 'inactive' ? 'inactive' : 'unavailable'} while assigned to ${assignedClients.length} client(s). Reassign or check in immediately.`,
       });
     }
     if (assignedClients.length > 0 && todayCount === 0 && dailyTarget > 0) {
@@ -305,7 +306,7 @@ export default async function handler(req, res) {
         email: applicantProfile?.email || '',
         phone: applicantProfile?.phone || '',
         accountStatus: applicantProfile?.account_status || 'active',
-        availability: applicant.availability || applicant.availability_status || 'available',
+        availability: applicant.availability,
         dailyTarget,
         assignedTeam: applicant.assigned_team || '',
         qualityRating: Number(applicant.quality_rating || 0),

@@ -1,3 +1,4 @@
+import { ticketFields } from '../../../../lib/supabase/fields.js';
 import { ApiError, requireAdmin } from '../../../../lib/auth/requireAdmin';
 
 export default async function handler(req, res) {
@@ -13,7 +14,7 @@ export default async function handler(req, res) {
       const statusFilter = String(req.query.status || '').trim();
       let query = supabase
         .from('client_support_tickets')
-        .select('id, client_id, user_id, subject, category, status, priority, created_at, updated_at')
+        .select(ticketFields)
         .order('updated_at', { ascending: false })
         .limit(100);
 
@@ -26,7 +27,7 @@ export default async function handler(req, res) {
         throw new ApiError(500, 'Unable to load support tickets.');
       }
 
-      const userIds = [...new Set((tickets || []).map((t) => t.user_id).filter(Boolean))];
+      const userIds = [...new Set((tickets || []).map((t) => t.created_by).filter(Boolean))];
       const { data: profiles } =
         userIds.length > 0
           ? await supabase.from('profiles').select('id, full_name, email').in('id', userIds)
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         tickets: (tickets || []).map((ticket) => {
-          const clientProfile = profileMap.get(ticket.user_id);
+          const clientProfile = profileMap.get(ticket.created_by);
           return {
             id: ticket.id,
             clientId: ticket.client_id,

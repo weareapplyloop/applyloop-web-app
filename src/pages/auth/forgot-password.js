@@ -1,3 +1,4 @@
+import NextImage from 'next/image';
 import { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -59,7 +60,7 @@ export default function ForgotPassword() {
         <section className="w-full max-w-md rounded-[28px] border border-slate-200 bg-white p-8 shadow-2xl shadow-blue-900/10 sm:p-10">
           <div className="mb-8 text-center">
             <div className="mb-5 flex items-center justify-center gap-2">
-              <img
+              <NextImage width={44} height={44}
                 src="/logo.svg"
                 alt="ApplyLoop"
                 className="h-9 w-9"

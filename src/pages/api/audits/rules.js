@@ -20,13 +20,13 @@ export default async function handler(req, res) {
         .from('audit_rules')
         .select('*')
         .eq('id', 'default')
-        .maybeSingle();
+        .maybeSingle().throwOnError();
 
       return res.status(200).json({
         canEdit: ['chief_auditor', 'admin', 'owner'].includes(profile.role),
-        rules: rules || {
+        rules: rules ? { ...rules, min_ats_score: Math.max(90, rules.min_ats_score) } : {
           id: 'default',
-          min_ats_score: 80,
+          min_ats_score: 90,
           min_quality_score: 85,
           max_revisions_before_escalation: 3,
           random_sample_percent: 20,
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
       .upsert(
         {
           id: 'default',
-          min_ats_score: Math.min(100, Math.max(0, Number(body.min_ats_score ?? 80))),
+          min_ats_score: Math.min(100, Math.max(90, Number(body.min_ats_score ?? 90))),
           min_quality_score: Math.min(100, Math.max(0, Number(body.min_quality_score ?? 85))),
           max_revisions_before_escalation: Math.min(
             10,

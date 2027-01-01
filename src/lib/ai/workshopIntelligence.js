@@ -418,7 +418,7 @@ export async function analyzeWorkshopMatchAndJD(params) {
 
   try {
     if (typeof window !== 'undefined') {
-      return baseline;
+      return { ...base, mode: 'instant_analyzer' };
     }
     const { runLlmCompletion } = await import('./llmClient.js');
     const llmResult = await runLlmCompletion({

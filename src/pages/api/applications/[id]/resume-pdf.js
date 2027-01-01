@@ -1,3 +1,4 @@
+import { requireSubmissionScope } from '../../../../lib/auth/requireSubmissionScope';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -43,18 +44,21 @@ export default async function handler(req, res) {
       .eq('id', applicationId)
       .maybeSingle();
 
-    if (appErr || !application) {
+    if (appErr) throw new PortalApiError(500, 'Application lookup failed.');
+    if (!application) {
       throw new PortalApiError(404, 'Application could not be found.');
     }
 
     // Resolve client record & profile reliably via clients.id
-    const { data: clientRow } = await supabase
+    const { data: clientRow, error: clientError } = await supabase
       .from('clients')
       .select('id, user_id')
       .eq('id', application.client_id)
       .maybeSingle();
 
-    const ownerUserId = application.client_user_id || clientRow?.user_id || null;
+    await requireSubmissionScope(supabase, profile, application);
+    if (clientError || !clientRow) throw new PortalApiError(500, 'Client lookup failed.');
+    const ownerUserId = clientRow?.user_id || null;
 
     if (profile.role === 'user_client') {
       if (ownerUserId !== profile.id) {

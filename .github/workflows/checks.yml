@@ -1,0 +1,30 @@
+name: ApplyLoop checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local-placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:db
+      - run: npm run check:fields
+      - run: npm run build
+      - name: Exercise client review with synthetic data
+        run: |
+          ./node_modules/.bin/next start -H 127.0.0.1 -p 31764 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --silent --retry 10 --retry-connrefused --retry-delay 1 --output /dev/null http://127.0.0.1:31764
+          npm run test:browser

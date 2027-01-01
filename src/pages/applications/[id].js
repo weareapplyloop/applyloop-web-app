@@ -274,7 +274,7 @@ function DocumentCard({
     >
       <div className="w-[110px] h-[135px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm flex flex-col items-center justify-center transition-all group-hover:border-[#1E50C3] group-hover:shadow-md">
         <div className="bg-red-600 text-white text-[10px] font-bold px-2 py-1 rounded">
-          {isDownloading ? '...' : 'PDF'}
+          {isDownloading ? '...' : label === 'Cover letter' ? 'FILE' : 'PDF'}
         </div>
 
         <FiFileText className="w-8 h-8 text-gray-300 group-hover:text-[#1E50C3] mt-4 transition-colors" />
@@ -342,6 +342,7 @@ export default function ApplicationDetailPage() {
   ] = useState(false);
   const [isApproving, setIsApproving] =
     useState(false);
+  const [documentError, setDocumentError] = useState("");
   const [approvalError, setApprovalError] =
     useState('');
 
@@ -526,7 +527,7 @@ export default function ApplicationDetailPage() {
     };
 
   const handleApproveApplication =
-    async () => {
+    async (action, notes) => {
       if (
         !application ||
         isApproving ||
@@ -546,7 +547,9 @@ export default function ApplicationDetailPage() {
           `/api/client/applications/${application.id}/approve`,
           {
             method: 'POST',
+            body: JSON.stringify({ action, notes, round: application.reviewRound ?? 0 }),
             headers: {
+              'Content-Type': 'application/json',
               Authorization:
                 `Bearer ${accessToken}`,
             },
@@ -569,10 +572,11 @@ export default function ApplicationDetailPage() {
             data.approval?.status ||
             'approved',
           clientApprovedAt:
-            data.approval?.approvedAt ||
-            new Date().toISOString(),
+            data.approval?.approvedAt || null,
         }));
 
+        setMessages(current => [...current, { id: 'decision-' + Date.now(), subject: data.approval.message,
+          message: notes || data.approval.message, createdAt: new Date().toISOString() }]);
         setIsApproveModalOpen(false);
       } catch (error) {
         setApprovalError(
@@ -801,12 +805,9 @@ export default function ApplicationDetailPage() {
                         <FiCheck className="w-4 h-4" />
                         Approved
                       </button>
-                    ) : [
-                        'pending',
-                        'changes_requested',
-                      ].includes(
-                        application.clientApprovalStatus
-                      ) ? (
+                    ) : application.clientApprovalStatus === 'changes_requested' ? (
+                      <span role="status" className="self-center text-amber-700">Changes requested</span>
+                    ) : application.clientApprovalStatus === 'pending' ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -817,7 +818,7 @@ export default function ApplicationDetailPage() {
                         }}
                         className="px-5 py-2.5 rounded-xl bg-[#1E50C3] text-white text-sm font-semibold hover:bg-[#1A45A7] transition-all active:scale-[0.98]"
                       >
-                        Approve Application
+                        Review application
                       </button>
                     ) : null}
 
@@ -834,15 +835,26 @@ export default function ApplicationDetailPage() {
                 )}
               </div>
 
+              {!isClientPreview && (
+                <section className="mt-6 border-t pt-4">
+                  <h2 className="font-bold">Application timeline</h2>
+                  <ol className="mt-3 space-y-2 text-sm">
+                    {[...(application.milestones || []), ...messages.map(m => ({ label: m.subject || 'Feedback', created_at: m.createdAt }))]
+                      .sort((a,b) => new Date(a.created_at) - new Date(b.created_at))
+                      .map((item,i) => <li key={i} className="border-l-2 border-blue-300 pl-3">{item.label} · <time>{new Date(item.created_at).toLocaleString()}</time></li>)}
+                  </ol>
+                </section>
+              )}
               {hasDocuments && (
                 <>
                   <hr className="border-gray-100 dark:border-gray-700 my-6" />
 
                   <div>
                     <h2 className="text-sm font-bold text-gray-900 dark:text-white mb-4">
-                      Additional Uploaded Documents
+                      Application documents
                     </h2>
 
+                    {documentError && <p role="alert" className="my-3 text-sm text-red-600">{documentError}</p>}
                     <div className="flex gap-5 flex-wrap">
                       {application.resumeName && (
                         <DocumentCard
@@ -852,28 +864,21 @@ export default function ApplicationDetailPage() {
                           label="Submitted Resume.pdf"
                           onDownload={async () => {
                             try {
+                              setDocumentError("");
                               const token = await getAccessToken();
                               const res = await fetch(
-                                `/api/applications/${encodeURIComponent(application.id)}/document?type=resume`,
-                                { headers: { Authorization: `Bearer ${token}` } }
+                                `/api/applications/${encodeURIComponent(application.id)}/resume-pdf?download=1`,
+                                { headers: { Authorization: 'Bearer ' + token } }
                               );
-                              const payload = await res.json().catch(() => ({}));
-                              if (!res.ok) throw new Error(payload.error || 'Document unavailable.');
-                              if (payload.mode === 'signed_url' && payload.url) {
-                                window.open(payload.url, '_blank', 'noopener,noreferrer');
-                              } else if (payload.mode === 'text' && payload.content) {
-                                const blob = new Blob([payload.content], { type: 'text/plain;charset=utf-8' });
-                                const objectUrl = URL.createObjectURL(blob);
-                                const link = document.createElement('a');
-                                link.href = objectUrl;
-                                link.download = payload.filename || 'resume.txt';
-                                document.body.appendChild(link);
-                                link.click();
-                                link.remove();
-                                URL.revokeObjectURL(objectUrl);
-                              }
+                              if (!res.ok) throw new Error('Submitted resume unavailable. Please contact your applicant.');
+                              const url = URL.createObjectURL(await res.blob());
+                              const link = document.createElement('a');
+                              link.href = url;
+                              link.download = application.company + '-resume.pdf';
+                              link.click();
+                              setTimeout(() => URL.revokeObjectURL(url), 30000);
                             } catch (docError) {
-                              setApplicationError(docError.message || 'Unable to open document.');
+                              setDocumentError(docError.message || 'Unable to open document.');
                             }
                           }}
                         />
@@ -884,9 +889,10 @@ export default function ApplicationDetailPage() {
                           name={
                             application.coverLetterName
                           }
-                          label="Submitted Cover Letter.pdf"
+                          label="Cover letter"
                           onDownload={async () => {
                             try {
+                              setDocumentError("");
                               const token = await getAccessToken();
                               const res = await fetch(
                                 `/api/applications/${encodeURIComponent(application.id)}/document?type=cover_letter`,
@@ -908,7 +914,7 @@ export default function ApplicationDetailPage() {
                                 URL.revokeObjectURL(objectUrl);
                               }
                             } catch (docError) {
-                              setApplicationError(docError.message || 'Unable to open document.');
+                              setDocumentError(docError.message || 'Unable to open document.');
                             }
                           }}
                         />
@@ -938,6 +944,8 @@ export default function ApplicationDetailPage() {
       </DashboardLayout>
 
       <ApproveModal
+        company={application.company}
+        position={application.position}
         isOpen={isApproveModalOpen}
         onClose={() => {
           if (!isApproving) {

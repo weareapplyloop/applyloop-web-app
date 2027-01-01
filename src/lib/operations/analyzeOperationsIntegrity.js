@@ -170,6 +170,17 @@ export function analyzeOperationsIntegrity({
     const quotaPercent = limit > 0 ? Math.min(100, Math.round((completed / limit) * 100)) : 0;
     const isActive = client.status === 'active';
 
+    if (isActive && !assigned.length) {
+      pushAlert({ id: 'assignment-' + client.id, code: 'UNASSIGNED', category: 'timeline', severity: 'critical',
+        title: 'Active client needs an applicant', clientId: client.id, clientName, applicantName: primaryApplicant,
+        evidence: 'No assignment recorded.', recommendedAction: 'Assign an available applicant in client management.' });
+    }
+    for (const app of clientApps.filter(a => a.sync_status === 'sync_error')) {
+      pushAlert({ id: 'sync-' + app.id, code: 'SYNC_INCOMPLETE', category: 'quality', severity: 'warning',
+        title: 'Submission archive incomplete', clientId: client.id, clientName, applicantName: primaryApplicant,
+        evidence: app.company + ' · ' + app.position, recommendedAction: 'Open this application in Tracker and retry the archive.' });
+    }
+
     // Last application timestamp & velocity
     const latestApp = clientApps[0] || null;
     const lastAppliedAt = latestApp?.applied_at || latestApp?.created_at || null;
@@ -229,8 +240,13 @@ export function analyzeOperationsIntegrity({
     const renewalEndIso = sub?.current_period_end || sub?.ends_at || null;
     const daysLeft = daysUntil(renewalEndIso, nowMs);
     const subStatus = String(sub?.status || '').toLowerCase();
-    let renewalStatus = 'healthy';
+    let renewalStatus = renewalEndIso ? 'healthy' : 'unknown';
 
+    if (!renewalEndIso && isActive) {
+      pushAlert({ id: 'subscription-' + client.id, code: 'RENEWAL_UNKNOWN', category: 'renewal', severity: 'warning',
+        title: 'Renewal date unavailable', clientId: client.id, clientName, applicantName: primaryApplicant,
+        evidence: 'No current period end.', recommendedAction: 'Verify the subscription period.' });
+    }
     if (subStatus === 'past_due' || subStatus === 'expired' || (daysLeft !== null && daysLeft <= 0)) {
       renewalStatus = 'overdue';
       pushAlert({
@@ -272,7 +288,7 @@ export function analyzeOperationsIntegrity({
 
     // Slow / aging job links & drafts
     const agingLinks = clientLinks.filter((link) => {
-      if (!['pending', 'in_progress'].includes(String(link.status || '').toLowerCase())) {
+      if (!['new', 'in_review', 'pending', 'in_progress'].includes(String(link.status || '').toLowerCase())) {
         return false;
       }
       const ageHrs = hoursBetween(link.created_at, nowMs);
@@ -331,7 +347,7 @@ export function analyzeOperationsIntegrity({
     }
 
     const pendingLinksCount = clientLinks.filter((l) =>
-      ['pending', 'in_progress'].includes(String(l.status || '').toLowerCase())
+      ['new', 'in_review', 'pending', 'in_progress'].includes(String(l.status || '').toLowerCase())
     ).length;
 
     if ((pendingAppsCount >= 5 && interviewCount === 0) || pendingLinksCount >= 5) {

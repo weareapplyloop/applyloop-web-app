@@ -1,3 +1,4 @@
+import { autoAssign } from '../../../../lib/applicants/autoAssign';
 import { ApiError, requireAdmin } from '../../../../lib/auth/requireAdmin';
 
 export const config = {
@@ -14,8 +15,8 @@ async function loadApplicantsByLoad(supabase) {
   const [{ data: applicants }, { data: assignments }] = await Promise.all([
     supabase
       .from('applicants')
-      .select('id, user_id, status, availability_status')
-      .eq('status', 'active'),
+      .select('id, user_id')
+      .eq('availability', 'available'),
     supabase
       .from('client_applicant_assignments')
       .select('applicant_id'),
@@ -26,7 +27,7 @@ async function loadApplicantsByLoad(supabase) {
   const userIds = applicants.map((a) => a.user_id).filter(Boolean);
   const { data: profiles } =
     userIds.length > 0
-      ? await supabase.from('profiles').select('id, full_name').in('id', userIds)
+      ? await supabase.from('profiles').select('id, full_name').in('id', userIds).eq('role', 'applicant').eq('account_status', 'active')
       : { data: [] };
   const nameMap = new Map((profiles || []).map((p) => [p.id, p.full_name || 'Applicant']));
 
@@ -35,12 +36,12 @@ async function loadApplicantsByLoad(supabase) {
     loadMap.set(row.applicant_id, (loadMap.get(row.applicant_id) || 0) + 1);
   });
 
-  return applicants
+  return applicants.filter(a => nameMap.has(a.user_id))
     .map((a) => ({
       id: a.id,
       userId: a.user_id,
       name: nameMap.get(a.user_id) || 'Applicant',
-      available: a.availability_status !== 'unavailable',
+      available: true,
       load: loadMap.get(a.id) || 0,
     }))
     .sort((a, b) => Number(b.available) - Number(a.available) || a.load - b.load);
@@ -113,7 +114,7 @@ export default async function handler(req, res) {
       await Promise.all([
         supabase.from('profiles').select('id, email, full_name, role'),
         supabase.from('clients').select('id, user_id, plan, status'),
-        autoAssignApplicant ? loadApplicantsByLoad(supabase) : Promise.resolve([]),
+        autoAssignApplicant && dryRun ? loadApplicantsByLoad(supabase) : Promise.resolve([]),
       ]);
 
     const profileByEmail = new Map(
@@ -363,26 +364,8 @@ export default async function handler(req, res) {
         { onConflict: 'user_id' }
       );
 
-      let assignedApplicantName = '';
-      if (autoAssignApplicant && applicantPool.length > 0) {
-        const chosen = pickLightestApplicant(applicantPool);
-        if (chosen) {
-          const { error: assignErr } = await supabase
-            .from('client_applicant_assignments')
-            .upsert(
-              {
-                client_id: createdClient.id,
-                applicant_id: chosen.id,
-                target_applications: Math.min(selectedPlan.applicationLimit, 100),
-              },
-              { onConflict: 'client_id,applicant_id' }
-            );
-          if (!assignErr) {
-            chosen.load += 1;
-            assignedApplicantName = chosen.name;
-          }
-        }
-      }
+      const { name: assignedApplicantName, warning: assignmentWarning } = autoAssignApplicant
+        ? await autoAssign(supabase, createdClient.id, adminProfile.id) : { name: '', warning: '' };
 
       const welcomeMessage = formatClientWelcomeMessage({
         fullName,
@@ -400,6 +383,7 @@ export default async function handler(req, res) {
         plan: selectedPlan.label,
         action: 'onboarded',
         assignedApplicantName,
+        assignmentWarning,
         credentials: {
           email,
           temporaryPassword,

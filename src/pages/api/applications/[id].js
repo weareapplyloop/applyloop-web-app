@@ -3,6 +3,8 @@ import {
   requirePortalProfile,
 } from '../../../lib/auth/requirePortalProfile';
 
+import { requireSubmissionScope } from '../../../lib/auth/requireSubmissionScope';
+
 const APPLICATION_STATUSES =
   new Set([
     'Interview Scheduled',
@@ -160,6 +162,7 @@ async function loadApplication(
     .from('applications')
     .select(`
       id,
+      current_applicant_user_id,
       client_id,
       job_request_id,
       company,
@@ -221,6 +224,7 @@ async function getApplication(
       applicationId
     );
 
+  await requireSubmissionScope(supabase, profile, application);
   const allowed =
     await canAccessApplication(
       profile,
@@ -330,6 +334,9 @@ async function updateApplication(
   const applicationId =
     getApplicationId(req);
 
+  if (profile.role === 'applicant') {
+    await requireSubmissionScope(supabase,profile,await loadApplication(supabase,applicationId));
+  }
   const changes = {};
 
   if (
@@ -514,6 +521,7 @@ async function updateApplication(
       applicationId
     );
 
+  await requireSubmissionScope(supabase, profile, existing);
   const allowed =
     await canAccessApplication(
       profile,
@@ -541,6 +549,7 @@ async function updateApplication(
     )
     .select(`
       id,
+      current_applicant_user_id,
       client_id,
       job_request_id,
       company,

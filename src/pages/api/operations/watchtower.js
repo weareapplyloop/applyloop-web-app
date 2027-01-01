@@ -1,3 +1,5 @@
+import { subscriptionFields } from '../../../lib/supabase/fields.js';
+import { readAll } from '../../../lib/supabase/readAll';
 import {
   PortalApiError,
   requirePortalProfile,
@@ -45,7 +47,7 @@ export default async function handler(req, res) {
           'status',
           'applied_at',
           'created_at',
-          'job_url',
+          'job_url', 'sync_status',
           'proof_snapshot_path',
           'proof_snapshot_name',
           'proof_snapshot_hash',
@@ -57,7 +59,7 @@ export default async function handler(req, res) {
         ].join(', ')
       )
       .order('applied_at', { ascending: false })
-      .limit(5000);
+      .order('id');
 
     if (sinceIso) {
       appsQuery = appsQuery.gte('applied_at', sinceIso);
@@ -73,46 +75,14 @@ export default async function handler(req, res) {
       { data: applicants },
       { data: profiles },
     ] = await Promise.all([
-      supabase
-        .from('clients')
-        .select('id, user_id, plan, status, application_limit, applications_completed, allow_static_resume, created_at')
-        .order('created_at', { ascending: false })
-        .then((r) =>
-          r.error
-            ? supabase
-                .from('clients')
-                .select('id, user_id, plan, status, application_limit, applications_completed, created_at')
-                .order('created_at', { ascending: false })
-            : r
-        ),
-      supabase
-        .from('client_subscriptions')
-        .select('id, client_id, status, current_period_end, ends_at')
-        .limit(1000)
-        .then((r) => (r.error ? { data: [] } : r)),
-      appsQuery,
-      supabase
-        .from('client_job_requests')
-        .select('id, client_id, status, created_at')
-        .limit(1000)
-        .then((r) => (r.error ? { data: [] } : r)),
-      supabase
-        .from('application_drafts')
-        .select('id, client_id, applicant_id, created_at, updated_at')
-        .limit(500)
-        .then((r) => (r.error ? { data: [] } : r)),
-      supabase
-        .from('client_applicant_assignments')
-        .select('client_id, applicant_id')
-        .limit(1000),
-      supabase
-        .from('applicants')
-        .select('id, user_id')
-        .limit(500),
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, role')
-        .limit(1000),
+      readAll(supabase.from('clients').select('id, user_id, plan, status, application_limit, applications_completed, allow_static_resume, created_at').order('id')),
+      readAll(supabase.from('client_subscriptions').select(subscriptionFields).order('id')),
+      readAll(appsQuery),
+      readAll(supabase.from('client_job_requests').select('id, client_id, status, created_at').order('id')),
+      readAll(supabase.from('application_drafts').select('id, client_id, applicant_id, created_at, updated_at').in('status',['active','ready_to_apply']).order('id')),
+      readAll(supabase.from('client_applicant_assignments').select('id, client_id, applicant_id').order('id')),
+      readAll(supabase.from('applicants').select('id, user_id').order('id')),
+      readAll(supabase.from('profiles').select('id, full_name, email, role').order('id')),
     ]);
 
     const applicantsById = new Map((applicants || []).map((a) => [a.id, a]));

@@ -1,3 +1,4 @@
+import { readAll } from '../../../lib/supabase/readAll';
 import {
   createAdminClient,
 } from '../../../lib/supabase/server';
@@ -434,17 +435,9 @@ async function getClients(req, res) {
           grace_period_ends_at
         `)
         .in('client_id', clientIds),
-    supabase
-        .from('applications')
-        .select(`
-          id,
-          client_id,
-          company,
-          position,
-          created_by,
-          applied_at
-        `)
-        .in('client_id', clientIds),
+    readAll(supabase.from('applications')
+      .select('id, client_id, company, position, created_by, applied_at')
+      .in('client_id',clientIds).order('id')),
     supabase
         .from('client_job_requests')
         .select(`
@@ -526,12 +519,6 @@ async function getClients(req, res) {
 
   applicationRows =
     assignedApplicationRows || [];
-
-  const applicationIds =
-    applicationRows.map(
-      (application) =>
-        application.id
-    );
 
   const [
     targetRows,
@@ -655,51 +642,12 @@ async function getClients(req, res) {
     }
       return onboardingForms;
     })(),
-    (async () => {
-    let feedbackRows = [];
-
-    if (applicationIds.length > 0) {
-      const {
-        data: applicationMessageRows,
-        error: feedbackError,
-      } = await supabase
-        .from('application_messages')
-        .select(`
-          id,
-          application_id,
-          sender_user_id,
-          message,
-          created_at
-        `)
-        .in(
-          'application_id',
-          applicationIds
-        )
-        .eq(
-          'visibility',
-          'client'
-        )
-        .order('created_at', {
-          ascending: false,
-        });
-
-      if (feedbackError) {
-        console.error(
-          'Unable to load Client feedback:',
-          feedbackError
-        );
-
-        throw new ApiError(
-          500,
-          'Client feedback could not be loaded.'
-        );
-      }
-
-      feedbackRows =
-        applicationMessageRows || [];
-    }
-      return feedbackRows;
-    })()
+    readAll(supabase.from('application_messages')
+      .select('id, application_id, sender_user_id, message, created_at, applications!inner(client_id,current_applicant_user_id)')
+      .in('applications.client_id',clientIds)
+      .eq('applications.current_applicant_user_id',applicant.user_id)
+      .eq('visibility','client')
+      .order('created_at',{ascending:false}).order('id')).then(result => result.data),
   ]);
 
   if (jobRequestsError) {

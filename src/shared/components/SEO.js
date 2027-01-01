@@ -41,7 +41,7 @@ const SEO = ({
       <meta name="twitter:image" content={image} />
       
       {/* Performance optimizations */}
-      <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" as="style" />
+
     </Head>
   );
 };
