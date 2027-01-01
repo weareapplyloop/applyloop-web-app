@@ -552,128 +552,79 @@ function formatPromptStatus(
 }
 
 
-function PromptCard({ prompt }) {
-  const latestVersion =
-    prompt.latestVersion;
+function PromptCard({
+  prompt,
+  onOpenRevise,
+  onOpenVersions,
+  onQuickActivate,
+  onQuickDeactivate,
+  busyKey,
+}) {
+  const latestVersion = prompt.latestVersion;
+  const versions = Array.isArray(prompt.versions) ? prompt.versions : [];
+  const status = formatPromptStatus(prompt);
+  const activeVersionNumber = prompt.activeDeployment?.versionNumber;
 
-  const status =
-    formatPromptStatus(
-      prompt
-    );
+  const deploymentLabel = prompt.activeDeployment
+    ? prompt.activeDeployment.versionId === latestVersion?.id
+      ? `Active (v${activeVersionNumber || latestVersion?.versionNumber || '?'})`
+      : `v${activeVersionNumber || '?'} active (older)`
+    : 'Not deployed';
 
-  const deploymentLabel =
-    prompt.activeDeployment
-      ? (
-          prompt.activeDeployment
-            .versionId ===
-          latestVersion?.id
-            ? 'Active'
-            : 'Older version active'
-        )
-      : 'Not deployed';
+  const latestIsActive =
+    Boolean(prompt.activeDeployment?.versionId) &&
+    prompt.activeDeployment.versionId === latestVersion?.id;
 
   return (
-    <Card
-      className={
-        styles.promptCard
-      }
-    >
-      <div
-        className={
-          styles.promptCardTitle
-        }
-      >
-        <h3>
-          {prompt.name}
-        </h3>
-
+    <Card className={styles.promptCard}>
+      <div className={styles.promptCardTitle}>
+        <h3>{prompt.name}</h3>
         <span>
-          {latestVersion
-            ? `v${latestVersion.versionNumber}`
-            : 'No version'}
+          {latestVersion ? `v${latestVersion.versionNumber}` : 'No version'}
         </span>
       </div>
 
-      <div
-        className={styles.tagRow}
-      >
-        <span
-          className={
-            styles.typeTag
-          }
-        >
-          {formatPromptWorkflow(
-            prompt.workflow
-          )}
+      <div className={styles.tagRow}>
+        <span className={styles.typeTag}>
+          {formatPromptWorkflow(prompt.workflow)}
         </span>
-
-        <StatusBadge
-          value={status}
-        />
+        <StatusBadge value={status} />
+        {versions.length > 0 && (
+          <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+            {versions.length} version{versions.length === 1 ? '' : 's'}
+          </span>
+        )}
       </div>
 
-      {prompt.scope ===
-        'domain' && (
-        <div
-          className={
-            styles.domainPromptContext
-          }
-        >
-          <strong>
-            {prompt.domainLabel ||
-              prompt.domainKey ||
-              'Domain'}
-          </strong>
-
+      {prompt.scope === 'domain' && (
+        <div className={styles.domainPromptContext}>
+          <strong>{prompt.domainLabel || prompt.domainKey || 'Domain'}</strong>
           <span>
-            {prompt.composition ===
-            'replace'
+            {prompt.composition === 'replace'
               ? 'Replaces Global Prompt'
               : 'Extends Global Prompt'}
           </span>
         </div>
       )}
 
-      {prompt.scope ===
-        'client' && (
-        <div
-          className={
-            styles.clientPromptContext
-          }
-        >
-          <strong>
-            {prompt.clientName ||
-              'Client'}
-          </strong>
-
+      {prompt.scope === 'client' && (
+        <div className={styles.clientPromptContext}>
+          <strong>{prompt.clientName || 'Client'}</strong>
           <span>
-            {prompt.composition ===
-            'replace'
+            {prompt.composition === 'replace'
               ? 'Replaces Global Prompt'
               : 'Extends Global Prompt'}
           </span>
         </div>
       )}
 
-      <p
-        className={
-          styles.promptDescription
-        }
-      >
-        {prompt.description ||
-          'No description provided.'}
+      <p className={styles.promptDescription}>
+        {prompt.description || 'No description provided.'}
       </p>
 
-      <div
-        className={
-          styles.promptMetrics
-        }
-      >
+      <div className={styles.promptMetrics}>
         <div>
-          <span>
-            Scope
-          </span>
-
+          <span>Scope</span>
           <strong>
             {prompt.scope === 'client'
               ? 'Client'
@@ -684,29 +635,65 @@ function PromptCard({ prompt }) {
         </div>
 
         <div>
-          <span>
-            Deployment
-          </span>
-
-          <strong>
+          <span>Deployment</span>
+          <strong className={prompt.activeDeployment ? 'text-emerald-700' : 'text-slate-600'}>
             {deploymentLabel}
           </strong>
         </div>
       </div>
 
-      <p
-        className={
-          styles.updatedText
-        }
-      >
+      <p className={styles.updatedText}>
         {latestVersion
-          ? `Version created ${formatPromptDate(
-              latestVersion.createdAt
-            )}`
-          : `Created ${formatPromptDate(
-              prompt.createdAt
-            )}`}
+          ? `Latest v${latestVersion.versionNumber} created ${formatPromptDate(latestVersion.createdAt)}`
+          : `Created ${formatPromptDate(prompt.createdAt)}`}
       </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          onClick={() => onOpenRevise?.(prompt)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E50C3] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
+        >
+          <FiEdit3 className="h-3.5 w-3.5" />
+          {latestVersion?.status === 'draft'
+            ? `Edit Draft v${latestVersion.versionNumber}`
+            : `Revise / New v${Number(latestVersion?.versionNumber || 0) + 1}`}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenVersions?.(prompt)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          <FiLayers className="h-3.5 w-3.5" />
+          Versions &amp; Deploy
+        </button>
+
+        {latestVersion && !latestIsActive && (
+          <button
+            type="button"
+            disabled={busyKey === `activate:${latestVersion.id}`}
+            onClick={() => onQuickActivate?.(prompt, latestVersion)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <FiZap className="h-3.5 w-3.5" />
+            {busyKey === `activate:${latestVersion.id}`
+              ? 'Activating…'
+              : `Make v${latestVersion.versionNumber} Active`}
+          </button>
+        )}
+
+        {prompt.scope !== 'global' && prompt.activeDeployment && latestVersion && (
+          <button
+            type="button"
+            disabled={busyKey === `deactivate:${prompt.id}`}
+            onClick={() => onQuickDeactivate?.(prompt, latestVersion)}
+            className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+          >
+            {busyKey === `deactivate:${prompt.id}` ? 'Turning off…' : 'Deactivate'}
+          </button>
+        )}
+      </div>
     </Card>
   );
 }
@@ -829,6 +816,21 @@ function PromptLibraryPage({
     promptText: '',
   });
 
+  // Version & Revision Studio state (supports revising Global, Domain, and Client prompts + deploying any version)
+  const [studioPromptId, setStudioPromptId] = useState('');
+  const [studioMode, setStudioMode] = useState('revise'); // 'revise' | 'versions'
+  const [studioVersionId, setStudioVersionId] = useState('');
+  const [studioPromptText, setStudioPromptText] = useState('');
+  const [studioLoadingText, setStudioLoadingText] = useState(false);
+  const [studioSaving, setStudioSaving] = useState(false);
+  const [studioError, setStudioError] = useState('');
+  const [busyActionKey, setBusyActionKey] = useState('');
+
+  const reloadPrompts = async () => {
+    const result = await promptEngineerRequest('/api/prompt-engineer/prompts');
+    setPrompts(result.prompts || []);
+    return result.prompts || [];
+  };
 
   useEffect(() => {
     let cancelled =
@@ -973,13 +975,193 @@ function PromptLibraryPage({
     );
 
   // Look at all loaded prompts, not filtered search results.
-  // The API allows one Global Prompt for the tailored-resume workflow.
-  const globalPromptExists =
-    prompts.some(
+  // The API allows one Global Prompt template per workflow, with unlimited revisions/versions beneath it.
+  const globalPromptRecord =
+    prompts.find(
       (prompt) =>
         prompt.scope === 'global' &&
         prompt.workflow === 'tailored_resume'
-    );
+    ) || null;
+  const globalPromptExists = Boolean(globalPromptRecord);
+
+  const studioPrompt =
+    prompts.find((p) => p.id === studioPromptId) || null;
+
+  const loadVersionTextIntoStudio = async (versionId) => {
+    if (!versionId) return;
+    setStudioLoadingText(true);
+    setStudioError('');
+    try {
+      const detail = await promptEngineerRequest(
+        `/api/prompt-engineer/prompts/${encodeURIComponent(versionId)}`
+      );
+      setStudioVersionId(versionId);
+      setStudioPromptText(detail?.version?.promptText || '');
+    } catch (err) {
+      setStudioError(err?.message || 'Unable to load prompt instructions.');
+    } finally {
+      setStudioLoadingText(false);
+    }
+  };
+
+  const openPromptStudio = async (prompt, mode = 'revise', targetVersionId = '') => {
+    if (!prompt) return;
+    setCreateError('');
+    setCreateMessage('');
+    setStudioError('');
+    setStudioPromptId(prompt.id);
+    setStudioMode(mode);
+    const chosenId = targetVersionId || prompt.latestVersion?.id || prompt.versions?.[0]?.id || '';
+    if (chosenId) {
+      await loadVersionTextIntoStudio(chosenId);
+    }
+  };
+
+  const closePromptStudio = () => {
+    if (studioSaving) return;
+    setStudioPromptId('');
+    setStudioVersionId('');
+    setStudioPromptText('');
+    setStudioError('');
+  };
+
+  const handleSaveStudioRevision = async ({ activateImmediately = false } = {}) => {
+    if (!studioPrompt || studioSaving) return;
+    const trimmed = studioPromptText.trim();
+    if (!trimmed) {
+      setStudioError('Prompt instructions cannot be empty.');
+      return;
+    }
+    const latest = studioPrompt.latestVersion;
+    if (!latest?.id) {
+      setStudioError('No source version found for this prompt.');
+      return;
+    }
+
+    setStudioSaving(true);
+    setStudioError('');
+    setCreateMessage('');
+    try {
+      let targetVersionId = latest.id;
+      let targetVersionNumber = latest.versionNumber;
+
+      if (latest.status === 'draft') {
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${encodeURIComponent(latest.id)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ promptText: trimmed }),
+          }
+        );
+      } else {
+        const created = await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${encodeURIComponent(latest.id)}/new-version`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ promptText: trimmed }),
+          }
+        );
+        targetVersionId = created?.version?.id || targetVersionId;
+        targetVersionNumber = created?.version?.versionNumber || Number(latest.versionNumber) + 1;
+      }
+
+      if (activateImmediately && targetVersionId) {
+        await promptEngineerRequest(
+          `/api/prompt-engineer/prompts/${encodeURIComponent(targetVersionId)}/activate`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approveIfNeeded: true }),
+          }
+        );
+        setCreateMessage(
+          `${studioPrompt.name} v${targetVersionNumber} saved and set as the ACTIVE deployed prompt.`
+        );
+      } else {
+        setCreateMessage(
+          latest.status === 'draft'
+            ? `${studioPrompt.name} Draft v${targetVersionNumber} updated.`
+            : `${studioPrompt.name} v${targetVersionNumber} created as a new Draft version.`
+        );
+      }
+
+      await reloadPrompts();
+      setStudioVersionId(targetVersionId);
+      setStudioMode('versions');
+    } catch (err) {
+      setStudioError(err?.message || 'Unable to save prompt revision.');
+    } finally {
+      setStudioSaving(false);
+    }
+  };
+
+  const handleActivateVersion = async (prompt, version) => {
+    if (!version?.id) return;
+    const key = `activate:${version.id}`;
+    setBusyActionKey(key);
+    setStudioError('');
+    setCreateError('');
+    setCreateMessage('');
+    try {
+      await promptEngineerRequest(
+        `/api/prompt-engineer/prompts/${encodeURIComponent(version.id)}/activate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approveIfNeeded: true }),
+        }
+      );
+      await reloadPrompts();
+      setCreateMessage(
+        `${prompt.name} v${version.versionNumber} is now ACTIVE and deployed${
+          prompt.scope === 'client' && prompt.clientName
+            ? ` for ${prompt.clientName}`
+            : prompt.scope === 'domain' && prompt.domainLabel
+              ? ` for ${prompt.domainLabel}`
+              : ' globally'
+        }.`
+      );
+    } catch (err) {
+      setStudioError(err?.message || 'Unable to activate prompt version.');
+      setCreateError(err?.message || 'Unable to activate prompt version.');
+    } finally {
+      setBusyActionKey('');
+    }
+  };
+
+  const handleDeactivatePrompt = async (prompt, version) => {
+    if (!version?.id) return;
+    const key = `deactivate:${prompt.id}`;
+    setBusyActionKey(key);
+    setStudioError('');
+    setCreateError('');
+    setCreateMessage('');
+    try {
+      await promptEngineerRequest(
+        `/api/prompt-engineer/prompts/${encodeURIComponent(version.id)}/activate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deactivate: true }),
+        }
+      );
+      await reloadPrompts();
+      setCreateMessage(
+        `${prompt.name} deactivated${
+          prompt.scope === 'client'
+            ? ' — this Client will now inherit the Global/Domain Prompt.'
+            : '.'
+        }`
+      );
+    } catch (err) {
+      setStudioError(err?.message || 'Unable to deactivate prompt.');
+      setCreateError(err?.message || 'Unable to deactivate prompt.');
+    } finally {
+      setBusyActionKey('');
+    }
+  };
 
   const openGlobalPromptForm = () => {
     if (isLoading || error || globalPromptExists) {
@@ -1438,6 +1620,15 @@ function PromptLibraryPage({
           ) : !isLoading && !error && !globalPromptExists ? (
             <PrimaryButton icon={FiPlus} onClick={openGlobalPromptForm}>
               Create Global Prompt
+            </PrimaryButton>
+          ) : !isLoading && !error && globalPromptRecord ? (
+            <PrimaryButton
+              icon={FiEdit3}
+              onClick={() => openPromptStudio(globalPromptRecord, 'revise')}
+            >
+              {globalPromptRecord.latestVersion?.status === 'draft'
+                ? `Edit Global Draft v${globalPromptRecord.latestVersion.versionNumber}`
+                : `Revise / New Global v${Number(globalPromptRecord.latestVersion?.versionNumber || 0) + 1}`}
             </PrimaryButton>
           ) : null
         }
@@ -1922,6 +2113,249 @@ function PromptLibraryPage({
         </div>
       )}
 
+      {/* Inline Prompt Revision, Version History & Per-Client Activation Studio */}
+      {studioPrompt && (
+        <Card className="mb-5 border-blue-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-slate-950">{studioPrompt.name}</h2>
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-blue-700">
+                  {studioPrompt.scope === 'client'
+                    ? `Client · ${clientNameById.get(studioPrompt.clientId) || 'Client'}`
+                    : studioPrompt.scope === 'domain'
+                      ? `Domain · ${studioPrompt.domainLabel || studioPrompt.domainKey}`
+                      : 'Global Base Prompt'}
+                </span>
+                {studioPrompt.activeDeployment?.versionNumber && (
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                    Active: v{studioPrompt.activeDeployment.versionNumber}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Create new versions, revise instructions, and activate or switch which version is live.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStudioMode('revise')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    studioMode === 'revise'
+                      ? 'bg-[#1E50C3] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Revise / New Version
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioMode('versions')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    studioMode === 'versions'
+                      ? 'bg-[#1E50C3] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All Versions ({(studioPrompt.versions || []).length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={closePromptStudio}
+                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                title="Close Studio"
+              >
+                <FiX className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {studioError && (
+            <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+              {studioError}
+            </div>
+          )}
+
+          {studioMode === 'revise' ? (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-700">
+                  {studioPrompt.latestVersion?.status === 'draft'
+                    ? `Editing Draft v${studioPrompt.latestVersion.versionNumber}`
+                    : `Creating New Version v${Number(studioPrompt.latestVersion?.versionNumber || 0) + 1} (forked from v${studioPrompt.latestVersion?.versionNumber || 1})`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {(studioPrompt.versions || []).length > 1 && (
+                    <label className="inline-flex items-center gap-1.5 text-slate-500">
+                      <span>Load from:</span>
+                      <select
+                        value={studioVersionId}
+                        onChange={(e) => loadVersionTextIntoStudio(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700"
+                      >
+                        {(studioPrompt.versions || []).map((v) => (
+                          <option key={v.id} value={v.id}>
+                            v{v.versionNumber} ({v.status})
+                            {studioPrompt.activeDeployment?.versionId === v.id ? ' — Active' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <span className="text-slate-400">
+                    {studioPromptText.length.toLocaleString()} / 200,000 chars
+                  </span>
+                </div>
+              </div>
+
+              {studioLoadingText ? (
+                <div className="flex h-48 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  Loading prompt instructions…
+                </div>
+              ) : (
+                <textarea
+                  rows={12}
+                  value={studioPromptText}
+                  maxLength={200000}
+                  spellCheck={false}
+                  onChange={(e) => setStudioPromptText(e.target.value)}
+                  placeholder="Enter updated prompt instructions..."
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50/40 p-3.5 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                />
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <Link
+                  href="/prompt-engineer/testing"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <FiPlay className="h-3.5 w-3.5" />
+                  Open Testing Lab
+                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={studioSaving || studioLoadingText}
+                    onClick={() => handleSaveStudioRevision({ activateImmediately: false })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <FiSave className="h-3.5 w-3.5" />
+                    {studioSaving
+                      ? 'Saving…'
+                      : studioPrompt.latestVersion?.status === 'draft'
+                        ? `Save Draft v${studioPrompt.latestVersion.versionNumber}`
+                        : `Save as Draft v${Number(studioPrompt.latestVersion?.versionNumber || 0) + 1}`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={studioSaving || studioLoadingText}
+                    onClick={() => handleSaveStudioRevision({ activateImmediately: true })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <FiZap className="h-3.5 w-3.5" />
+                    {studioSaving ? 'Deploying…' : 'Save & Make Active'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-2.5">
+              {(studioPrompt.versions || []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">No versions found for this prompt.</p>
+              ) : (
+                (studioPrompt.versions || []).map((v) => {
+                  const isActive = studioPrompt.activeDeployment?.versionId === v.id;
+                  return (
+                    <div
+                      key={v.id}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                        isActive
+                          ? 'border-emerald-300 bg-emerald-50/50'
+                          : 'border-slate-200 bg-slate-50/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <strong className="text-sm font-bold text-slate-950">v{v.versionNumber}</strong>
+                        <StatusBadge
+                          value={
+                            isActive
+                              ? 'Active'
+                              : v.status === 'approved'
+                                ? 'Approved'
+                                : v.status === 'testing'
+                                  ? 'Testing'
+                                  : 'Draft'
+                          }
+                        />
+                        <span className="text-xs text-slate-500">
+                          Created {formatPromptDate(v.createdAt)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openPromptStudio(studioPrompt, 'revise', v.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <FiEye className="h-3.5 w-3.5" />
+                          View / Fork
+                        </button>
+                        {isActive ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
+                            <FiCheckCircle className="h-3.5 w-3.5" />
+                            Currently Active
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyActionKey === `activate:${v.id}`}
+                            onClick={() =>
+                              handleActivateVersion(
+                                {
+                                  ...studioPrompt,
+                                  clientName:
+                                    studioPrompt.scope === 'client'
+                                      ? clientNameById.get(studioPrompt.clientId) || 'Client'
+                                      : '',
+                                },
+                                v
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#1E50C3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            <FiZap className="h-3.5 w-3.5" />
+                            {busyActionKey === `activate:${v.id}` ? 'Activating…' : 'Make Active / Deploy'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+
+              {studioPrompt.scope !== 'global' && studioPrompt.activeDeployment && studioPrompt.latestVersion && (
+                <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-2.5 text-xs">
+                  <span className="text-amber-900">
+                    Want to pause this individual override so {studioPrompt.scope === 'client' ? 'this Client' : 'this Domain'} uses the Global Base Prompt instead?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busyActionKey === `deactivate:${studioPrompt.id}`}
+                    onClick={() => handleDeactivatePrompt(studioPrompt, studioPrompt.latestVersion)}
+                    className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    Deactivate Override
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
+
 
       <div
         className={
@@ -1979,27 +2413,26 @@ function PromptLibraryPage({
             styles.promptGrid
           }
         >
-          {visiblePrompts.map(
-            (prompt) => (
+          {visiblePrompts.map((prompt) => {
+            const enrichedPrompt = {
+              ...prompt,
+              clientName:
+                prompt.scope === 'client'
+                  ? clientNameById.get(prompt.clientId) || 'Client'
+                  : '',
+            };
+            return (
               <PromptCard
                 key={prompt.id}
-                prompt={{
-                  ...prompt,
-
-                  clientName:
-                    prompt.scope ===
-                    'client'
-                      ? (
-                          clientNameById.get(
-                            prompt.clientId
-                          ) ||
-                          'Client'
-                        )
-                      : '',
-                }}
+                prompt={enrichedPrompt}
+                busyKey={busyActionKey}
+                onOpenRevise={(p) => openPromptStudio(p, 'revise')}
+                onOpenVersions={(p) => openPromptStudio(p, 'versions')}
+                onQuickActivate={(p, v) => handleActivateVersion(p, v)}
+                onQuickDeactivate={(p, v) => handleDeactivatePrompt(p, v)}
               />
-            )
-          )}
+            );
+          })}
         </div>
       ) : (
         <Card>

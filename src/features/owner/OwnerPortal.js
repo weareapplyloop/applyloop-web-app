@@ -2607,17 +2607,17 @@ export function ApplicantsManagementPage({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80">
                       {[
-                        'TEAM MEMBER',
-                        'ASSIGNED CLIENTS',
-                        'STATUS & TARGET',
-                        'PERFORMANCE',
-                        'ACTIONS',
-                      ].map((heading) => (
+                        { label: 'APPLICANT', cls: 'min-w-[240px] pl-5 pr-6 py-3.5' },
+                        { label: 'ASSIGNED CLIENTS', cls: 'min-w-[160px] px-4 py-3.5' },
+                        { label: 'STATUS & TARGET', cls: 'min-w-[130px] px-4 py-3.5' },
+                        { label: 'PERFORMANCE', cls: 'min-w-[150px] px-4 py-3.5' },
+                        { label: 'ACTIONS', cls: 'pl-4 pr-5 py-3.5' },
+                      ].map((col) => (
                         <th
-                          key={heading}
-                          className="px-4 py-3.5 text-xs font-bold tracking-wide text-slate-500"
+                          key={col.label}
+                          className={`${col.cls} text-xs font-bold tracking-wide text-slate-500`}
                         >
-                          {heading}
+                          {col.label}
                         </th>
                       ))}
                     </tr>
@@ -2700,7 +2700,7 @@ export function ApplicantsManagementPage({
                                 'bg-blue-50/50'
                             )}
                           >
-                            <td className="px-4 py-4 align-top">
+                            <td className="min-w-[240px] pl-5 pr-6 py-4 align-top">
                               <button
                                 type="button"
                                 disabled={
@@ -2724,7 +2724,7 @@ export function ApplicantsManagementPage({
                                   });
                                 }}
                                 className={cn(
-                                  'group block text-left',
+                                  'group block space-y-1 text-left',
                                   mode ===
                                     'operations' &&
                                     'cursor-default'
@@ -2732,7 +2732,7 @@ export function ApplicantsManagementPage({
                               >
                                 <span
                                   className={cn(
-                                    'text-sm font-bold leading-5 underline-offset-4 transition-colors',
+                                    'block text-sm font-bold leading-5 underline-offset-4 transition-colors',
                                     mode ===
                                       'operations'
                                       ? 'text-slate-900'
@@ -2742,7 +2742,7 @@ export function ApplicantsManagementPage({
                                   {applicant.fullName}
                                 </span>
 
-                                <span className="mt-0.5 block break-all text-xs text-slate-500">
+                                <span className="block whitespace-nowrap text-xs text-slate-500">
                                   {applicant.email}
                                 </span>
 

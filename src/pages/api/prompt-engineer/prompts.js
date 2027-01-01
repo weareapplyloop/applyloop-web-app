@@ -330,11 +330,24 @@ async function listPrompts(
 
   const latestVersionByTemplate =
     new Map();
+  const versionsByTemplate = new Map();
+  const versionNumberById = new Map();
 
   for (
     const version of
     versionsResult.data || []
   ) {
+    versionNumberById.set(version.id, version.version_number);
+    const list = versionsByTemplate.get(version.template_id) || [];
+    list.push({
+      id: version.id,
+      versionNumber: version.version_number,
+      status: version.status,
+      approvedAt: version.approved_at,
+      createdAt: version.created_at,
+    });
+    versionsByTemplate.set(version.template_id, list);
+
     if (
       !latestVersionByTemplate.has(
         version.template_id
@@ -427,6 +440,8 @@ async function listPrompts(
                 }
               : null,
 
+          versions: versionsByTemplate.get(template.id) || [],
+
           activeDeployment:
             activeDeployment
               ? {
@@ -435,6 +450,9 @@ async function listPrompts(
 
                   versionId:
                     activeDeployment.version_id,
+
+                  versionNumber:
+                    versionNumberById.get(activeDeployment.version_id) || null,
 
                   model:
                     activeDeployment.model,
@@ -716,6 +734,12 @@ async function createPrompt({
       clientId:
         template.client_id,
 
+      domainKey:
+        template.domain_key || null,
+
+      domainLabel:
+        template.domain_label || null,
+
       composition:
         template.composition,
 
@@ -738,6 +762,16 @@ async function createPrompt({
         createdAt:
           version.created_at,
       },
+
+      versions: [
+        {
+          id: version.id,
+          versionNumber: version.version_number,
+          status: version.status,
+          approvedAt: null,
+          createdAt: version.created_at,
+        },
+      ],
 
       activeDeployment:
         null,

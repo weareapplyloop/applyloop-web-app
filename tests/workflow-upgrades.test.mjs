@@ -8,6 +8,7 @@ import {
   buildIcsInvite,
   buildOnboardingCallEmail,
 } from '../src/lib/onboarding/onboardingScheduler.js';
+import { analyzeChatThreadRisk } from '../src/lib/messages/analyzeChatRisk.js';
 
 test('evaluateSnapshotDuplicate blocks exact duplicate hash, allows same-company different-role with unique hash, and blocks same-role duplicate within 24h', () => {
   const now = new Date('2027-01-01T16:00:00Z').getTime();
@@ -127,4 +128,60 @@ test('onboardingScheduler builds weekday-adjusted auto-schedule, Google Calendar
   });
   assert.ok(email.subject.includes('Touch Call 1'));
   assert.ok(email.body.includes('https://meet.google.com/abc-defg-hij'));
+});
+
+test('analyzeChatThreadRisk flags off-platform risk, frustration, unanswered >24h, and stays clean for normal chats', () => {
+  const now = new Date('2027-01-03T12:00:00Z').getTime();
+
+  const risky = analyzeChatThreadRisk(
+    {
+      messages: [
+        {
+          id: 'm1',
+          senderRole: 'applicant',
+          body: 'Message me on WhatsApp so we can talk outside the app.',
+          createdAt: '2027-01-01T10:00:00Z',
+        },
+        {
+          id: 'm2',
+          senderRole: 'user_client',
+          body: 'I am frustrated, I want a refund and want to speak to a manager.',
+          createdAt: '2027-01-02T06:00:00Z',
+        },
+      ],
+    },
+    now
+  );
+
+  assert.equal(risky.highestSeverity, 'critical');
+  assert.ok(risky.flags.some((f) => f.code === 'OFF_PLATFORM_RISK'));
+  assert.ok(risky.flags.some((f) => f.code === 'CLIENT_FRUSTRATION'));
+  assert.ok(risky.flags.some((f) => f.code === 'ESCALATION_REQUEST'));
+  assert.ok(risky.flags.some((f) => f.code === 'UNANSWERED_24H'));
+  assert.ok(risky.unansweredHours >= 24);
+  assert.ok(risky.flaggedMessageIds.includes('m1'));
+  assert.ok(risky.flaggedMessageIds.includes('m2'));
+
+  const clean = analyzeChatThreadRisk(
+    {
+      messages: [
+        {
+          id: 'm3',
+          senderRole: 'user_client',
+          body: 'Thanks for submitting the Dana role!',
+          createdAt: '2027-01-03T09:00:00Z',
+        },
+        {
+          id: 'm4',
+          senderRole: 'applicant',
+          body: 'Happy to help — working on two more roles today.',
+          createdAt: '2027-01-03T10:00:00Z',
+        },
+      ],
+    },
+    now
+  );
+  assert.equal(clean.flagCount, 0);
+  assert.equal(clean.highestSeverity, 'clean');
+  assert.equal(clean.unansweredHours, null);
 });

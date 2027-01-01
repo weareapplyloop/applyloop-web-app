@@ -6,6 +6,7 @@ import {
   FiAlertCircle,
   FiAlertTriangle,
   FiArchive,
+  FiAward,
   FiBarChart2,
   FiBriefcase,
   FiCalendar,
@@ -13,7 +14,9 @@ import {
   FiCheckCircle,
   FiChevronDown,
   FiClock,
+  FiDownload,
   FiEdit3,
+  FiExternalLink,
   FiFileText,
   FiLink,
   FiMessageCircle,
@@ -55,6 +58,10 @@ import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicati
 import OperationsWatchtowerPanel from '../../shared/components/OperationsWatchtowerPanel';
 import ThreeLensScorecard from '../../shared/components/ThreeLensScorecard';
 import { computeThreeLensScores } from '../../lib/ai/threeLensResumeScorer';
+import {
+  buildApplicantLeague,
+  getMetricToneClass,
+} from '../../lib/applicants/buildApplicantLeague';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -495,24 +502,6 @@ function DashboardPage({
               <div>
                 <p>
                   <strong>
-                    Linker Coverage
-                  </strong>
-                </p>
-
-                <span>
-                  {linkers.length}{' '}
-                  assigned Linker
-                  {linkers.length === 1
-                    ? ''
-                    : 's'}
-                </span>
-              </div>
-            </div>
-
-            <div className={styles.activityRow}>
-              <div>
-                <p>
-                  <strong>
                     Available Personnel
                   </strong>
                 </p>
@@ -552,83 +541,105 @@ function DashboardPage({
           styles.applicationsPanel
         )}
       >
-        <h2>Personnel Overview</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2>Applicant Ranking &amp; Performance League</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Ranked by completion rate, interview conversion, and client rating for bonus eligibility.
+            </p>
+          </div>
+        </div>
 
         <div className={styles.tableScroll}>
           <table className={styles.dataTable}>
             <thead>
               <tr>
-                <th>Team Member</th>
-                <th>Role</th>
+                <th>Rank</th>
+                <th>Applicant</th>
+                <th>League &amp; Bonus</th>
+                <th>Points</th>
                 <th>Status</th>
-                <th>Active Work</th>
-                <th>Completed / Sourced</th>
+                <th>Completed</th>
+                <th>Completion %</th>
                 <th>Client Rating</th>
               </tr>
             </thead>
 
             <tbody>
-              {members.map(
-                (member) => {
-                  const ratingCount =
-                    Number(
-                      member.ratingCount ||
-                      0
-                    );
-
-                  return (
-                    <tr key={member.id}>
-                      <td>
-                        <strong>
-                          {member.fullName}
-                        </strong>
-                      </td>
-
-                      <td>
-                        {member.roleType}
-                      </td>
-
-                      <td>
-                        <StatusPill>
-                          {member.status ||
-                            member.accountStatus ||
-                            'Unknown'}
-                        </StatusPill>
-                      </td>
-
-                      <td>
-                        {Number(
-                          member.activeWork ||
-                          0
-                        )}
-                      </td>
-
-                      <td>
-                        {Number(
-                          member.completedWork ||
-                          0
-                        )}
-                      </td>
-
-                      <td>
-                        {ratingCount > 0
-                          ? `${Number(
-                              member.qualityRating ||
-                                0
-                            ).toFixed(
-                              1
-                            )}/5 · ${ratingCount}`
-                          : 'Not rated'}
-                      </td>
-                    </tr>
-                  );
-                }
-              )}
+              {buildApplicantLeague(
+                members.map((m) => ({
+                  ...m,
+                  name: m.fullName,
+                  completionRate: Number(m.completionRate || 0),
+                  interviewConversion: Number(m.interviewRate || 0),
+                  clientRating: Number(m.ratingCount || 0) > 0 ? Number(m.qualityRating || 0) : null,
+                }))
+              ).map((ranked) => {
+                const ratingCount = Number(ranked.ratingCount || 0);
+                return (
+                  <tr key={ranked.id}>
+                    <td>
+                      <span
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold ${
+                          ranked.position === 1
+                            ? 'bg-amber-100 text-amber-800'
+                            : ranked.position === 2
+                              ? 'bg-slate-200 text-slate-700'
+                              : ranked.position === 3
+                                ? 'bg-orange-100 text-orange-800'
+                                : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        #{ranked.position}
+                      </span>
+                    </td>
+                    <td>
+                      <strong>{ranked.fullName}</strong>
+                      <small>{ranked.roleType}</small>
+                    </td>
+                    <td>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${ranked.league.badgeClass}`}
+                      >
+                        <FiAward className="h-3 w-3" />
+                        {ranked.league.label}
+                      </span>
+                      <small className="block mt-0.5 text-[11px] text-slate-500">
+                        {ranked.league.bonusLabel}
+                      </small>
+                    </td>
+                    <td>
+                      <strong className={`text-sm font-extrabold ${ranked.league.accentClass}`}>
+                        {ranked.points}
+                      </strong>
+                      <small className="text-slate-400"> / 100</small>
+                    </td>
+                    <td>
+                      <StatusPill>
+                        {ranked.status || ranked.accountStatus || 'Unknown'}
+                      </StatusPill>
+                    </td>
+                    <td>
+                      <strong>{Number(ranked.completedWork || 0)}</strong>
+                    </td>
+                    <td>
+                      <span className={`font-bold ${getMetricToneClass('completion', ranked.completionRate)}`}>
+                        {ranked.completionRate}%
+                      </span>
+                    </td>
+                    <td>
+                      {ratingCount > 0
+                        ? `${Number(ranked.qualityRating || 0).toFixed(1)}/5 (${ratingCount})`
+                        : 'Not rated'}
+                    </td>
+                  </tr>
+                );
+              })}
 
               {members.length === 0 && (
                 <tr>
-                  <td colSpan="6">
-                    No assigned personnel yet.
+                  <td colSpan="8">
+                    No assigned applicants yet.
                   </td>
                 </tr>
               )}
@@ -1996,28 +2007,81 @@ function ApplicationReviewPage() {
   const visible = rows.slice((currentPage - 1) * 25, currentPage * 25);
   const selected = visible.find((item) => item.id === selectedId) || visible[0] || null;
   const previewId = selected?.id;
+  const previewSourceType = selected?.sourceType;
   const [preview, setPreview] = useState(null);
+  const [pdfUrl, setPdfUrl] = useState('');
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
   useEffect(() => {
     setFeedback('');
     setReassignTarget('');
   }, [previewId]);
   useEffect(() => {
-    if (!previewId || loading) return;
+    if (!previewId || loading) return undefined;
     let current = true;
+    let createdObjectUrl = '';
     setPreview(null);
+    setPdfUrl('');
+    setPdfError('');
+    setPdfLoading(previewSourceType === 'application');
+
     (async () => {
       const token = await getChiefAccessToken();
-      const res = await fetch('/api/chief-applicant/review?preview=' + encodeURIComponent(previewId), {
-        headers: { Authorization: 'Bearer ' + token },
+      const [metaRes, pdfRes] = await Promise.all([
+        fetch('/api/chief-applicant/review?preview=' + encodeURIComponent(previewId), {
+          headers: { Authorization: 'Bearer ' + token },
+        }),
+        previewSourceType === 'application'
+          ? fetch(`/api/applications/${encodeURIComponent(previewId)}/resume-pdf`, {
+              headers: { Authorization: 'Bearer ' + token },
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (metaRes.ok) {
+        const data = await metaRes.json();
+        if (current) {
+          setPreview({
+            id: previewId,
+            request: data.request,
+            text: data.text || 'No tailored resume stored.',
+          });
+        }
+      } else if (current) {
+        setPreview({ id: previewId, text: 'Could not load the resume metadata. Refresh to retry.' });
+      }
+
+      if (previewSourceType === 'application') {
+        if (pdfRes && pdfRes.ok) {
+          const blob = await pdfRes.blob();
+          createdObjectUrl = URL.createObjectURL(blob);
+          if (current) {
+            setPdfUrl(createdObjectUrl);
+          } else {
+            URL.revokeObjectURL(createdObjectUrl);
+          }
+        } else if (current) {
+          setPdfError('PDF preview unavailable for this application — showing formatted resume view.');
+        }
+      }
+    })()
+      .catch(() => {
+        if (current) {
+          setPreview({ id: previewId, text: 'Could not load the resume. Refresh to retry.' });
+          setPdfError('Could not load PDF.');
+        }
+      })
+      .finally(() => {
+        if (current) setPdfLoading(false);
       });
-      if (!res.ok) throw new Error('Preview unavailable');
-      const data = await res.json();
-      if (current) setPreview({ id: previewId, request: data.request, text: data.text || 'No tailored resume stored.' });
-    })().catch(() => {
-      if (current) setPreview({ id: previewId, text: 'Could not load the resume. Refresh to retry.' });
-    });
-    return () => { current = false; };
-  }, [previewId, loading]);
+
+    return () => {
+      current = false;
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [previewId, previewSourceType, loading]);
 
   const submitReviewAction = async (action) => {
     if (!selected) return;
@@ -2100,14 +2164,94 @@ function ApplicationReviewPage() {
                 </aside>
               )}
               <div className={styles.previewTabs}>
-                <button type="button" className={tab === 'resume' ? styles.tabActive : ''} onClick={() => setTab('resume')}><FiFileText /> Tailored Resume</button>
-                <button type="button" className={tab === 'feedback' ? styles.tabActive : ''} onClick={() => setTab('feedback')}><FiMessageSquare /> Notes & Link</button>
+                <button type="button" className={tab === 'resume' ? styles.tabActive : ''} onClick={() => setTab('resume')}><FiFileText /> Tailored Resume (PDF)</button>
+                <button type="button" className={tab === 'feedback' ? styles.tabActive : ''} onClick={() => setTab('feedback')}><FiMessageSquare /> Notes &amp; Link</button>
               </div>
-              <pre className={styles.documentPreview} style={{ whiteSpace: 'pre-wrap' }}>
-                {tab === 'resume'
-                  ? (preview?.id === previewId ? preview.text : 'Loading resume…')
-                  : `Job URL: ${selected.jobUrl || 'Not recorded'}\nLocation: ${selected.location || 'Not recorded'}\nLatest Feedback: ${selected.feedback || 'None'}`}
-              </pre>
+              {tab === 'resume' ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                    <span className="font-semibold text-slate-700 truncate">
+                      {`${(selected.company || 'Tailored_Resume').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {pdfUrl && (
+                        <>
+                          <a
+                            href={pdfUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <FiExternalLink className="h-3.5 w-3.5" />
+                            Open PDF
+                          </a>
+                          <a
+                            href={pdfUrl}
+                            download={`${(selected.company || 'Resume').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#1E50C3] px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                          >
+                            <FiDownload className="h-3.5 w-3.5" />
+                            Download PDF
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {pdfLoading ? (
+                    <div className="flex h-[540px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                      Rendering tailored resume PDF…
+                    </div>
+                  ) : pdfUrl ? (
+                    <iframe
+                      title={`Tailored Resume PDF — ${selected.company}`}
+                      src={`${pdfUrl}#toolbar=1&view=FitH`}
+                      className="h-[620px] w-full rounded-xl border border-slate-200 bg-white shadow-xs"
+                    />
+                  ) : (
+                    <div className="space-y-2">
+                      {pdfError && (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                          {pdfError}
+                        </p>
+                      )}
+                      {preview?.id === previewId ? (
+                        <div className="max-h-[620px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
+                          <ApplyLoopResumePreview
+                            resumeText={preview.text}
+                            clientInfo={{ fullName: selected.clientName }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex h-64 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                          Loading resume…
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs space-y-2.5 text-slate-700">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Job URL</span>
+                    {selected.jobUrl ? (
+                      <a href={selected.jobUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline break-all">
+                        {selected.jobUrl}
+                      </a>
+                    ) : (
+                      <span>Not recorded</span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Location</span>
+                    <span>{selected.location || 'Not recorded'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Feedback</span>
+                    <p className="whitespace-pre-wrap">{selected.feedback || 'None'}</p>
+                  </div>
+                </div>
+              )}
               <hr />
               <label className={styles.field}>
                 <strong>{selected.staffReview === 'changes_requested' ? 'Resolution required for approval' : 'Review notes'}</strong>
@@ -2167,8 +2311,11 @@ function DeadlinesPage() {
   const [deadlines, setDeadlines] = useState([]);
   const [summary, setSummary] = useState({ openEscalations: 0, atRiskDeadlines: 0, resolvedCount: 0 });
   const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState('Deadline / SLA');
   const [newSeverity, setNewSeverity] = useState('high');
   const [newDueDate, setNewDueDate] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const loadDeadlines = async () => {
@@ -2193,20 +2340,33 @@ function DeadlinesPage() {
   }, []);
 
   const createEscalation = async () => {
-    if (!newTitle.trim()) return;
+    if (!newTitle.trim() || submitting) return;
+    setSubmitting(true);
+    setError('');
     try {
       const token = await getChiefAccessToken();
+      const prefixedTitle = newTitle.trim().startsWith('[')
+        ? newTitle.trim()
+        : `[${newCategory}] ${newTitle.trim()}`;
       const res = await fetch('/api/chief-applicant/deadlines', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: newTitle, severity: newSeverity, dueDate: newDueDate || null }),
+        body: JSON.stringify({
+          title: prefixedTitle,
+          description: newDescription.trim() || null,
+          severity: newSeverity,
+          dueDate: newDueDate || null,
+        }),
       });
       if (!res.ok) throw new Error('Unable to create escalation.');
       setNewTitle('');
+      setNewDescription('');
       setNewDueDate('');
       await loadDeadlines();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -2227,62 +2387,207 @@ function DeadlinesPage() {
   return (
     <>
       <PageHeader />
-      {error && <p className={styles.redText}>{error}</p>}
+      {error && (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div className={cn(styles.stats, styles.statsThree)}>
         <StatCard label="Active Escalations" value={summary.openEscalations || 0} foot="Requiring attention" icon={FiFileText} />
         <StatCard label="Upcoming Deadlines" value={deadlines.length} foot="Client billing periods" icon={FiTarget} />
         <StatCard label="At Risk" value={summary.atRiskDeadlines || 0} foot="Behind target or grace" icon={FiTrendingUp} />
       </div>
-      <section className={styles.largePanel}>
-        <h2>Log New Escalation</h2>
-        <div className={styles.formGrid}>
-          <label className={styles.field}><span>Issue / Escalation</span><input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Describe deadline risk or escalation..." /></label>
-          <label className={styles.field}><span>Severity</span><select value={newSeverity} onChange={(e) => setNewSeverity(e.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-          <label className={styles.field}><span>Due Date</span><input type="date" value={newDueDate} onChange={(e) => setNewDueDate(e.target.value)} /></label>
+
+      {/* Crisp, tightly aligned Escalation Form (zero wasted real estate) */}
+      <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-950">Log New Escalation</h2>
+            <p className="text-xs text-slate-500">
+              Visible to Chief Applicant, Admin, Operations, Audit, and Owner — strictly hidden from Clients.
+            </p>
+          </div>
         </div>
-        <button type="button" className={styles.primaryButton} style={{ marginTop: 12 }} onClick={createEscalation}>Add Escalation</button>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <label className="block md:col-span-5">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Issue / Escalation</span>
+            <input
+              type="text"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Describe deadline risk, chat flag, or escalation..."
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-blue-500"
+            />
+          </label>
+
+          <label className="block md:col-span-2">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Category</span>
+            <select
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
+            >
+              <option value="Deadline / SLA">Deadline / SLA</option>
+              <option value="Chat Flag">Chat / Comms</option>
+              <option value="Client Dissatisfaction">Client Risk</option>
+              <option value="Resume Quality">Resume Quality</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+
+          <label className="block md:col-span-2">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Severity</span>
+            <select
+              value={newSeverity}
+              onChange={(e) => setNewSeverity(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+
+          <label className="block md:col-span-3">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Due Date</span>
+            <input
+              type="date"
+              value={newDueDate}
+              onChange={(e) => setNewDueDate(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
+            />
+          </label>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-12 md:items-center">
+          <div className="md:col-span-9">
+            <input
+              type="text"
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              placeholder="Optional context, client name, or recommended next step..."
+              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white"
+            />
+          </div>
+          <div className="md:col-span-3 flex md:justify-end">
+            <button
+              type="button"
+              disabled={submitting || !newTitle.trim()}
+              onClick={createEscalation}
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#1E50C3] px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-50 md:w-auto md:min-w-[160px]"
+            >
+              <FiAlertTriangle className="h-4 w-4" />
+              {submitting ? 'Logging…' : 'Add Escalation'}
+            </button>
+          </div>
+        </div>
       </section>
-      <section className={styles.largePanel}>
-        <h2>Active Escalations</h2>
-        <div className={styles.tableScroll}>
-          <table className={styles.dataTable}>
-            <thead><tr><th>Issue</th><th>Severity</th><th>Due Date</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
+
+      <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-950">Active &amp; Recent Escalations</h2>
+          <span className="text-xs text-slate-500">{escalations.length} logged</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="py-3 pl-4 pr-4">Issue</th>
+                <th className="px-3 py-3 w-28">Severity</th>
+                <th className="px-3 py-3 w-32">Due Date</th>
+                <th className="px-3 py-3 w-36">Status</th>
+                <th className="py-3 pl-3 pr-4 w-40 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
               {escalations.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.title}</strong></td>
-                  <td><StatusPill>{item.severity}</StatusPill></td>
-                  <td>{item.dueDate || '—'}</td>
-                  <td><StatusPill>{item.status}</StatusPill></td>
-                  <td>
-                    <div className={styles.iconActions}>
-                      <button type="button" title="Resolve" onClick={() => updateEscalationStatus(item.id, 'resolved')}><FiCheckCircle /></button>
-                      <button type="button" title="Escalate to Owner" onClick={() => updateEscalationStatus(item.id, 'escalated_to_owner')}><FiAlertTriangle /></button>
+                <tr key={item.id} className="hover:bg-slate-50/60">
+                  <td className="py-3.5 pl-4 pr-4">
+                    <p className="font-semibold text-slate-900">{item.title}</p>
+                    {item.description && (
+                      <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">{item.description}</p>
+                    )}
+                  </td>
+                  <td className="px-3 py-3.5">
+                    <StatusPill>{item.severity}</StatusPill>
+                  </td>
+                  <td className="px-3 py-3.5 text-xs text-slate-600">{item.dueDate || '—'}</td>
+                  <td className="px-3 py-3.5">
+                    <StatusPill>{item.status?.replaceAll('_', ' ')}</StatusPill>
+                  </td>
+                  <td className="py-3.5 pl-3 pr-4">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        title="Mark Resolved"
+                        onClick={() => updateEscalationStatus(item.id, 'resolved')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                      >
+                        <FiCheckCircle className="h-3.5 w-3.5" />
+                        Resolve
+                      </button>
+                      <button
+                        type="button"
+                        title="Escalate to Owner"
+                        onClick={() => updateEscalationStatus(item.id, 'escalated_to_owner')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        <FiAlertTriangle className="h-3.5 w-3.5" />
+                        Owner
+                      </button>
                     </div>
                   </td>
                 </tr>
               ))}
-              {escalations.length === 0 && <tr><td colSpan="5">No active escalations logged.</td></tr>}
+              {escalations.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="py-8 text-center text-xs text-slate-400">
+                    No active escalations logged.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </section>
-      <section className={styles.largePanel}>
-        <h2>Upcoming Client Deadlines</h2>
-        <div className={styles.tableScroll}>
-          <table className={styles.dataTable}>
-            <thead><tr><th>Client</th><th>Plan</th><th>Period End</th><th>Progress</th><th>Status</th></tr></thead>
-            <tbody>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-950">Upcoming Client Deadlines</h2>
+          <span className="text-xs text-slate-500">{deadlines.length} client periods</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="py-3 pl-4 pr-4">Client</th>
+                <th className="px-3 py-3">Plan</th>
+                <th className="px-3 py-3">Period End</th>
+                <th className="px-3 py-3">Progress</th>
+                <th className="py-3 pl-3 pr-4 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
               {deadlines.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.clientName}</strong></td>
-                  <td>{item.plan}</td>
-                  <td>{item.dueDate || '—'}</td>
-                  <td>{item.progress}</td>
-                  <td><StatusPill>{item.atRisk ? 'At Risk' : 'On Track'}</StatusPill></td>
+                <tr key={item.id} className="hover:bg-slate-50/60">
+                  <td className="py-3.5 pl-4 pr-4 font-semibold text-slate-900">{item.clientName}</td>
+                  <td className="px-3 py-3.5 capitalize text-slate-700">{item.plan}</td>
+                  <td className="px-3 py-3.5 text-xs text-slate-600">{item.dueDate || '—'}</td>
+                  <td className="px-3 py-3.5 font-medium text-slate-800">{item.progress}</td>
+                  <td className="py-3.5 pl-3 pr-4 text-right">
+                    <StatusPill>{item.atRisk ? 'At Risk' : 'On Track'}</StatusPill>
+                  </td>
                 </tr>
               ))}
-              {deadlines.length === 0 && <tr><td colSpan="5">No upcoming deadlines found.</td></tr>}
+              {deadlines.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="py-8 text-center text-xs text-slate-400">
+                    No upcoming deadlines found.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -2515,13 +2820,22 @@ function PerformancePage() {
       </div>
 
       <section className={styles.largePanel}>
-        <h2>Personnel Performance Analytics</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2>Applicant Ranking &amp; Performance League</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Live ranking across your applicants with League Divisions, Bonus Tiers, and color-coded KPIs.
+            </p>
+          </div>
+        </div>
         <div className={styles.tableScroll}>
           <table className={styles.dataTable}>
             <thead>
               <tr>
-                <th>Team Member</th>
-                <th>Role</th>
+                <th>Rank</th>
+                <th>Applicant</th>
+                <th>League &amp; Bonus</th>
+                <th>Points</th>
                 <th>Clients</th>
                 <th>Daily Target</th>
                 <th>Submitted</th>
@@ -2531,17 +2845,60 @@ function PerformancePage() {
               </tr>
             </thead>
             <tbody>
-              {members.map((member) => (
+              {buildApplicantLeague(
+                members.map((m) => ({
+                  ...m,
+                  name: m.fullName,
+                  completionRate: Number(m.completionRate || 0),
+                  interviewConversion: Number(m.interviewRate || 0),
+                  clientRating: Number(m.ratingCount || 0) > 0 ? Number(m.qualityRating || 0) : null,
+                }))
+              ).map((member) => (
                 <tr key={member.id}>
+                  <td>
+                    <span
+                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold ${
+                        member.position === 1
+                          ? 'bg-amber-100 text-amber-800'
+                          : member.position === 2
+                            ? 'bg-slate-200 text-slate-700'
+                            : member.position === 3
+                              ? 'bg-orange-100 text-orange-800'
+                              : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      #{member.position}
+                    </span>
+                  </td>
                   <td>
                     <strong>{member.fullName}</strong>
                     <small>{member.email}</small>
                   </td>
-                  <td>{member.roleType}</td>
+                  <td>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${member.league.badgeClass}`}
+                    >
+                      <FiAward className="h-3 w-3" />
+                      {member.league.label}
+                    </span>
+                    <small className="block mt-0.5 text-[11px] text-slate-500">
+                      {member.league.bonusLabel}
+                    </small>
+                  </td>
+                  <td>
+                    <strong className={`text-sm font-extrabold ${member.league.accentClass}`}>
+                      {member.points}
+                    </strong>
+                    <small className="text-slate-400"> / 100</small>
+                  </td>
                   <td>{member.assignedClientCount}</td>
                   <td>{member.dailyTarget}/day</td>
                   <td><strong>{member.completedWork}</strong></td>
-                  <td>{member.interviews} ({member.interviewRate}%)</td>
+                  <td>
+                    <span className={`font-bold ${getMetricToneClass('conversion', member.interviewRate)}`}>
+                      {member.interviews} ({member.interviewRate}%)
+                    </span>
+                  </td>
                   <td>
                     {member.ratingCount > 0
                       ? `${Number(member.qualityRating || 0).toFixed(1)}/5`
@@ -2549,7 +2906,9 @@ function PerformancePage() {
                   </td>
                   <td>
                     <div className={styles.completionCell}>
-                      <strong>{member.completionRate}%</strong>
+                      <strong className={getMetricToneClass('completion', member.completionRate)}>
+                        {member.completionRate}%
+                      </strong>
                       <span>
                         <i style={{ width: `${Math.min(100, member.completionRate)}%` }} />
                       </span>
@@ -2559,7 +2918,7 @@ function PerformancePage() {
               ))}
               {members.length === 0 && (
                 <tr>
-                  <td colSpan="8">No active applicants recorded yet.</td>
+                  <td colSpan="10">No active applicants recorded yet.</td>
                 </tr>
               )}
             </tbody>

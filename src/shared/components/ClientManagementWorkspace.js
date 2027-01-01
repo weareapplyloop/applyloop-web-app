@@ -3039,18 +3039,18 @@ export default function ClientManagementWorkspace({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70">
                       {[
-                        'CLIENT',
-                        'PLAN & PROGRESS',
-                        'ASSIGNED',
-                        'STATUS',
-                        'RESUMES',
-                        'ACTIONS',
-                      ].map((heading) => (
+                        { label: 'CLIENT', cls: 'min-w-[230px] pl-5 pr-6 py-3.5' },
+                        { label: 'PLAN & PROGRESS', cls: 'min-w-[140px] px-4 py-3.5' },
+                        { label: 'ASSIGNED', cls: 'min-w-[130px] px-4 py-3.5' },
+                        { label: 'STATUS', cls: 'min-w-[120px] px-4 py-3.5' },
+                        { label: 'RESUMES', cls: 'min-w-[180px] px-4 py-3.5' },
+                        { label: 'ACTIONS', cls: 'pl-4 pr-5 py-3.5' },
+                      ].map((col) => (
                         <th
-                          key={heading}
-                          className="px-3 py-3.5 text-[11px] font-bold tracking-wide text-slate-500"
+                          key={col.label}
+                          className={`${col.cls} text-[11px] font-bold tracking-wide text-slate-500`}
                         >
-                          {heading}
+                          {col.label}
                         </th>
                       ))}
                     </tr>
@@ -3067,14 +3067,14 @@ export default function ClientManagementWorkspace({
                           className="border-b border-slate-100 align-top transition-colors hover:bg-slate-50/80"
                         >
                           {/* 1. CLIENT */}
-                          <td className="px-3 py-3.5">
+                          <td className="min-w-[230px] pl-5 pr-6 py-4">
                             {mode === 'operations' ? (
-                              <div className="min-w-0 text-left">
+                              <div className="min-w-0 space-y-1 text-left">
                                 <span className="block truncate text-sm font-semibold leading-5 text-slate-900">
                                   {client.fullName}
                                 </span>
 
-                                <span className="mt-0.5 block truncate text-xs text-slate-500">
+                                <span className="block whitespace-nowrap text-xs text-slate-500">
                                   {client.email}
                                 </span>
                               </div>
@@ -3090,17 +3090,17 @@ export default function ClientManagementWorkspace({
                                     },
                                   })
                                 }
-                                className="group min-w-0 text-left"
+                                className="group min-w-0 space-y-1 text-left"
                               >
                                 <span className="block text-sm font-semibold leading-5 text-blue-700 underline-offset-4 transition-colors group-hover:text-blue-600 group-hover:underline">
                                   {client.fullName}
                                 </span>
 
-                                <span className="mt-0.5 block break-all text-xs text-slate-500">
+                                <span className="block whitespace-nowrap text-xs text-slate-500">
                                   {client.email}
                                 </span>
 
-                                <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-blue-600">
+                                <span className="inline-flex items-center gap-1 pt-0.5 text-[10px] font-bold text-blue-600">
                                   View as Client
                                   <FiExternalLink className="h-3 w-3" />
                                 </span>
@@ -3109,7 +3109,7 @@ export default function ClientManagementWorkspace({
                           </td>
 
                           {/* 2. PLAN & PROGRESS */}
-                          <td className="px-3 py-3.5">
+                          <td className="px-4 py-4">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
                                 {client.planLabel}

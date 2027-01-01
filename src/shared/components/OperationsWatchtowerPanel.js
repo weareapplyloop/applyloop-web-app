@@ -8,11 +8,13 @@ import {
   FiClock,
   FiCreditCard,
   FiFlag,
+  FiPlus,
   FiRefreshCw,
   FiSearch,
   FiShield,
   FiTarget,
   FiTrendingDown,
+  FiX,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
 import ThreeLensScorecard from './ThreeLensScorecard';
@@ -63,9 +65,20 @@ export default function OperationsWatchtowerPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState('all'); // 'all' | 'critical'
   const [page, setPage] = useState(1);
-  const [tab, setTab] = useState('all'); // all | ats_benchmark | anti_exploit | timeline | renewal | quality | client_timeline | applicants_risk
+  const [tab, setTab] = useState('all'); // all | ats_benchmark | anti_exploit | timeline | renewal | quality | custom_flags | client_timeline | applicants_risk
   const [escalatingId, setEscalatingId] = useState('');
   const [escalatedIds, setEscalatedIds] = useState({});
+  const [customFlags, setCustomFlags] = useState([]);
+  const [showOtherFlagForm, setShowOtherFlagForm] = useState(false);
+  const [otherFlagForm, setOtherFlagForm] = useState({
+    category: 'Other',
+    severity: 'high',
+    clientId: '',
+    title: '',
+    description: '',
+  });
+  const [savingOtherFlag, setSavingOtherFlag] = useState(false);
+  const [otherFlagNotice, setOtherFlagNotice] = useState('');
   const PAGE_SIZE = 12;
 
   const loadWatchtower = useCallback(async () => {
@@ -74,21 +87,80 @@ export default function OperationsWatchtowerPanel({
     try {
       const token = await getAccessToken();
       if (!token) return;
-      const res = await fetch(`/api/operations/watchtower?days=${encodeURIComponent(windowDays)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      });
+      const [res, escRes] = await Promise.all([
+        fetch(`/api/operations/watchtower?days=${encodeURIComponent(windowDays)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/escalations', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }).catch(() => null),
+      ]);
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(payload.error || 'Could not load Operations Watchtower.');
       }
       setData(payload);
+      if (escRes && escRes.ok) {
+        const escPayload = await escRes.json().catch(() => ({}));
+        setCustomFlags(
+          (escPayload.escalations || []).filter((item) =>
+            ['open', 'monitoring', 'escalated_to_owner'].includes(item.status)
+          )
+        );
+      }
     } catch (err) {
       setError(err?.message || 'Could not load Operations Watchtower.');
     } finally {
       setLoading(false);
     }
   }, [windowDays]);
+
+  const handleSubmitOtherFlag = async () => {
+    if (!otherFlagForm.title.trim()) return;
+    setSavingOtherFlag(true);
+    setOtherFlagNotice('');
+    try {
+      const token = await getAccessToken();
+      const selectedClient = (data?.clientTimeline || []).find(
+        (c) => c.clientId === otherFlagForm.clientId
+      );
+      const res = await fetch('/api/escalations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: `[${otherFlagForm.category}] ${otherFlagForm.title.trim()}${
+            selectedClient ? ` — ${selectedClient.clientName}` : ''
+          }`,
+          description: otherFlagForm.description.trim() || null,
+          severity: otherFlagForm.severity,
+          category: otherFlagForm.category,
+          clientId: otherFlagForm.clientId || null,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Could not create custom flag.');
+      setOtherFlagForm({
+        category: 'Other',
+        severity: 'high',
+        clientId: '',
+        title: '',
+        description: '',
+      });
+      setShowOtherFlagForm(false);
+      setOtherFlagNotice('Flag logged and escalated across staff (hidden from clients).');
+      setTab('custom_flags');
+      await loadWatchtower();
+    } catch (err) {
+      setError(err?.message || 'Could not create custom flag.');
+    } finally {
+      setSavingOtherFlag(false);
+    }
+  };
 
   useEffect(() => {
     loadWatchtower();
@@ -187,12 +259,27 @@ export default function OperationsWatchtowerPanel({
     });
   }, [applicantRiskSummary, severityFilter, normalizedQuery]);
 
+  const filteredCustomFlags = useMemo(() => {
+    return customFlags.filter((item) => {
+      if (severityFilter === 'critical' && !['critical', 'high'].includes(item.severity)) return false;
+      if (normalizedQuery) {
+        return [item.title, item.description, item.clientName, item.applicantName, item.createdByName]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery);
+      }
+      return true;
+    });
+  }, [customFlags, severityFilter, normalizedQuery]);
+
   const activeListLength =
     tab === 'client_timeline'
       ? filteredClientTimeline.length
       : tab === 'applicants_risk'
         ? filteredApplicantsRisk.length
-        : visibleAlerts.length;
+        : tab === 'custom_flags'
+          ? filteredCustomFlags.length
+          : visibleAlerts.length;
   const totalPages = Math.max(1, Math.ceil(activeListLength / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageStart = (safePage - 1) * PAGE_SIZE;
@@ -200,6 +287,7 @@ export default function OperationsWatchtowerPanel({
   const pagedAlerts = visibleAlerts.slice(pageStart, pageStart + PAGE_SIZE);
   const pagedClients = filteredClientTimeline.slice(pageStart, pageStart + PAGE_SIZE);
   const pagedApplicants = filteredApplicantsRisk.slice(pageStart, pageStart + PAGE_SIZE);
+  const pagedCustomFlags = filteredCustomFlags.slice(pageStart, pageStart + PAGE_SIZE);
 
   const counts = useMemo(
     () => ({
@@ -209,10 +297,11 @@ export default function OperationsWatchtowerPanel({
       timeline: alerts.filter((a) => a.category === 'timeline').length,
       renewal: alerts.filter((a) => a.category === 'renewal').length,
       quality: alerts.filter((a) => a.category === 'quality').length,
+      custom_flags: customFlags.length,
       client_timeline: clientTimeline.length,
       applicants_risk: applicantRiskSummary.length,
     }),
-    [alerts, clientTimeline, applicantRiskSummary]
+    [alerts, customFlags, clientTimeline, applicantRiskSummary]
   );
 
   return (
@@ -254,6 +343,14 @@ export default function OperationsWatchtowerPanel({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setShowOtherFlagForm((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 shadow-sm transition hover:bg-rose-100"
+          >
+            <FiPlus className="h-3.5 w-3.5" />
+            Flag Custom / Other
+          </button>
           <button
             type="button"
             onClick={loadWatchtower}
@@ -339,6 +436,7 @@ export default function OperationsWatchtowerPanel({
             { id: 'timeline', label: `Timeline & Stalled (${counts.timeline})` },
             { id: 'renewal', label: `Renewals (${counts.renewal})` },
             { id: 'quality', label: `Declines & Pendings (${counts.quality})` },
+            { id: 'custom_flags', label: `Chat & Other Flags (${counts.custom_flags})` },
             { id: 'client_timeline', label: `Client Timeline (${counts.client_timeline})` },
             { id: 'applicants_risk', label: `Applicants Risk (${counts.applicants_risk})` },
           ].map((item) => (
@@ -384,6 +482,120 @@ export default function OperationsWatchtowerPanel({
           </button>
         </div>
       </div>
+
+      {otherFlagNotice && (
+        <div className="mx-5 mt-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 sm:mx-6">
+          <span className="inline-flex items-center gap-1.5">
+            <FiCheckCircle className="h-4 w-4" />
+            {otherFlagNotice}
+          </span>
+          <button type="button" onClick={() => setOtherFlagNotice('')} className="text-emerald-700">
+            <FiX className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {showOtherFlagForm && (
+        <div className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50/40 p-4 space-y-3 sm:mx-6">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-800">
+              Log Custom / Other Operational Flag (Staff Only)
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowOtherFlagForm(false)}
+              className="text-slate-500 hover:text-slate-800"
+            >
+              <FiX className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-slate-600">Flag Category</span>
+              <select
+                value={otherFlagForm.category}
+                onChange={(e) => setOtherFlagForm((f) => ({ ...f, category: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+              >
+                <option value="Chat Flag">Chat / Communication</option>
+                <option value="Client Dissatisfaction">Client Dissatisfaction</option>
+                <option value="Policy / Anti-Exploit">Policy / Anti-Exploit</option>
+                <option value="Resume / Quality">Resume / Quality</option>
+                <option value="Deadline / SLA">Deadline / SLA</option>
+                <option value="Other">Other</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-slate-600">Severity</span>
+              <select
+                value={otherFlagForm.severity}
+                onChange={(e) => setOtherFlagForm((f) => ({ ...f, severity: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-slate-600">Client (Optional)</span>
+              <select
+                value={otherFlagForm.clientId}
+                onChange={(e) => setOtherFlagForm((f) => ({ ...f, clientId: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+              >
+                <option value="">All / Platform-wide</option>
+                {clientTimeline.map((c) => (
+                  <option key={c.clientId} value={c.clientId}>
+                    {c.clientName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-slate-600">Flag Summary</span>
+              <input
+                type="text"
+                value={otherFlagForm.title}
+                onChange={(e) => setOtherFlagForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Describe the issue to flag across Operations, Audit, Chief, and Owner..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-slate-600">Context / Evidence (Optional)</span>
+              <input
+                type="text"
+                value={otherFlagForm.description}
+                onChange={(e) => setOtherFlagForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="Add links, chat context, or next steps..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOtherFlagForm(false)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingOtherFlag || !otherFlagForm.title.trim()}
+              onClick={handleSubmitOtherFlag}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              <FiFlag className="h-3.5 w-3.5" />
+              {savingOtherFlag ? 'Logging…' : 'Log Flag'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="m-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
@@ -594,6 +806,62 @@ export default function OperationsWatchtowerPanel({
                   )}
                 </article>
               ))}
+            </div>
+          )
+        ) : tab === 'custom_flags' ? (
+          pagedCustomFlags.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 py-10 text-center">
+              <FiFlag className="h-7 w-7 text-slate-300" />
+              <p className="mt-2 text-sm font-bold text-slate-700">No open Chat or Custom flags</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Use &ldquo;Flag Custom / Other&rdquo; above or flag any Client ↔ Applicant conversation to escalate it here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {pagedCustomFlags.map((flag) => {
+                const isCrit = ['critical', 'high'].includes(flag.severity);
+                return (
+                  <article
+                    key={flag.id}
+                    className={`rounded-xl border p-4 ${
+                      isCrit ? 'border-rose-200 bg-rose-50/35' : 'border-amber-200 bg-amber-50/35'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                            isCrit ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
+                          }`}
+                        >
+                          {flag.severity}
+                        </span>
+                        {flag.clientName && (
+                          <span className="text-xs font-semibold text-slate-700">
+                            Client: <strong className="text-slate-950">{flag.clientName}</strong>
+                          </span>
+                        )}
+                        {flag.applicantName && (
+                          <span className="text-xs text-slate-500">
+                            · Applicant: <strong className="text-slate-700">{flag.applicantName}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        Logged by {flag.createdByName || 'Staff'} ·{' '}
+                        {flag.createdAt ? new Date(flag.createdAt).toLocaleString() : ''}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 text-sm font-bold text-slate-950">{flag.title}</h3>
+                    {flag.description && (
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                        {flag.description}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )
         ) : pagedAlerts.length === 0 ? (
