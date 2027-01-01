@@ -53,7 +53,10 @@ import ApplyLoopResumePreview from '../../shared/components/ApplyLoopResumePrevi
 import AiRunProgressBanner from '../../shared/components/AiRunProgressBanner';
 import LlmProvidersPanel from './LlmProvidersPanel';
 import ModelBenchmarkArena from './ModelBenchmarkArena';
-import EvaluationJudgePanel from './EvaluationJudgePanel';
+import PromptArenaPanel from './PromptArenaPanel';
+import SharedJudgeConfigBar from './SharedJudgeConfigBar';
+import { DEFAULT_JUDGE_SYSTEM_PROMPT } from '../../lib/ai/threeWayCompare';
+import { DEFAULT_EVALUATION_THRESHOLDS } from '../../lib/ai/evaluationRubric';
 import { PROMPT_DOMAINS } from '../../lib/ai/supportedModels';
 
 const PromptPerformanceChart = dynamic(
@@ -2800,13 +2803,65 @@ function PromptTestingView() {
     setSelectedModelId,
   ] = useState('');
 
-  const [testingModeTab, setTestingModeTab] = useState('single');
+  const [testingModeTab, setTestingModeTab] = useState('prompt_arena');
   const [testingClients, setTestingClients] = useState([]);
   const [selectedTestClientId, setSelectedTestClientId] = useState('');
   const [testResumeSource, setTestResumeSource] = useState('tailored');
   const [loadingClientResume, setLoadingClientResume] = useState(false);
   const [clientResumeNotice, setClientResumeNotice] = useState('');
   const [outputViewMode, setOutputViewMode] = useState('template');
+  const [sharedJdPreview, setSharedJdPreview] = useState('');
+  const [judgeConfig, setJudgeConfig] = useState(() => {
+    let savedPrompt = DEFAULT_JUDGE_SYSTEM_PROMPT;
+    let savedThresholds = { ...DEFAULT_EVALUATION_THRESHOLDS };
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('applyloop_judge_config_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.customJudgePrompt) savedPrompt = parsed.customJudgePrompt;
+          if (parsed?.thresholds) savedThresholds = { ...savedThresholds, ...parsed.thresholds };
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return {
+      goldenResumeText: '',
+      goldenFileName: '',
+      goldenExternalScore: '',
+      judgeModelIds: [],
+      customJudgePrompt: savedPrompt,
+      thresholds: savedThresholds,
+    };
+  });
+
+  const updateJudgeConfig = (next) => {
+    setJudgeConfig(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          'applyloop_judge_config_v1',
+          JSON.stringify({
+            customJudgePrompt: next.customJudgePrompt,
+            thresholds: next.thresholds,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
+
+  // Auto-select 1-2 configured non-vision models as default AI Judges once models load
+  useEffect(() => {
+    if ((judgeConfig.judgeModelIds || []).length > 0 || models.length === 0) return;
+    const configured = models.filter((m) => m.configured && !/vision/i.test(m.id));
+    const defaults = configured.slice(0, 2).map((m) => m.id);
+    if (defaults.length > 0) {
+      setJudgeConfig((prev) => ({ ...prev, judgeModelIds: defaults }));
+    }
+  }, [models, judgeConfig.judgeModelIds]);
 
 
   const applyModelOptions = (
@@ -3711,55 +3766,50 @@ function PromptTestingView() {
   };
 
   const testingModeSwitcher = (
-    <div style={{ display: 'flex', gap: 8, marginBottom: 18, borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
-      <button
-        type="button"
-        onClick={() => setTestingModeTab('single')}
-        style={{
-          padding: '8px 15px',
-          borderRadius: 8,
-          border: 'none',
-          background: testingModeTab === 'single' ? '#eff6ff' : 'transparent',
-          color: testingModeTab === 'single' ? '#1d4ed8' : '#475569',
-          fontSize: 13.5,
-          fontWeight: testingModeTab === 'single' ? 700 : 500,
-          cursor: 'pointer',
-        }}
-      >
-        Prompt Test &amp; Deploy
-      </button>
-      <button
-        type="button"
-        onClick={() => setTestingModeTab('benchmark')}
-        style={{
-          padding: '8px 15px',
-          borderRadius: 8,
-          border: 'none',
-          background: testingModeTab === 'benchmark' ? '#eff6ff' : 'transparent',
-          color: testingModeTab === 'benchmark' ? '#1d4ed8' : '#475569',
-          fontSize: 13.5,
-          fontWeight: testingModeTab === 'benchmark' ? 700 : 500,
-          cursor: 'pointer',
-        }}
-      >
-        Multi-Model Benchmark &amp; Scoring
-      </button>
-      <button
-        type="button"
-        onClick={() => setTestingModeTab('judge')}
-        style={{
-          padding: '8px 15px',
-          borderRadius: 8,
-          border: 'none',
-          background: testingModeTab === 'judge' ? '#eff6ff' : 'transparent',
-          color: testingModeTab === 'judge' ? '#1d4ed8' : '#475569',
-          fontSize: 13.5,
-          fontWeight: testingModeTab === 'judge' ? 700 : 500,
-          cursor: 'pointer',
-        }}
-      >
-        Golden Resume &amp; AI Judges
-      </button>
+    <div className="space-y-3 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTestingModeTab('prompt_arena')}
+            className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition ${
+              testingModeTab === 'prompt_arena' || testingModeTab === 'single'
+                ? 'bg-[#1E50C3] text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Prompt Arena (Old vs. New vs. Golden)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTestingModeTab('benchmark')}
+            className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition ${
+              testingModeTab === 'benchmark'
+                ? 'bg-[#1E50C3] text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Model Arena (Model vs. Model vs. Golden)
+          </button>
+        </div>
+
+        {testingModeTab === 'single' && (
+          <button
+            type="button"
+            onClick={() => setTestingModeTab('prompt_arena')}
+            className="text-xs font-semibold text-blue-600 hover:underline"
+          >
+            ← Back to 3-Way Prompt Arena
+          </button>
+        )}
+      </div>
+
+      <SharedJudgeConfigBar
+        models={models}
+        jobDescription={sharedJdPreview || draftTestInput?.jobDescription || ''}
+        config={judgeConfig}
+        onChange={updateJudgeConfig}
+      />
     </div>
   );
 
@@ -3795,25 +3845,25 @@ function PromptTestingView() {
           prompts={prompts}
           models={models}
           clients={testingClients}
+          judgeConfig={judgeConfig}
+          onJobDescriptionChange={setSharedJdPreview}
         />
       </>
     );
   }
 
-  if (testingModeTab === 'judge') {
+  if (testingModeTab === 'prompt_arena') {
     return (
       <>
         {testingModeSwitcher}
-        <EvaluationJudgePanel
-          models={models}
+        <PromptArenaPanel
           prompts={prompts}
-          latestRun={latestRun}
-          activePrompt={globalPrompt}
-          activeVersion={latestVersion}
-          defaultModelId={selectedModelId}
-          onPromptDecisionComplete={() => {
-            loadTestingData();
-          }}
+          models={models}
+          clients={testingClients}
+          judgeConfig={judgeConfig}
+          onJobDescriptionChange={setSharedJdPreview}
+          onPromptsChanged={() => loadTestingData()}
+          onSwitchToSingleLifecycle={() => setTestingModeTab('single')}
         />
       </>
     );

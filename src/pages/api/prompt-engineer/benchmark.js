@@ -6,6 +6,12 @@ import { generateTailoredResumeText } from '../../../lib/ai/generateTailoredResu
 import { scoreTailoredResume } from '../../../lib/ai/scoreTailoredResume';
 import { isSupportedTailoredResumeModel } from '../../../lib/ai/supportedModels';
 import { estimateTokenCostUsd } from '../../../lib/ai/tokenTelemetry';
+import { runLlmCompletion } from '../../../lib/ai/llmClient';
+import {
+  analyzeResumeStructureAndWords,
+  DEFAULT_JUDGE_SYSTEM_PROMPT,
+} from '../../../lib/ai/threeWayCompare';
+import { DEFAULT_EVALUATION_THRESHOLDS } from '../../../lib/ai/evaluationRubric';
 
 export const config = {
   maxDuration: 60,
@@ -48,6 +54,26 @@ export default async function handler(req, res) {
     const clientContext =
       body.clientContext && typeof body.clientContext === 'object' ? body.clientContext : {};
     const enforceSavedTemplate = body.enforceSavedTemplate !== false;
+    const goldenResumeText = String(body.goldenResumeText || '').trim();
+    const goldenExternalScore =
+      body.goldenExternalScore !== undefined && body.goldenExternalScore !== null && body.goldenExternalScore !== ''
+        ? Number(body.goldenExternalScore)
+        : null;
+    const customJudgePrompt = String(body.customJudgePrompt || '').trim();
+    const judgeModelIds = [
+      ...new Set(
+        (Array.isArray(body.judgeModelIds) ? body.judgeModelIds : [])
+          .map((m) => String(m || '').trim())
+          .filter(Boolean)
+      ),
+    ].slice(0, 3);
+    const thresholds = {
+      ...DEFAULT_EVALUATION_THRESHOLDS,
+      ...(body.thresholds && typeof body.thresholds === 'object' ? body.thresholds : {}),
+    };
+    const goldenProfile = goldenResumeText
+      ? analyzeResumeStructureAndWords(goldenResumeText, jobDescription)
+      : null;
 
     if (!sourceResumeText || sourceResumeText.length < 40) {
       throw new PortalApiError(400, 'Load a Client resume or paste a source resume (at least 40 characters).');
@@ -133,6 +159,20 @@ export default async function handler(req, res) {
           company,
           position,
         });
+        const structure = analyzeResumeStructureAndWords(generated.resumeText, jobDescription);
+        const deltaVsGolden = goldenProfile
+          ? {
+              overall: structure.threeLens.overallScore - goldenProfile.threeLens.overallScore,
+              ats: structure.threeLens.atsScore - goldenProfile.threeLens.atsScore,
+              recruiter: structure.threeLens.recruiterScore - goldenProfile.threeLens.recruiterScore,
+              hiringManager: structure.threeLens.hiringManagerScore - goldenProfile.threeLens.hiringManagerScore,
+              formatting: structure.formattingScore - goldenProfile.formattingScore,
+              wordCount: structure.wordCount - goldenProfile.wordCount,
+              beatsOrMatchesGolden:
+                structure.threeLens.overallScore - goldenProfile.threeLens.overallScore >=
+                -Math.abs(Number(thresholds.goldenTolerancePts || 3)),
+            }
+          : null;
 
         const promptTokens = generated.usage?.promptTokens || 0;
         const completionTokens = generated.usage?.completionTokens || 0;
@@ -155,6 +195,8 @@ export default async function handler(req, res) {
           totalTokens,
           estimatedCostUsd,
           scores,
+          structure,
+          deltaVsGolden,
           resumeText: generated.resumeText,
         };
       } catch (err) {
@@ -196,10 +238,94 @@ export default async function handler(req, res) {
     const bestFreeOrLocal =
       ranked.find((r) => r.status === 'ok' && (r.provider === 'local_ollama' || r.estimatedCostUsd === 0)) || null;
 
+    // Optional Multi-AI Judge voting across the candidate models vs Golden Reference
+    const okCandidates = ranked.filter((r) => r.status === 'ok' && r.resumeText);
+    let aiJudges = [];
+    if (judgeModelIds.length > 0 && okCandidates.length > 0) {
+      const baseSys = customJudgePrompt || DEFAULT_JUDGE_SYSTEM_PROMPT;
+      const judgeSys = [
+        baseSys,
+        '',
+        'You are judging a head-to-head Model Arena benchmark across candidate AI Models (all using the same fixed prompt).',
+        'Return ONLY a single valid JSON object (no markdown fences) with this exact schema:',
+        '{',
+        '  "winnerModelId": "<exact modelId of best model, or NONE if none pass>",',
+        '  "modelReviews": [',
+        '    { "modelId": "<exact modelId>", "score": <0-100>, "verdict": "PASS" | "FAIL", "beatsGolden": true | false | null, "note": "<1 sentence critique>" }',
+        '  ],',
+        '  "comparisonSummary": "<2 sentences comparing wording, formatting, and Golden parity across the models>"',
+        '}',
+      ].join('\n');
+
+      const judgeUser = [
+        `=== TARGET JOB DESCRIPTION ===\n${jobDescription.slice(0, 4000)}`,
+        `=== SOURCE RESUME (GROUND TRUTH) ===\n${sourceResumeText.slice(0, 4000)}`,
+        goldenResumeText
+          ? `=== GOLDEN REFERENCE RESUME${goldenExternalScore ? ` (External Score: ${goldenExternalScore}/100)` : ''} ===\n${goldenResumeText.slice(0, 4500)}`
+          : '',
+        ...okCandidates.map(
+          (c, i) => `=== MODEL #${i + 1}: ${c.modelId} ===\n${c.resumeText.slice(0, 4500)}`
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const runOneJudge = async (jId) => {
+        const started = Date.now();
+        try {
+          const out = await runLlmCompletion({
+            supabase,
+            modelId: jId,
+            systemPrompt: judgeSys,
+            userPrompt: judgeUser,
+            temperature: 0.1,
+            maxTokens: 1200,
+            telemetry: { userId: profile.id, userRole: profile.role, clientId, workflow: 'ai_judge' },
+          });
+          const cleaned = String(out?.text || '')
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const first = cleaned.indexOf('{');
+          const last = cleaned.lastIndexOf('}');
+          const parsed = JSON.parse(first !== -1 && last > first ? cleaned.slice(first, last + 1) : cleaned);
+          return {
+            modelId: jId,
+            resolvedModel: out?.model || jId,
+            status: 'ok',
+            latencyMs: Date.now() - started,
+            evaluation: parsed,
+          };
+        } catch (err) {
+          return {
+            modelId: jId,
+            resolvedModel: jId,
+            status: 'error',
+            latencyMs: Date.now() - started,
+            error: err?.message || 'Judge failed.',
+            evaluation: null,
+          };
+        }
+      };
+
+      const localJ = judgeModelIds.filter((id) => id.startsWith('local_ollama:'));
+      const cloudJ = judgeModelIds.filter((id) => !id.startsWith('local_ollama:'));
+      const cloudJPromise = Promise.all(cloudJ.map((id) => runOneJudge(id)));
+      const localJResults = [];
+      for (const id of localJ) {
+        localJResults.push(await runOneJudge(id));
+      }
+      aiJudges = [...localJResults, ...(await cloudJPromise)];
+    }
+
     return res.status(200).json({
       ranked,
       winnerModelId: winner?.modelId || null,
       bestFreeModelId: bestFreeOrLocal?.modelId || null,
+      goldenProfile,
+      goldenExternalScore,
+      aiJudges,
       enforceSavedTemplate,
       evaluatedAt: new Date().toISOString(),
     });

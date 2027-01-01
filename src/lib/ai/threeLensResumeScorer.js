@@ -70,9 +70,12 @@ export function computeThreeLensScores({
     tailoredResumeText: cleanResume,
   });
 
-  const rankedKeywords = workshop.keywordDecomposition?.rankedKeywords || [];
-  const matchedKeywords = rankedKeywords.filter((k) => k.matched);
-  const missingKeywords = rankedKeywords.filter((k) => !k.matched);
+  const rankedKeywords =
+    workshop.jdDecomposition?.rankedKeywords ||
+    workshop.keywordDecomposition?.rankedKeywords ||
+    [];
+  const matchedKeywords = rankedKeywords.filter((k) => k.inResume || k.matched);
+  const missingKeywords = rankedKeywords.filter((k) => !k.inResume && !k.matched);
   const keywordMatchPct =
     rankedKeywords.length > 0
       ? Math.round((matchedKeywords.length / rankedKeywords.length) * 100)
@@ -199,6 +202,8 @@ export function computeThreeLensScores({
     atsGap,
     matchedKeywordsCount: matchedKeywords.length,
     totalKeywordsCount: rankedKeywords.length,
+    matchedKeywords: matchedKeywords.map((k) => k.keyword || k.term).filter(Boolean),
+    missingKeywords: missingKeywords.map((k) => k.keyword || k.term).filter(Boolean),
     missingTopKeywords: topMissing,
     strengths,
     improvements,

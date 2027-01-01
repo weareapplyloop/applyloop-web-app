@@ -8,6 +8,8 @@ import {
   FiCpu,
   FiFileText,
   FiPlay,
+  FiThumbsDown,
+  FiThumbsUp,
   FiUser,
   FiAlertTriangle,
   FiEye,
@@ -103,6 +105,8 @@ export default function ModelBenchmarkArena({
   prompts = [],
   models = [],
   clients = [],
+  judgeConfig = null,
+  onJobDescriptionChange,
 }) {
   const [selectedPromptVersionId, setSelectedPromptVersionId] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -125,7 +129,30 @@ export default function ModelBenchmarkArena({
   const [result, setResult] = useState(null);
   const [previewModelId, setPreviewModelId] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const [modelActionBusy, setModelActionBusy] = useState('');
+  const [modelActionMessage, setModelActionMessage] = useState('');
   const abortRef = useRef(null);
+
+  const handleModelDecision = async (modelId, decision) => {
+    setModelActionBusy(`${modelId}:${decision}`);
+    setModelActionMessage('');
+    setError('');
+    try {
+      const payload = await apiRequest('/api/prompt-engineer/judge', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'model_decision',
+          modelId,
+          decision,
+        }),
+      });
+      setModelActionMessage(payload.message || `Model ${decision}d.`);
+    } catch (err) {
+      setError(err?.message || 'Unable to update model qualification.');
+    } finally {
+      setModelActionBusy('');
+    }
+  };
 
   const readyModels = useMemo(() => models.filter(m => m.configured), [models]);
   const otherModels = models.filter((m) => !m.configured);
@@ -236,6 +263,11 @@ export default function ModelBenchmarkArena({
           sourceResumeText,
           jobDescription,
           enforceSavedTemplate,
+          goldenResumeText: judgeConfig?.goldenResumeText || '',
+          goldenExternalScore: judgeConfig?.goldenExternalScore ?? null,
+          judgeModelIds: judgeConfig?.judgeModelIds || [],
+          customJudgePrompt: judgeConfig?.customJudgePrompt || '',
+          thresholds: judgeConfig?.thresholds || {},
         }),
       });
       setResult(data);
@@ -521,7 +553,10 @@ export default function ModelBenchmarkArena({
             </span>
             <textarea
               value={jobDescription}
-              onChange={(e) => setJobDescription(e.target.value)}
+              onChange={(e) => {
+                setJobDescription(e.target.value);
+                onJobDescriptionChange?.(e.target.value);
+              }}
               placeholder="Paste the full Job Description here..."
               style={{
                 minHeight: 200,
@@ -593,19 +628,28 @@ export default function ModelBenchmarkArena({
         >
           <div>
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-              Benchmark Results — Ranked Best to Worst
+              Model Arena Results — Ranked Best to Worst{result.goldenProfile ? ' vs. Golden Reference' : ''}
             </h3>
             <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
               {result.winnerModelId ? `🏆 Overall Winner: ${result.winnerModelId}` : 'No model succeeded.'}
               {result.bestFreeModelId ? ` · Best Zero-Cost Local/Free: ${result.bestFreeModelId}` : ''}
+              {result.goldenProfile
+                ? ` · Golden Baseline: ATS ${result.goldenProfile.threeLens.atsScore} / Rec ${result.goldenProfile.threeLens.recruiterScore} / HM ${result.goldenProfile.threeLens.hiringManagerScore} (${result.goldenProfile.wordCount} words, Format ${result.goldenProfile.formattingScore}/100)`
+                : ''}
             </p>
           </div>
+
+          {modelActionMessage && (
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 12.5, fontWeight: 600 }}>
+              {modelActionMessage}
+            </div>
+          )}
 
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                  {['Rank', 'Model / Provider', 'Overall', 'ATS & JD', 'Factual Integrity', 'Template', 'Speed & Cost', 'Preview'].map((h) => (
+                  {['Rank', 'Model / Provider', '3-Lens & Overall', 'Words & Format', 'vs. Golden', 'Factual Integrity', 'Speed & Cost', 'Actions'].map((h) => (
                     <th key={h} style={{ textAlign: 'left', padding: '11px 12px', fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
                       {h}
                     </th>
@@ -635,21 +679,49 @@ export default function ModelBenchmarkArena({
                           <td style={{ padding: '12px' }}>
                             <ScorePill value={row.scores.overallScore} />{' '}
                             <strong style={{ marginLeft: 4, fontSize: 12 }}>{row.scores.grade}</strong>
+                            {row.structure?.threeLens && (
+                              <div style={{ fontSize: 11, color: '#475569', marginTop: 4 }}>
+                                ATS {row.structure.threeLens.atsScore} · Rec {row.structure.threeLens.recruiterScore} · HM {row.structure.threeLens.hiringManagerScore}
+                              </div>
+                            )}
                           </td>
-                          <td style={{ padding: '12px' }}>
-                            <ScorePill value={row.scores.atsScore} />
-                            <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
-                              {row.scores.matchedKeywordsCount}/{row.scores.totalKeywordsCount} JD skills
+                          <td style={{ padding: '12px', fontSize: 12 }}>
+                            <div>
+                              <strong>{row.structure?.formattingScore ?? row.scores.templateScore}/100</strong> fmt
                             </div>
+                            <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
+                              {row.structure?.wordCount || 0}w · {row.structure?.bulletCount || 0} bullets
+                            </div>
+                          </td>
+                          <td style={{ padding: '12px', fontSize: 12 }}>
+                            {row.deltaVsGolden ? (
+                              <div>
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '3px 8px',
+                                    borderRadius: 999,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    background: row.deltaVsGolden.beatsOrMatchesGolden ? '#ecfdf5' : '#fef2f2',
+                                    color: row.deltaVsGolden.beatsOrMatchesGolden ? '#047857' : '#b91c1c',
+                                  }}
+                                >
+                                  {row.deltaVsGolden.overall >= 0 ? `+${row.deltaVsGolden.overall}` : row.deltaVsGolden.overall} pts
+                                </span>
+                                <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
+                                  ATS {row.deltaVsGolden.ats >= 0 ? `+${row.deltaVsGolden.ats}` : row.deltaVsGolden.ats}
+                                </div>
+                              </div>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: 11.5 }}>No Golden</span>
+                            )}
                           </td>
                           <td style={{ padding: '12px' }}>
                             <ScorePill value={row.scores.factualScore} />
                             <div style={{ fontSize: 11, color: row.scores.factualIssues.length > 0 ? '#b91c1c' : '#047857', marginTop: 3 }}>
                               {row.scores.factualIssues.length === 0 ? '0 fabrications' : `${row.scores.factualIssues.length} flag(s)`}
                             </div>
-                          </td>
-                          <td style={{ padding: '12px' }}>
-                            <ScorePill value={row.scores.templateScore} />
                           </td>
                           <td style={{ padding: '12px', fontSize: 12.5 }}>
                             <div><strong>{(row.latencyMs / 1000).toFixed(1)}s</strong> · {row.totalTokens.toLocaleString()} tok</div>
@@ -658,25 +730,67 @@ export default function ModelBenchmarkArena({
                             </div>
                           </td>
                           <td style={{ padding: '12px' }}>
-                            <button
-                              type="button"
-                              onClick={() => setPreviewModelId(row.modelId)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                padding: '6px 11px',
-                                borderRadius: 7,
-                                border: previewModelId === row.modelId ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                                background: previewModelId === row.modelId ? '#eff6ff' : '#fff',
-                                color: previewModelId === row.modelId ? '#1d4ed8' : '#0f172a',
-                                fontSize: 12,
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <FiEye size={13} /> Inspect
-                            </button>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => setPreviewModelId(row.modelId)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 9px',
+                                  borderRadius: 7,
+                                  border: previewModelId === row.modelId ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                                  background: previewModelId === row.modelId ? '#eff6ff' : '#fff',
+                                  color: previewModelId === row.modelId ? '#1d4ed8' : '#0f172a',
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <FiEye size={12} /> Inspect
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(modelActionBusy)}
+                                onClick={() => handleModelDecision(row.modelId, 'approve')}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 9px',
+                                  borderRadius: 7,
+                                  border: '1px solid #a7f3d0',
+                                  background: '#ecfdf5',
+                                  color: '#047857',
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <FiThumbsUp size={11} /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(modelActionBusy)}
+                                onClick={() => handleModelDecision(row.modelId, 'disapprove')}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 9px',
+                                  borderRadius: 7,
+                                  border: '1px solid #fecaca',
+                                  background: '#fef2f2',
+                                  color: '#b91c1c',
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <FiThumbsDown size={11} /> Disapprove
+                              </button>
+                            </div>
                           </td>
                         </>
                       ) : (
@@ -691,6 +805,57 @@ export default function ModelBenchmarkArena({
               </tbody>
             </table>
           </div>
+
+          {/* Multi-AI Judge Votes for Model Arena */}
+          {Array.isArray(result.aiJudges) && result.aiJudges.length > 0 && (
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 7 }}>
+                <FiCpu color="#2563eb" /> AI Judge Panel Votes ({result.aiJudges.length})
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+                {result.aiJudges.map((j, idx) => (
+                  <div
+                    key={`${j.modelId}-${idx}`}
+                    style={{
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 12,
+                      padding: 14,
+                      background: '#f8fafc',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 13, color: '#0f172a' }}>Judge #{idx + 1}: {j.resolvedModel}</strong>
+                      {j.status === 'ok' && j.evaluation?.winnerModelId && (
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#166534' }}>
+                          Winner: {j.evaluation.winnerModelId}
+                        </span>
+                      )}
+                    </div>
+                    {j.status !== 'ok' ? (
+                      <span style={{ fontSize: 12, color: '#b91c1c' }}>{j.error}</span>
+                    ) : (
+                      <>
+                        {j.evaluation?.comparisonSummary && (
+                          <p style={{ margin: 0, fontSize: 12, color: '#334155', lineHeight: 1.5 }}>
+                            {j.evaluation.comparisonSummary}
+                          </p>
+                        )}
+                        {(j.evaluation?.modelReviews || []).map((rev) => (
+                          <div key={rev.modelId} style={{ fontSize: 11.5, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '7px 10px' }}>
+                            <strong>{rev.modelId}</strong> — <span style={{ color: rev.verdict === 'PASS' ? '#047857' : '#b91c1c', fontWeight: 700 }}>{rev.verdict} ({rev.score}/100)</span>
+                            {rev.note ? <div style={{ color: '#475569', marginTop: 2 }}>{rev.note}</div> : null}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {previewRow && previewRow.status === 'ok' && (
             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>

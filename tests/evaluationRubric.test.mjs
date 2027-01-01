@@ -5,6 +5,12 @@ import {
   computeMultiJudgeVerdict,
   parseJudgeJsonResponse,
 } from '../src/lib/ai/evaluationRubric.js';
+import {
+  aggregatePromptArenaJudges,
+  analyzeResumeStructureAndWords,
+  compareThreeResumes,
+  parseThreeWayJudgeResponse,
+} from '../src/lib/ai/threeWayCompare.js';
 
 const SAMPLE_JD = `
 Senior Cybersecurity Engineer — SOC & Cloud Security
@@ -131,4 +137,59 @@ test('computeMultiJudgeVerdict enforces zero-fabrication hard gate, multi-judge 
   });
   assert.equal(fabFail.verdict, 'FAIL');
   assert.equal(fabFail.overriddenByHuman, false);
+});
+
+test('threeWayCompare measures words/formatting/3-Lens across Golden vs Old vs New and aggregates AI Judge Prompt Diagnosis votes', () => {
+  const struct = analyzeResumeStructureAndWords(GOLDEN_RESUME, SAMPLE_JD);
+  assert.ok(struct.wordCount > 50);
+  assert.equal(struct.bulletCount, 3);
+  assert.ok(struct.quantifiedMetrics >= 4);
+  assert.ok(struct.formattingScore >= 60);
+
+  const threeWay = compareThreeResumes({
+    goldenResumeText: GOLDEN_RESUME,
+    oldResumeText: WEAK_CANDIDATE_RESUME,
+    newResumeText: GOLDEN_RESUME,
+    jobDescription: SAMPLE_JD,
+    goldenExternalScore: 93,
+  });
+  assert.equal(threeWay.hasGolden, true);
+  assert.equal(threeWay.deterministicWinner, 'NEW_PROMPT');
+  assert.ok(threeWay.deltas.newVsOld.overall > 0);
+  assert.ok(threeWay.keywordDiff.gainedInNew.length > 0);
+  assert.equal(threeWay.keywordDiff.lostInNew.length, 0);
+
+  const judgeParsed = parseThreeWayJudgeResponse(
+    JSON.stringify({
+      vote: 'NEW_PROMPT',
+      goldenScore: 92,
+      oldPromptScore: 54,
+      newPromptScore: 91,
+      newBeatsGolden: true,
+      wordingComparison: 'New Prompt uses sharper SIEM/NIST action verbs.',
+      formattingComparison: 'New Prompt matches Golden section hierarchy.',
+      promptDiagnosis: {
+        rootCauseSummary: 'New Prompt explicitly required quantified metrics and keyword mirroring.',
+        whatNewDidBetter: ['Added SIEM & Splunk metrics'],
+        whatOldDidBetter: ['Slightly shorter summary'],
+        suggestedPromptEdits: ['Cap summary at 3 lines'],
+      },
+      recommendation: 'Approve & deploy New Prompt.',
+    })
+  );
+  assert.equal(judgeParsed.vote, 'NEW_PROMPT');
+  assert.equal(judgeParsed.promptDiagnosis.suggestedPromptEdits.length, 1);
+
+  const consensus = aggregatePromptArenaJudges({
+    threeWay,
+    oldFactual: { hasPotentialFabrications: false },
+    newFactual: { hasPotentialFabrications: false },
+    aiJudges: [
+      { status: 'ok', evaluation: judgeParsed },
+      { status: 'ok', evaluation: { ...judgeParsed, newPromptScore: 89 } },
+    ],
+    thresholds: { minAtsScore: 70, minJudgeScore: 85, goldenTolerancePts: 3 },
+  });
+  assert.equal(consensus.consensusDecision, 'APPROVE_NEW_PROMPT');
+  assert.equal(consensus.votes.newPrompt, 2);
 });
