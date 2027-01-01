@@ -5,7 +5,9 @@ import {
   FiDownload,
   FiExternalLink,
   FiFileText,
+  FiFolder,
   FiLock,
+  FiRefreshCw,
 } from 'react-icons/fi';
 import { createClient } from '../../lib/supabase/client';
 import ApplicationProofModal from './ApplicationProofModal';
@@ -22,9 +24,9 @@ function formatCompanyPdfName(company = '') {
 }
 
 /**
- * Clean Attachment Cards for submitted Job Application Detail views (Applicant & Client Portals):
- * 1. Tailored Resume (Locked PDF): Open PDF + Download PDF (`<Company_Name>.pdf`).
- * 2. Submission Confirmation Proof & Tracker card.
+ * Clean Attachment Cards for submitted Job Application Detail views (Applicant, Client & Audit Portals):
+ * 1. Tailored Resume (Locked PDF): Open PDF + Download PDF (`<Company_Name>.pdf`) + Drive Resume Folder link.
+ * 2. Submission Confirmation Proof & Tracking Sheet card.
  */
 export default function ApplicationAttachmentsBar({
   application,
@@ -34,6 +36,8 @@ export default function ApplicationAttachmentsBar({
   const [proofModalOpen, setProofModalOpen] = useState(false);
   const [openingPdf, setOpeningPdf] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [syncingDrive, setSyncingDrive] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState('');
   const [accessToken, setAccessToken] = useState('');
 
   useEffect(() => {
@@ -72,14 +76,47 @@ export default function ApplicationAttachmentsBar({
   const resumeText = String(application?.tailoredResumeText || '').trim();
   const hasResume = Boolean(
     resumeText ||
+      application?.hasTailoredResume ||
+      (application?.resumeName && application.resumeName !== 'N/A') ||
+      (application?.resume && application.resume !== 'N/A') ||
+      proofInfo?.hasTailoredResume ||
+      proofInfo?.hasArchivedResumePdf ||
       proofInfo?.archivedResumePdfUrl ||
-      proofInfo?.driveResumeUrl ||
-      (application?.resume && application.resume !== 'N/A')
+      proofInfo?.driveResumeUrl
   );
 
   const companyPdfName = formatCompanyPdfName(application?.company || proofInfo?.company);
+  const resumeFolderUrl = proofInfo?.clientResumeFolderUrl || '';
+  const driveResumeUrl = proofInfo?.driveResumeUrl || application?.driveResumeUrl || '';
   const trackingSheetUrl = proofInfo?.clientTrackingSheetUrl || '';
   const hasProof = Boolean(proofInfo?.hasProofSnapshot || application?.hasProofSnapshot);
+
+  const handleSyncToDrive = async () => {
+    if (!application?.id || syncingDrive) return;
+    setSyncingDrive(true);
+    setSyncFeedback('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const res = await fetch(
+        `/api/applications/${encodeURIComponent(application.id)}/proof`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ resyncOnly: true }),
+        }
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSyncFeedback(payload.error || 'Drive sync failed.');
+        return;
+      }
+      setProofInfo(payload);
+      setSyncFeedback(payload.syncMessage || 'Synced to Google Drive.');
+    } finally {
+      setSyncingDrive(false);
+    }
+  };
 
   const handleOpenOrDownloadPdf = async (download = false) => {
     if (!application?.id) return;
@@ -256,6 +293,55 @@ export default function ApplicationAttachmentsBar({
                 >
                   <FiDownload size={13} /> {downloadingPdf ? 'Saving…' : 'Download PDF'}
                 </button>
+
+                {(driveResumeUrl || resumeFolderUrl) && (
+                  <a
+                    href={driveResumeUrl || resumeFolderUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 13px',
+                      borderRadius: 8,
+                      border: driveResumeUrl ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                      background: driveResumeUrl ? '#ecfdf5' : '#f8fafc',
+                      color: driveResumeUrl ? '#047857' : '#334155',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <FiFolder size={13} />
+                    {driveResumeUrl ? 'In Drive Folder ✓' : 'Resume Folder'}
+                    <FiExternalLink size={11} />
+                  </a>
+                )}
+
+                {canUploadProof && resumeFolderUrl && !driveResumeUrl && (
+                  <button
+                    type="button"
+                    disabled={syncingDrive}
+                    onClick={handleSyncToDrive}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 13px',
+                      borderRadius: 8,
+                      border: '1px solid #bfdbfe',
+                      background: '#eff6ff',
+                      color: '#1d4ed8',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: syncingDrive ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <FiRefreshCw size={12} />
+                    {syncingDrive ? 'Syncing…' : 'Push to Drive'}
+                  </button>
+                )}
               </>
             ) : (
               <span style={{ fontSize: 12, color: '#94a3b8' }}>
@@ -263,6 +349,17 @@ export default function ApplicationAttachmentsBar({
               </span>
             )}
           </div>
+
+          {hasResume && !driveResumeUrl && resumeFolderUrl && proofInfo && !proofInfo.googleSyncConfigured && (
+            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: -4 }}>
+              Saved in ApplyLoop storage. Connect Google Drive Service Account in <strong>Owner → Settings</strong> to auto-upload PDFs to the client&apos;s Drive folder.
+            </div>
+          )}
+          {syncFeedback && (
+            <div style={{ fontSize: 11.5, color: '#1d4ed8', fontWeight: 600 }}>
+              {syncFeedback}
+            </div>
+          )}
         </div>
 
         {/* Card 2: Submission Proof Snapshot & Tracking Sheet */}

@@ -21,6 +21,7 @@ import {
 import { hashNormalizedResume } from '../operations/analyzeOperationsIntegrity.js';
 import { computeThreeLensScores } from '../ai/threeLensResumeScorer.js';
 import { autoTriageApplication } from '../audits/autoTriageApplication.js';
+import { decryptProviderApiKey } from '../security/providerSecurity.js';
 
 export function extractGoogleDriveFolderId(url = '') {
   const s = String(url || '').trim();
@@ -39,7 +40,7 @@ export function extractGoogleSpreadsheetId(url = '') {
   return match ? match[1] : null;
 }
 
-function getServiceAccountCredentials() {
+function getEnvServiceAccountCredentials() {
   const rawJson = String(process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '').trim();
   if (rawJson) {
     try {
@@ -48,6 +49,7 @@ function getServiceAccountCredentials() {
         return {
           clientEmail: parsed.client_email,
           privateKey: String(parsed.private_key).replace(/\\n/g, '\n'),
+          source: 'env',
         };
       }
     } catch {
@@ -61,13 +63,42 @@ function getServiceAccountCredentials() {
     .trim();
 
   if (email && key) {
-    return { clientEmail: email, privateKey: key };
+    return { clientEmail: email, privateKey: key, source: 'env' };
   }
   return null;
 }
 
+export async function resolveServiceAccountCredentials(supabase = null) {
+  if (supabase) {
+    try {
+      const { data: row } = await supabase
+        .from('google_workspace_config')
+        .select('service_account_email, encrypted_private_key, is_enabled')
+        .eq('id', 'default')
+        .maybeSingle();
+      if (row && row.is_enabled !== false && row.service_account_email && row.encrypted_private_key) {
+        const decrypted = decryptProviderApiKey(row.encrypted_private_key);
+        if (decrypted) {
+          return {
+            clientEmail: row.service_account_email,
+            privateKey: String(decrypted).replace(/\\n/g, '\n'),
+            source: 'saved',
+          };
+        }
+      }
+    } catch {
+      // table may not exist yet; fall through to env
+    }
+  }
+  return getEnvServiceAccountCredentials();
+}
+
 export function isGoogleWorkspaceSyncConfigured() {
-  return Boolean(getServiceAccountCredentials());
+  return Boolean(getEnvServiceAccountCredentials());
+}
+
+export async function isGoogleWorkspaceSyncConfiguredAsync(supabase = null) {
+  return Boolean(await resolveServiceAccountCredentials(supabase));
 }
 
 function base64UrlEncode(input) {
@@ -75,8 +106,8 @@ function base64UrlEncode(input) {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-async function getGoogleAccessToken() {
-  const creds = getServiceAccountCredentials();
+export async function getGoogleAccessToken(supabase = null) {
+  const creds = await resolveServiceAccountCredentials(supabase);
   if (!creds) return null;
 
   const now = Math.floor(Date.now() / 1000);
@@ -84,7 +115,7 @@ async function getGoogleAccessToken() {
   const claim = base64UrlEncode(
     JSON.stringify({
       iss: creds.clientEmail,
-      scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets',
+      scope: 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets',
       aud: 'https://oauth2.googleapis.com/token',
       exp: now + 3500,
       iat: now,
@@ -111,6 +142,44 @@ async function getGoogleAccessToken() {
     throw new Error(payload?.error_description || payload?.error || 'Google OAuth token exchange failed.');
   }
   return payload.access_token;
+}
+
+export async function testGoogleDriveFolderAccess({ supabase, folderUrl = '' }) {
+  const accessToken = await getGoogleAccessToken(supabase);
+  if (!accessToken) {
+    throw new Error('Google Service Account credentials are not configured yet.');
+  }
+  const folderId = extractGoogleDriveFolderId(folderUrl);
+  if (!folderId) {
+    return {
+      ok: true,
+      message: 'Google OAuth token verified! Share each client Resume Folder with your Service Account email as Editor.',
+    };
+  }
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?supportsAllDrives=true&fields=id,name,capabilities(canAddChildren)`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload?.id) {
+    throw new Error(
+      payload?.error?.message ||
+        'Google OAuth succeeded, but the Service Account cannot access that Resume Folder yet. Share the folder with the Service Account email as Editor.'
+    );
+  }
+  if (payload?.capabilities?.canAddChildren === false) {
+    throw new Error(
+      `Found folder "${payload.name}", but the Service Account only has Viewer access. Change it to Editor so ApplyLoop can upload PDFs.`
+    );
+  }
+  return {
+    ok: true,
+    folderName: payload.name,
+    message: `Connected & verified write access to Drive folder "${payload.name}".`,
+  };
 }
 
 async function uploadBufferToGoogleDrive({
@@ -209,7 +278,7 @@ export async function syncApplicationArtifacts({
   const pdfName = formatCompanyPdfFileName(row.company);
   const folderId = extractGoogleDriveFolderId(client?.resume_folder_url);
   const spreadsheetId = extractGoogleSpreadsheetId(client?.tracking_sheet_url);
-  const configured = isGoogleWorkspaceSyncConfigured();
+  const configured = await isGoogleWorkspaceSyncConfiguredAsync(supabase);
   const steps = {
     resume: clean ? 'pending' : 'not_required',
     proof: current.pending_proof_hash || proofSnapshotBuffer || proofConfirmationNote ? 'pending' : row.proof_snapshot_path ? 'saved' : 'not_attached',
@@ -278,7 +347,7 @@ export async function syncApplicationArtifacts({
       supabase, application: row, client, fallbackAuditorId: actorUserId,
     }));
     let token;
-    const getToken = () => token ||= getGoogleAccessToken();
+    const getToken = () => token ||= getGoogleAccessToken(supabase);
     async function download(path) {
       const { data, error } = await storage.download(path);
       if (error || !data) throw new Error('Stored file unavailable');

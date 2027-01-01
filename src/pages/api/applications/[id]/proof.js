@@ -5,7 +5,15 @@ import {
 } from '../../../../lib/auth/requirePortalProfile';
 import { decodeProof } from '../../../../lib/uploads/decodeProof';
 import { verifySnapshotBeforeSubmission } from '../../../../lib/uploads/checkDuplicateSnapshot';
-import { syncApplicationArtifacts } from '../../../../lib/integrations/googleWorkspaceSync';
+import {
+  isGoogleWorkspaceSyncConfiguredAsync,
+  syncApplicationArtifacts,
+} from '../../../../lib/integrations/googleWorkspaceSync';
+import { parseResumeTextToTemplate } from '../../../../lib/resumes/applyloopResumeTemplate';
+import {
+  buildApplyLoopPdfBuffer,
+  formatCompanyPdfFileName,
+} from '../../../../lib/resumes/buildApplyLoopPdf';
 
 export const config = {
   api: {
@@ -81,56 +89,104 @@ export default async function handler(req, res) {
       : { data: null };
 
     const buildSignedResponse = async (appRow) => {
+      let currentRow = appRow;
+      const cleanResumeText = String(currentRow.tailored_resume_text || '').trim();
+
+      // Lazily archive <Company_Name>.pdf into Supabase Storage for legacy applications that only stored tailored_resume_text
+      if (cleanResumeText && !currentRow.tailored_resume_pdf_path) {
+        try {
+          const pdfFileName = formatCompanyPdfFileName(currentRow.company);
+          const parsed = parseResumeTextToTemplate(cleanResumeText, {
+            fullName: clientProfile?.full_name || '',
+          });
+          const pdfBuffer = await buildApplyLoopPdfBuffer(parsed);
+          const folderOwner = ownerUserId || currentRow.client_id;
+          const storagePath = `${folderOwner}/applications/${currentRow.id}/${pdfFileName}`;
+          const { error: uploadErr } = await supabase.storage
+            .from('client-resumes')
+            .upload(storagePath, pdfBuffer, {
+              contentType: 'application/pdf',
+              upsert: true,
+            });
+          if (!uploadErr) {
+            await supabase
+              .from('applications')
+              .update({
+                tailored_resume_pdf_path: storagePath,
+                resume_name: pdfFileName,
+              })
+              .eq('id', currentRow.id);
+            currentRow = {
+              ...currentRow,
+              tailored_resume_pdf_path: storagePath,
+              resume_name: pdfFileName,
+            };
+          }
+        } catch {
+          // non-blocking; /resume-pdf will also stream dynamically
+        }
+      }
+
       let proofSnapshotUrl = '';
       let archivedResumePdfUrl = '';
       let archivedResumeDocxUrl = '';
 
-      if (appRow.proof_snapshot_path) {
+      if (currentRow.proof_snapshot_path) {
         const { data: signed } = await supabase.storage
           .from('client-resumes')
-          .createSignedUrl(appRow.proof_snapshot_path, 300);
+          .createSignedUrl(currentRow.proof_snapshot_path, 300);
         proofSnapshotUrl = signed?.signedUrl || '';
       }
 
-      if (appRow.tailored_resume_pdf_path) {
+      if (currentRow.tailored_resume_pdf_path) {
         const { data: signed } = await supabase.storage
           .from('client-resumes')
-          .createSignedUrl(appRow.tailored_resume_pdf_path, 300);
+          .createSignedUrl(currentRow.tailored_resume_pdf_path, 300);
         archivedResumePdfUrl = signed?.signedUrl || '';
       }
 
-      if (appRow.tailored_resume_docx_path) {
+      if (currentRow.tailored_resume_docx_path) {
         const { data: signed } = await supabase.storage
           .from('client-resumes')
-          .createSignedUrl(appRow.tailored_resume_docx_path, 300);
+          .createSignedUrl(currentRow.tailored_resume_docx_path, 300);
         archivedResumeDocxUrl = signed?.signedUrl || '';
       }
 
+      const googleSyncConfigured = await isGoogleWorkspaceSyncConfiguredAsync(supabase);
+      const hasTailoredResume = Boolean(
+        cleanResumeText ||
+          currentRow.tailored_resume_pdf_path ||
+          currentRow.drive_resume_url ||
+          currentRow.resume_path
+      );
+
       return {
-        applicationId: appRow.id,
-        company: appRow.company,
-        jobUrl: appRow.job_url,
-        position: appRow.position,
-        location: appRow.location || '',
-        status: appRow.status,
-        appliedAt: appRow.applied_at,
+        applicationId: currentRow.id,
+        company: currentRow.company,
+        jobUrl: currentRow.job_url,
+        position: currentRow.position,
+        location: currentRow.location || '',
+        status: currentRow.status,
+        appliedAt: currentRow.applied_at,
         clientName: clientProfile?.full_name || 'Client',
-        proofRequired: Boolean(appRow.pending_proof_hash),
-        hasProofSnapshot: Boolean(appRow.proof_snapshot_path || appRow.drive_snapshot_url),
+        proofRequired: Boolean(currentRow.pending_proof_hash),
+        hasProofSnapshot: Boolean(currentRow.proof_snapshot_path || currentRow.drive_snapshot_url),
         proofSnapshotUrl,
-        proofSnapshotName: appRow.proof_snapshot_name || '',
-        proofConfirmationNote: appRow.proof_confirmation_note || '',
-        proofUploadedAt: appRow.proof_uploaded_at || null,
-        hasArchivedResumePdf: Boolean(appRow.tailored_resume_pdf_path || appRow.drive_resume_url),
+        proofSnapshotName: currentRow.proof_snapshot_name || '',
+        proofConfirmationNote: currentRow.proof_confirmation_note || '',
+        proofUploadedAt: currentRow.proof_uploaded_at || null,
+        hasTailoredResume,
+        hasArchivedResumePdf: Boolean(currentRow.tailored_resume_pdf_path || currentRow.drive_resume_url || hasTailoredResume),
         archivedResumePdfUrl,
-        hasArchivedResumeDocx: Boolean(appRow.tailored_resume_docx_path || appRow.drive_resume_url),
+        hasArchivedResumeDocx: Boolean(currentRow.tailored_resume_docx_path || currentRow.drive_resume_url),
         archivedResumeDocxUrl,
-        resumeName: appRow.resume_name || '',
-        driveResumeUrl: appRow.drive_resume_url || '',
-        driveSnapshotUrl: appRow.drive_snapshot_url || '',
-        trackerSheetSyncedAt: appRow.tracker_sheet_synced_at || null,
-        syncStatus: appRow.sync_status || 'archived_locally',
-        syncMessage: appRow.sync_message || '',
+        resumeName: currentRow.resume_name || (hasTailoredResume ? formatCompanyPdfFileName(currentRow.company) : ''),
+        driveResumeUrl: currentRow.drive_resume_url || '',
+        driveSnapshotUrl: currentRow.drive_snapshot_url || '',
+        trackerSheetSyncedAt: currentRow.tracker_sheet_synced_at || null,
+        syncStatus: currentRow.sync_status || 'archived_locally',
+        syncMessage: currentRow.sync_message || '',
+        googleSyncConfigured,
         clientResumeFolderUrl: client?.resume_folder_url || '',
         clientTrackingSheetUrl: client?.tracking_sheet_url || '',
       };

@@ -24,6 +24,7 @@ import { createClient } from '../../lib/supabase/client';
 import AccountPauseControlPanel from '../../shared/components/AccountPauseControlPanel';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
 import TokenObservabilityPanel from '../../shared/components/TokenObservabilityPanel';
+import GoogleDriveSyncSettingsCard from '../../shared/components/GoogleDriveSyncSettingsCard';
 import LlmProvidersPanel from '../prompt-engineer/LlmProvidersPanel';
 import { AxisLineChart } from './OwnerCharts';
 import styles from './OwnerPortal.module.css';
@@ -510,6 +511,9 @@ export function SettingsPage() {
             </div>
           </SettingsSection>
         </div>
+      </div>
+      <div style={{ marginTop: 20 }}>
+        <GoogleDriveSyncSettingsCard />
       </div>
     </>
   );

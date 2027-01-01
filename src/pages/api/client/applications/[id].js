@@ -1,5 +1,6 @@
 import { ApiError } from '../../../../lib/auth/requireAdmin';
 import { requireClient } from '../../../../lib/auth/requireClient';
+import { formatCompanyPdfFileName } from '../../../../lib/resumes/buildApplyLoopPdf';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -98,6 +99,7 @@ export default async function handler(
         preferences,
         job_url,
         resume_name, tailored_resume_pdf_path, tailored_resume_text, cover_letter_text,
+        drive_resume_url, drive_snapshot_url, sync_status, sync_message,
         cover_letter_name,
         feedback,
         job_details,
@@ -247,8 +249,22 @@ export default async function handler(
         preferences:
           application.preferences || [],
         jobUrl: application.job_url,
+        hasTailoredResume: Boolean(
+          application.tailored_resume_pdf_path ||
+            String(application.tailored_resume_text || '').trim() ||
+            application.drive_resume_url ||
+            application.resume_path
+        ),
         resumeName:
-          application.resume_name || (application.tailored_resume_pdf_path || application.tailored_resume_text ? 'Tailored resume.pdf' : null),
+          application.tailored_resume_pdf_path ||
+          String(application.tailored_resume_text || '').trim() ||
+          application.drive_resume_url ||
+          application.resume_path
+            ? formatCompanyPdfFileName(application.company)
+            : null,
+        driveResumeUrl: application.drive_resume_url || '',
+        syncStatus: application.sync_status || 'archived_locally',
+        syncMessage: application.sync_message || '',
         coverLetterName:
           application.cover_letter_name || (application.cover_letter_text ? 'Cover letter.txt' : null),
         feedback: application.feedback,
