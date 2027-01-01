@@ -390,8 +390,7 @@ export function SettingsPage() {
           {[
             ['user_client', 'Clients', 'Job search dashboard, onboarding, job links', 'green'],
             ['applicant', 'Applicants', 'AI workshop & tailored applications', 'blue'],
-            ['linker', 'Linkers', 'Job sourcing & verified link allocations', 'blue'],
-            ['chief_applicant', 'Chief Applicants', 'Team supervision, review & escalations', 'amber'],
+            ['chief_applicant', 'Chief Applicants', 'Applicant supervision, review & escalations', 'amber'],
             ['prompt_engineer', 'Prompt Engineers', 'AI prompt library, testing & deployment', 'purple'],
             ['team_auditor', 'Team Auditors', 'Application quality audits & complaints', 'amber'],
             ['chief_auditor', 'Chief Auditors', 'Audit rules, oversight & escalations', 'red'],

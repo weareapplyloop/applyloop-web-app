@@ -5262,7 +5262,7 @@ function ApplicationOperationsPage() {
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
-              Monitor live applications and Client feedback without taking over the Linker workflow.
+              Monitor live applications and Client feedback across your active roster.
             </p>
           </div>
 
@@ -5527,7 +5527,7 @@ function ApplicationOperationsPage() {
               visibleOpportunities
             }
             emptyTitle="No matching job links"
-            emptyText="Client- and Linker-submitted job links will appear here as they enter the application queue."
+            emptyText="Client-submitted job links will appear here as they enter the application queue."
           />
         ) : (
           <>
@@ -6164,16 +6164,6 @@ function PayrollSystemPage() {
               />
             </label>
             <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
-              Linker per Verified Link (cents)
-              <input
-                type="number"
-                min="0"
-                value={rateDraft.linker_per_verified_link_cents}
-                onChange={(e) => setRateDraft((d) => ({ ...d, linker_per_verified_link_cents: Number(e.target.value) }))}
-                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8 }}
-              />
-            </label>
-            <label style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
               Auditor per Passed Audit (cents)
               <input
                 type="number"
@@ -6199,7 +6189,6 @@ function PayrollSystemPage() {
             <div className={styles.rateBlock}>
               <div className={styles.rateTitle}><FiUser /> Operations Rates</div>
               <div className={styles.rateRow}><span>Applicant (per Application)</span><strong>{formatUsd(rates.applicant_per_application_cents ?? 200)}</strong></div>
-              <div className={styles.rateRow}><span>Linker (per Verified Link)</span><strong>{formatUsd(rates.linker_per_verified_link_cents ?? 50)}</strong></div>
             </div>
             <div className={cn(styles.rateBlock, styles.chiefRateBlock)}>
               <div className={styles.rateTitle}><FaCrown /> QA &amp; Leadership Rates</div>

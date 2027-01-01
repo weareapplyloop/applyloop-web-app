@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSnapshotDuplicate } from '../src/lib/uploads/checkDuplicateSnapshot.js';
+import {
+  evaluateSnapshotDuplicate,
+  extractSnapshotTimestamp,
+} from '../src/lib/uploads/checkDuplicateSnapshot.js';
 import { buildApplicantLeague, resolveLeagueTier } from '../src/lib/applicants/buildApplicantLeague.js';
 import {
   buildAutoSchedulePlan,
@@ -213,4 +216,43 @@ test('numbered company PDF and Snapshot PDF builder generate company_name_count.
   assert.equal(out.isPdf, true);
   assert.equal(out.mimeType, 'application/pdf');
   assert.ok(out.buffer.subarray(0, 5).toString('utf8') === '%PDF-');
+});
+
+test('extractSnapshotTimestamp and evaluateSnapshotDuplicate catch reused timestamps and stale screenshots', () => {
+  const winTs = extractSnapshotTimestamp('Screenshot 2026-12-23 180604.png');
+  assert.equal(winTs.signature, '2026-12-23T18:06:04');
+
+  const macTs = extractSnapshotTimestamp('Screenshot 2026-12-23 at 6.06.04 PM.png');
+  assert.equal(macTs.signature, '2026-12-23T18:06:04');
+
+  const now = Date.parse('2027-01-01T15:00:00Z');
+
+  // Re-cropped screenshot (different hash) with same capture timestamp as an earlier submission -> BLOCKED & FLAGGED
+  const reusedTs = evaluateSnapshotDuplicate({
+    proofHash: 'hash-new-recropped',
+    fileName: 'Screenshot 2026-12-23 at 6.06.04 PM.png',
+    snapshotTimestamp: macTs,
+    company: 'Dana',
+    position: 'SOC Analyst II',
+    recentPlatformSnapshots: [
+      { id: 'app-old', company: 'Oklo', position: 'Compliance Lead', proof_snapshot_name: 'Screenshot 2026-12-23 180604.png' },
+    ],
+    now,
+  });
+  assert.equal(reusedTs.allowed, false);
+  assert.equal(reusedTs.flaggedForReuse, true);
+  assert.equal(reusedTs.code, 'REUSED_SNAPSHOT_TIMESTAMP');
+
+  // Stale screenshot (9 days old) -> FLAGGED for Audit/Operations
+  const stale = evaluateSnapshotDuplicate({
+    proofHash: 'hash-stale-unique',
+    fileName: 'Screenshot 2026-12-23 180604.png',
+    snapshotTimestamp: winTs,
+    company: 'Dana',
+    position: 'Cloud Security Engineer',
+    now,
+  });
+  assert.equal(stale.allowed, true);
+  assert.equal(stale.flaggedForReuse, true);
+  assert.equal(stale.code, 'STALE_SNAPSHOT_TIMESTAMP');
 });

@@ -369,14 +369,10 @@ function DashboardPage({
         )}
       >
         <StatCard
-          label="Team Members"
-          value={members.length}
-          foot={`${applicants.length} Applicant${
+          label="Applicants"
+          value={applicants.length}
+          foot={`${applicants.length} assigned Applicant${
             applicants.length === 1
-              ? ''
-              : 's'
-          } · ${linkers.length} Linker${
-            linkers.length === 1
               ? ''
               : 's'
           }`}
@@ -386,7 +382,7 @@ function DashboardPage({
         <StatCard
           label="Active Work"
           value={activeWork}
-          foot="Current team workload"
+          foot="Current applicant workload"
           icon={FiBriefcase}
         />
 
@@ -398,9 +394,9 @@ function DashboardPage({
         />
 
         <StatCard
-          label="Job Links Sourced"
+          label="Client Job Links"
           value={sourcedLinks}
-          foot="Linker sourced opportunities"
+          foot="Client-submitted priority links"
           icon={FiLink}
         />
 
@@ -744,17 +740,6 @@ function TeamPage({
             )
           }
           foot="Assigned Applicants"
-        />
-
-        <StatCard
-          label="Linkers"
-          value={
-            Number(
-              summary.linkers ||
-              0
-            )
-          }
-          foot="Assigned Linkers"
         />
 
         <StatCard

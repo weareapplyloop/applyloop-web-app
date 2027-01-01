@@ -1102,7 +1102,7 @@ function JobLinksPage({
     <>
       <PageHeader
         title="Job Links"
-        subtitle="Review opportunities sent by Clients and Linkers, then start the application workflow."
+        subtitle="Review job links submitted by Clients, then start the application workflow."
         searchable
         search={search}
         onSearch={setSearch}
@@ -1191,7 +1191,6 @@ function JobLinksPage({
             >
               <option value="">All sources</option>
               <option value="Client">Client</option>
-              <option value="Linker">Linker</option>
             </select>
           </div>
         </div>

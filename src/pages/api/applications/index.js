@@ -1265,7 +1265,9 @@ async function createApplication(
   const snapshotCheck = await verifySnapshotBeforeSubmission({
     supabase,
     proofBuffer: proof.buffer,
+    fileName: String(req.body?.proofFileName || req.body?.proofSnapshotName || '').trim(),
     clientId,
+    actorUserId: profile.id,
     company: String(req.body?.company || '').trim(),
     position: String(req.body?.position || '').trim(),
     jobUrl: String(req.body?.jobUrl || '').trim(),

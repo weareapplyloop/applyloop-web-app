@@ -29,10 +29,6 @@ const ROLE_OPTIONS = [
     label: 'Chief Applicants',
   },
   {
-    value: 'linker',
-    label: 'Linkers',
-  },
-  {
     value: 'prompt_engineer',
     label: 'Prompt Engineers',
   },
@@ -792,7 +788,7 @@ export default function OwnerAnnouncementsPage() {
             </div>
 
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Clients are ApplyLoop customers. Workforce includes Applicants, Linkers, Prompt Engineers, Auditors, Operations, Admins, and Owners.
+              Clients are ApplyLoop customers. Workforce includes Applicants, Chief Applicants, Prompt Engineers, Auditors, Operations, Admins, and Owners.
             </p>
 
             <div className="mt-3 flex flex-wrap gap-2">

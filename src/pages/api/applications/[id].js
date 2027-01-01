@@ -177,6 +177,9 @@ async function loadApplication(
       resume_name,
       tailored_resume_text,
       cover_letter_name,
+      proof_snapshot_path,
+      drive_snapshot_url,
+      proof_snapshot_hash,
       feedback,
       job_details,
       qualities,
@@ -381,6 +384,25 @@ async function updateApplication(
     );
   }
 
+  // Hard gate: without a confirmation snapshot, an application cannot be marked Submitted / Done / Interview / Offer
+  if (
+    changes.status &&
+    ['Submitted', 'Interview Scheduled', 'Offer Received'].includes(changes.status)
+  ) {
+    const { data: proofRow } = await supabase
+      .from('applications')
+      .select('proof_snapshot_path, drive_snapshot_url')
+      .eq('id', applicationId)
+      .maybeSingle();
+
+    if (proofRow && !proofRow.proof_snapshot_path && !proofRow.drive_snapshot_url) {
+      throw new PortalApiError(
+        400,
+        'Upload a submission confirmation snapshot before marking this application as Submitted / Done.'
+      );
+    }
+  }
+
   if (
     profile.role ===
     'applicant'
@@ -564,6 +586,9 @@ async function updateApplication(
       resume_name,
       tailored_resume_text,
       cover_letter_name,
+      proof_snapshot_path,
+      drive_snapshot_url,
+      proof_snapshot_hash,
       feedback,
       job_details,
       qualities,

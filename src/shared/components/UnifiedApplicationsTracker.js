@@ -192,6 +192,22 @@ export default function UnifiedApplicationsTracker({
 
   const handleStatusChange = async (record, nextStatus) => {
     if (readOnly) return;
+    const hasProofForRecord = Boolean(
+      localProofFlags[record.id]?.hasProof ||
+        record.hasProofSnapshot ||
+        record.driveSnapshotUrl
+    );
+    if (
+      !hasProofForRecord &&
+      ['Submitted', 'Interview Scheduled', 'Offer Received'].includes(nextStatus)
+    ) {
+      setError(
+        `Snapshot required: upload a confirmation screenshot for ${record.company || 'this application'} before marking it as ${getStatusLabel(nextStatus)}.`
+      );
+      setProofModalAppId(record.id);
+      return;
+    }
+    setError('');
     try {
       if (typeof onChangeRecord === 'function') {
         if (await onChangeRecord(record.id, { status:nextStatus }) === false) return;
@@ -201,7 +217,8 @@ export default function UnifiedApplicationsTracker({
           method:'PATCH',headers:{Authorization:'Bearer ' + token,'Content-Type':'application/json'},
           body:JSON.stringify({status:nextStatus}),
         });
-        if (!response.ok) throw new Error('Unable to update this application.');
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Unable to update this application.');
       }
       setLocalStatusOverrides(prev => ({...prev,[record.id]:nextStatus}));
       loadRemoteApplications();
@@ -444,29 +461,46 @@ export default function UnifiedApplicationsTracker({
                       </button>
                     </td>
                     <td className="px-3.5 py-3.5 whitespace-nowrap">
-                      <select
-                        aria-label={`Status for ${record.company}`}
-                        value={currentStatus}
-                        disabled={readOnly}
-                        onClick={(event) => event.stopPropagation()}
-                        onChange={(event) => handleStatusChange(record, event.target.value)}
-                        style={{
-                          minHeight: 32,
-                          height: 32,
-                          minWidth: 124,
-                          borderRadius: 999,
-                          padding: '0 30px 0 12px',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          ...statusColors,
-                        }}
-                      >
-                        {STATUS_OPTIONS.map((option) => (
-                          <option key={option} value={option}>
-                            {getStatusLabel(option)}
-                          </option>
-                        ))}
-                      </select>
+                      {!hasProof ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setError(
+                              `Upload a confirmation snapshot for ${record.company || 'this application'} before marking it Submitted / Done.`
+                            );
+                            setProofModalAppId(record.id);
+                          }}
+                          title="Application cannot be marked done without a confirmation snapshot"
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          Needs Snapshot
+                        </button>
+                      ) : (
+                        <select
+                          aria-label={`Status for ${record.company}`}
+                          value={currentStatus}
+                          disabled={readOnly}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => handleStatusChange(record, event.target.value)}
+                          style={{
+                            minHeight: 32,
+                            height: 32,
+                            minWidth: 124,
+                            borderRadius: 999,
+                            padding: '0 30px 0 12px',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            ...statusColors,
+                          }}
+                        >
+                          {STATUS_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {getStatusLabel(option)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </td>
                   </tr>
                 );

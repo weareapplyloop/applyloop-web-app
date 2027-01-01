@@ -212,7 +212,9 @@ export default async function handler(req, res) {
       const snapshotCheck = await verifySnapshotBeforeSubmission({
         supabase,
         proofBuffer: decoded.buffer,
+        fileName: body.fileName || '',
         clientId: application.client_id,
+        actorUserId: profile.id,
         company: application.company || '',
         position: application.position || '',
         jobUrl: application.job_url || '',
