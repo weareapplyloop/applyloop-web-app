@@ -73,24 +73,45 @@ export async function resolveServiceAccountCredentials(supabase = null) {
     try {
       const { data: row } = await supabase
         .from('google_workspace_config')
-        .select('service_account_email, encrypted_private_key, is_enabled')
+        .select(
+          'auth_mode, service_account_email, encrypted_private_key, oauth_client_id, encrypted_oauth_client_secret, encrypted_refresh_token, connected_google_email, is_enabled'
+        )
         .eq('id', 'default')
         .maybeSingle();
-      if (row && row.is_enabled !== false && row.service_account_email && row.encrypted_private_key) {
-        const decrypted = decryptProviderApiKey(row.encrypted_private_key);
-        if (decrypted) {
-          return {
-            clientEmail: row.service_account_email,
-            privateKey: String(decrypted).replace(/\\n/g, '\n'),
-            source: 'saved',
-          };
+
+      if (row && row.is_enabled !== false) {
+        if (row.oauth_client_id && row.encrypted_oauth_client_secret && row.encrypted_refresh_token) {
+          const clientSecret = decryptProviderApiKey(row.encrypted_oauth_client_secret);
+          const refreshToken = decryptProviderApiKey(row.encrypted_refresh_token);
+          if (clientSecret && refreshToken) {
+            return {
+              type: 'oauth',
+              clientId: row.oauth_client_id,
+              clientSecret,
+              refreshToken,
+              connectedEmail: row.connected_google_email || '',
+              source: 'oauth',
+            };
+          }
+        }
+        if (row.service_account_email && row.encrypted_private_key) {
+          const decrypted = decryptProviderApiKey(row.encrypted_private_key);
+          if (decrypted) {
+            return {
+              type: 'service_account',
+              clientEmail: row.service_account_email,
+              privateKey: String(decrypted).replace(/\\n/g, '\n'),
+              source: 'saved',
+            };
+          }
         }
       }
     } catch {
       // table may not exist yet; fall through to env
     }
   }
-  return getEnvServiceAccountCredentials();
+  const envCreds = getEnvServiceAccountCredentials();
+  return envCreds ? { type: 'service_account', ...envCreds } : null;
 }
 
 export function isGoogleWorkspaceSyncConfigured() {
@@ -109,6 +130,29 @@ function base64UrlEncode(input) {
 export async function getGoogleAccessToken(supabase = null) {
   const creds = await resolveServiceAccountCredentials(supabase);
   if (!creds) return null;
+
+  if (creds.type === 'oauth') {
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
+        refresh_token: creds.refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload?.access_token) {
+      throw new Error(
+        payload?.error_description ||
+          payload?.error ||
+          'Google OAuth refresh failed. Reconnect your Google account in Owner → Settings.'
+      );
+    }
+    return payload.access_token;
+  }
 
   const now = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
@@ -287,13 +331,19 @@ export async function syncApplicationArtifacts({
     triage: 'pending',
   };
   let trackerIssue = '';
+  let driveIssue = '';
   async function step(key, work) {
     if (steps[key] !== 'pending') return;
     try {
       await work();
       steps[key] = 'saved';
     } catch (error) {
-      console.error('Archive step failed', row.id, key, error.code || error.name);
+      console.error('Archive step failed', row.id, key, error.message || error.code || error.name);
+      if (key === 'drive' && error.message) {
+        driveIssue = error.message.includes('storage quota')
+          ? ' Service Accounts cannot upload to personal Gmail Drive folders — connect your Google Account via OAuth in Owner → Settings.'
+          : ' ' + String(error.message).slice(0, 180);
+      }
       if (key === 'tracker' && error.message?.includes('column J')) trackerIssue = ' ' + error.message;
       steps[key] = 'failed';
     }
@@ -379,7 +429,7 @@ export async function syncApplicationArtifacts({
       steps.drive === 'saved' || steps.tracker === 'saved' ? 'synced_google' : 'archived_locally';
     const syncMessage = row.pending_proof_hash
       ? 'Screenshot not saved. Reattach it in Tracker or withdraw the pending upload.'
-      : failed.length ? 'Retry needed for ' + failed.join(', ') + '.' + trackerIssue :
+      : failed.length ? 'Retry needed for ' + failed.join(', ') + '.' + driveIssue + trackerIssue :
       syncStatus === 'synced_google' ? 'Saved and synced to configured Google destinations.' : 'Saved in ApplyLoop. Google sync is off.';
     await save({ sync_status: syncStatus, sync_message: syncMessage, artifact_sync_until: null, artifact_sync_token: null });
     return { application: row, syncStatus, syncMessage, steps, googleConfigured: configured };

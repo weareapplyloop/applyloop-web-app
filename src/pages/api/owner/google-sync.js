@@ -27,7 +27,9 @@ export default async function handler(req, res) {
       const creds = await resolveServiceAccountCredentials(supabase);
       const { data: cfg } = await supabase
         .from('google_workspace_config')
-        .select('service_account_email, is_enabled, last_tested_at, last_test_status, last_test_message, updated_at')
+        .select(
+          'auth_mode, service_account_email, oauth_client_id, encrypted_oauth_client_secret, encrypted_refresh_token, connected_google_email, is_enabled, last_tested_at, last_test_status, last_test_message, updated_at'
+        )
         .eq('id', 'default')
         .maybeSingle()
         .then((r) => r, () => ({ data: null }));
@@ -51,10 +53,19 @@ export default async function handler(req, res) {
         pendingDriveSyncCount = Number(count || 0);
       }
 
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+
       return res.status(200).json({
         configured: Boolean(creds),
+        authType: creds?.type || 'none',
         source: creds?.source || 'none',
         serviceAccountEmail: creds?.clientEmail || cfg?.service_account_email || '',
+        oauthClientId: cfg?.oauth_client_id || '',
+        hasOauthSecret: Boolean(cfg?.encrypted_oauth_client_secret),
+        hasOauthRefreshToken: Boolean(cfg?.encrypted_refresh_token),
+        connectedGoogleEmail: creds?.connectedEmail || cfg?.connected_google_email || '',
+        redirectUri: `${proto}://${host}/api/owner/google-oauth/callback`,
         isEnabled: cfg ? cfg.is_enabled !== false : Boolean(creds),
         lastTestedAt: cfg?.last_tested_at || null,
         lastTestStatus: cfg?.last_test_status || null,
@@ -204,23 +215,28 @@ export default async function handler(req, res) {
             actorUserId: profile.id,
             tailoredResumeText: app.tailored_resume_text || '',
           });
-          if (out.syncStatus === 'synced_google') synced += 1;
-          else failed += 1;
+          if (out.syncStatus === 'synced_google') {
+            synced += 1;
+          } else {
+            failed += 1;
+            if (out.syncMessage) errors.push(`${app.company}: ${out.syncMessage}`);
+          }
         } catch (err) {
           failed += 1;
           errors.push(`${app.company}: ${err?.message || 'Sync error'}`);
         }
       }
 
+      const firstErr = errors[0] ? ` Detail: ${errors[0]}` : '';
       return res.status(200).json({
         synced,
         failed,
         errors: errors.slice(0, 5),
         message:
           synced > 0
-            ? `Uploaded ${synced} tailored resume PDF${synced === 1 ? '' : 's'} to Google Drive${failed ? ` (${failed} failed — verify folder Editor sharing)` : ''}.`
+            ? `Uploaded ${synced} tailored resume PDF${synced === 1 ? '' : 's'} to Google Drive${failed ? ` (${failed} failed.${firstErr})` : ''}.`
             : failed > 0
-              ? `0 uploaded, ${failed} failed. Make sure your client Resume Folders are shared with ${creds.clientEmail} as Editor.`
+              ? `0 uploaded, ${failed} failed.${firstErr}`
               : 'All client resumes are already synced to Google Drive.',
       });
     }
