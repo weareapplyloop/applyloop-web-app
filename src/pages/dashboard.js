@@ -449,25 +449,22 @@ export default function Dashboard() {
       case 'Interview Scheduled':
         return (
           <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50">
-            Interview Scheduled
+            Interview
           </span>
         );
       case 'Offer Received':
+      case 'Offer':
         return (
           <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-green-50 text-green-600 dark:bg-green-900/30 dark:text-green-400 border border-green-100 dark:border-green-900/50">
-            Offer Received
+            Offer
           </span>
         );
       case 'Rejected':
+      case 'Decline':
+      case 'Declined':
         return (
           <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400 border border-red-100 dark:border-red-900/50">
-            Rejected
-          </span>
-        );
-      case 'Waiting':
-        return (
-          <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-100 dark:border-amber-900/50">
-            Waiting
+            Decline
           </span>
         );
       case 'Submitted':
@@ -485,10 +482,9 @@ export default function Dashboard() {
   const totalCount = applicationSummary.totalApplications || 0;
   const counts = applicationSummary.counts || {};
   const submittedCount = counts.Submitted || 0;
-  const waitingCount = counts.Waiting || 0;
-  const rejectedCount = counts.Rejected || 0;
-  const interviewCount = counts['Interview Scheduled'] || 0;
-  const offeredCount = counts['Offer Received'] || 0;
+  const declinedCount = (counts.Rejected || 0) + (counts.Decline || 0) + (counts.Declined || 0);
+  const interviewCount = (counts['Interview Scheduled'] || 0) + (counts.Interview || 0);
+  const offeredCount = (counts['Offer Received'] || 0) + (counts.Offer || 0);
 
   const stats = [
     {
@@ -499,28 +495,28 @@ export default function Dashboard() {
         'text-blue-600 bg-blue-50 dark:bg-blue-900/20',
     },
     {
-      label: 'PENDING RESPONSES',
-      count: waitingCount,
+      label: 'SUBMITTED',
+      count: submittedCount,
       icon: FiMail,
       color:
-        'text-amber-500 bg-amber-50 dark:bg-amber-900/20',
+        'text-slate-600 bg-slate-100 dark:bg-slate-800/40',
     },
     {
-      label: 'REJECTED ROLES',
-      count: rejectedCount,
+      label: 'DECLINES',
+      count: declinedCount,
       icon: FiUserX,
       color:
         'text-red-500 bg-red-50 dark:bg-red-900/20',
     },
     {
-      label: 'UPCOMING INTERVIEWS',
+      label: 'INTERVIEWS',
       count: interviewCount,
       icon: FiCalendar,
       color:
         'text-sky-500 bg-sky-50 dark:bg-sky-900/20',
     },
     {
-      label: 'OFFERS RECEIVED',
+      label: 'OFFERS',
       count: offeredCount,
       icon: FiMessageSquare,
       color:
@@ -540,24 +536,19 @@ export default function Dashboard() {
       count: submittedCount,
     },
     {
-      value: 'Waiting',
-      label: 'Waiting',
-      count: waitingCount,
-    },
-    {
       value: 'Interview Scheduled',
       label: 'Interviews',
       count: interviewCount,
     },
     {
+      value: 'Rejected',
+      label: 'Declines',
+      count: declinedCount,
+    },
+    {
       value: 'Offer Received',
       label: 'Offers',
       count: offeredCount,
-    },
-    {
-      value: 'Rejected',
-      label: 'Rejected',
-      count: rejectedCount,
     },
   ];
 

@@ -1,5 +1,12 @@
-import LinkerPortal from '../../features/linker/LinkerPortal';
+export async function getServerSideProps() {
+  return {
+    redirect: {
+      destination: '/dashboard',
+      permanent: false,
+    },
+  };
+}
 
-export default function LinkerRoute() {
-  return <LinkerPortal />;
+export default function RetiredLinkerWorkspacePage() {
+  return null;
 }

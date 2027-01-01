@@ -7,6 +7,7 @@ import {
   FiAlertCircle,
   FiArrowLeft,
   FiArrowRight,
+  FiAward,
   FiBell,
   FiBriefcase,
   FiCalendar,
@@ -35,6 +36,7 @@ import {
   FiUser,
   FiUsers,
   FiX,
+  FiZap,
 } from 'react-icons/fi';
 import { useAuth } from '../../shared/context/AuthContext';
 import { createClient } from '../../lib/supabase/client';
@@ -61,6 +63,12 @@ import UnifiedApplicationsTracker from '../../shared/components/UnifiedApplicati
 import ThreeLensScorecard from '../../shared/components/ThreeLensScorecard';
 import { inferJobType } from '../../lib/applications/inferJobType';
 import { computeThreeLensScores } from '../../lib/ai/threeLensResumeScorer';
+import {
+  buildApplicantLeague,
+  computeLeaguePoints,
+  getMetricToneClass,
+  resolveLeagueTier,
+} from '../../lib/applicants/buildApplicantLeague';
 import {
   canOpenNewTab,
   canSelectClientProfile,
@@ -898,17 +906,8 @@ function Dashboard({
             </strong>
 
             <small className="mt-1 block text-xs font-medium text-emerald-600">
-              {pendingClientLinks}
-              {' '}
-              Client
-
-              <span className="mx-2 text-emerald-300">
-                |
-              </span>
-
-              {pendingLinkerLinks}
-              {' '}
-              Linker
+              {pendingClientLinks}{' '}
+              Client link{pendingClientLinks === 1 ? '' : 's'} prioritized
             </small>
           </div>
         </div>
@@ -2035,33 +2034,6 @@ function ClientDetail({
                 </a>
               </div>
             )}
-            {client.resumeDriveLink && (
-              <div className={styles.field}>
-                <label>Submitted Resume Link</label>
-                <a
-                  href={client.resumeDriveLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: '1px solid #cbd5e1',
-                    background: '#f8fafc',
-                    color: '#1e50c3',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    textDecoration: 'none',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <FiExternalLink /> Open Submitted Resume
-                </a>
-              </div>
-            )}
           </div>
         </section>
       )}
@@ -3086,7 +3058,10 @@ function WorkshopPage({
   const canMarkApplied =
     Boolean(
       coreJobDetailsComplete &&
-      finalReviewReady && !proof.reading && !proof.invalid &&
+      finalReviewReady &&
+      Boolean(proof.image) &&
+      !proof.reading &&
+      !proof.invalid &&
       resumeReviewed &&
       !isRecordingApplication &&
       !isQuotaReached &&
@@ -6267,43 +6242,126 @@ function WorkshopPage({
         </section>
       ) : (
         <>
-          {activeJobRequests.length >
-            0 && (
-            <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <FiLink className="mt-0.5 shrink-0 text-[#1E50C3]" />
+          {activeJobRequests.length > 0 && (() => {
+            const prioritizedRequests = [...activeJobRequests].sort((a, b) => {
+              const aClient = String(a.requestSource || 'client').toLowerCase() === 'client' ? 0 : 1;
+              const bClient = String(b.requestSource || 'client').toLowerCase() === 'client' ? 0 : 1;
+              if (aClient !== bClient) return aClient - bClient;
+              return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+            });
 
-                <div>
-                  <strong className="text-sm text-slate-900">
-                    {
-                      activeJobRequests.length
-                    }{' '}
-                    active job link
-                    {activeJobRequests.length ===
-                    1
-                      ? ''
-                      : 's'}{' '}
-                    available
-                  </strong>
+            const loadRequestIntoWorkshop = (reqItem) => {
+              if (!reqItem) return;
+              setCompanyName(reqItem.jobCompany || '');
+              setPosition(reqItem.jobPosition || '');
+              setJobLocation(reqItem.jobLocation || '');
+              setJobUrl(reqItem.jobLink || '');
+              if (reqItem.notes && !jobDescription.trim()) {
+                setJobDescription(reqItem.notes);
+              }
+              setActiveJobRequestId(reqItem.id);
+              setWorkflowStatus(`Loaded Client Priority Link: ${reqItem.jobCompany || 'Job'} — ${reqItem.jobPosition || ''}`);
+            };
 
-                  <p className="mt-1 text-xs text-slate-500">
-                    Select work
-                    from Job Links
-                    or continue with
-                    this opportunity.
-                  </p>
+            const nextUnloaded =
+              prioritizedRequests.find((r) => r.id !== activeJobRequestId) ||
+              prioritizedRequests[0];
+
+            return (
+              <section className="mb-5 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/90 to-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                      <FiLink className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <strong className="text-sm font-bold text-slate-950">
+                          Client Priority Queue ({prioritizedRequests.length} pending link{prioritizedRequests.length === 1 ? '' : 's'})
+                        </strong>
+                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-700">
+                          Client Links First
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        Click any queued link to auto-fill Company, Role, Location &amp; Job URL directly into this Workshop tab.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => loadRequestIntoWorkshop(nextUnloaded)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E50C3] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#173f9b]"
+                    >
+                      <FiZap className="h-3.5 w-3.5" />
+                      Auto-Load Next Priority Link
+                    </button>
+                    <Link
+                      href="/applicant/job-links"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      All Links <FiArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
-              </div>
 
-              <Link
-                href="/applicant/job-links"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#1E50C3]"
-              >
-                View Job Links
-                <FiArrowRight />
-              </Link>
-            </section>
-          )}
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {prioritizedRequests.slice(0, 6).map((reqItem, idx) => {
+                    const isLoaded = activeJobRequestId === reqItem.id;
+                    return (
+                      <div
+                        key={reqItem.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
+                          isLoaded
+                            ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-200'
+                            : 'border-slate-200 bg-white hover:border-blue-300'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                              #{idx + 1}
+                            </span>
+                            <strong className="truncate text-xs font-bold text-slate-900">
+                              {reqItem.jobCompany || 'Client Link'}
+                            </strong>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-600">
+                            {reqItem.jobPosition || reqItem.jobLink}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {reqItem.jobLink && (
+                            <a
+                              href={reqItem.jobLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Open job posting"
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-blue-600"
+                            >
+                              <FiExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => loadRequestIntoWorkshop(reqItem)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                              isLoaded
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-900 text-white hover:bg-blue-700'
+                            }`}
+                          >
+                            {isLoaded ? 'Loaded' : 'Load'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
 
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
             <div className="grid gap-4 md:grid-cols-2">
@@ -6823,14 +6881,10 @@ function WorkshopPage({
             </div>
 
             {!canMarkApplied && (
-              <p className="mt-3 text-xs text-slate-500">
-                Mark as Applied
-                unlocks after the job
-                details are complete,
-                the tailored resume is
-                generated, Resume Audit
-                is complete, and Final
-                Review is confirmed.
+              <p className="mt-3 text-xs text-slate-600">
+                {resumeReviewed && tailoredResumeIsCurrent && !proof.image
+                  ? 'Required: Upload or paste (Cmd+V) the submission confirmation snapshot below to unlock Mark as Applied.'
+                  : 'Mark as Applied unlocks after job details are complete, tailored resume is generated & audited, Final Review is confirmed, and the submission confirmation snapshot is attached.'}
               </p>
             )}
 
@@ -7348,7 +7402,7 @@ function FeedbackPage({
   isPreview = false,
 }) {
   const [tab, setTab] =
-    useState('client');
+    useState('chat');
   const [
     teamMessages,
     setTeamMessages,
@@ -7581,7 +7635,7 @@ function FeedbackPage({
             setTab('admin')
           }
         >
-          Team Messages
+          Internal Messages
         </button>
       </div>
 
@@ -8103,212 +8157,254 @@ function PerformancePage({
         )
       : 0;
 
+  const declineRate =
+    totalApplications > 0 ? (declines / totalApplications) * 100 : 0;
+
+  const weekStats = periods[0]?.[1] || { total: 0, interviews: 0, declines: 0, conversionRate: 0 };
+  const monthStats = periods[1]?.[1] || { total: 0, interviews: 0, declines: 0, conversionRate: 0 };
+  const conversionDelta = Number((weekStats.conversionRate - monthStats.conversionRate).toFixed(1));
+  const dailyVsOverallDelta = Number((todayCompletionRate - overallCompletionRate).toFixed(1));
+
+  const myPoints = computeLeaguePoints({
+    completionRate: overallCompletionRate,
+    interviewConversion: conversionRate,
+    declineRate,
+  });
+  const myLeague = resolveLeagueTier(myPoints);
+  const leagueStandings = buildApplicantLeague(leaderboard);
+
   const summaryCards = [
-    [
-      'Total Active Clients',
-      activeClients.length,
-    ],
-    [
-      'Total Pending Applications',
-      `${pendingApplications} (${pendingApplicationRate.toFixed(
-        1
-      )}%)`,
-    ],
-    [
-      'Daily Completion Rate',
-      `${todayCompletionRate.toFixed(
-        1
-      )}%`,
-    ],
-    [
-      'Overall Completion Rate',
-      `${overallCompletionRate.toFixed(
-        1
-      )}%`,
-    ],
-    [
-      'Conversion Rate',
-      `${conversionRate.toFixed(
-        1
-      )}%`,
-    ],
-    [
-      'Interviews',
-      interviews,
-    ],
-    [
-      'Declines',
-      declines,
-    ],
+    {
+      label: 'Total Active Clients',
+      value: activeClients.length,
+      tone: activeClients.length > 0 ? 'text-blue-700' : 'text-slate-700',
+      delta: null,
+    },
+    {
+      label: 'Pending Quota',
+      value: `${pendingApplications} (${pendingApplicationRate.toFixed(1)}%)`,
+      tone: getMetricToneClass('pending', pendingApplicationRate),
+      delta: null,
+    },
+    {
+      label: 'Daily Completion',
+      value: `${todayCompletionRate.toFixed(1)}%`,
+      tone: getMetricToneClass('completion', todayCompletionRate),
+      delta: dailyVsOverallDelta !== 0 ? `${dailyVsOverallDelta > 0 ? '↑ +' : '↓ '}${dailyVsOverallDelta}% vs avg` : null,
+      deltaPositive: dailyVsOverallDelta >= 0,
+    },
+    {
+      label: 'Overall Completion',
+      value: `${overallCompletionRate.toFixed(1)}%`,
+      tone: getMetricToneClass('completion', overallCompletionRate),
+      delta: null,
+    },
+    {
+      label: 'Interview Conversion',
+      value: `${conversionRate.toFixed(1)}%`,
+      tone: getMetricToneClass('conversion', conversionRate),
+      delta: conversionDelta !== 0 ? `${conversionDelta > 0 ? '↑ +' : '↓ '}${conversionDelta}% this wk` : null,
+      deltaPositive: conversionDelta >= 0,
+    },
+    {
+      label: 'Interviews',
+      value: interviews,
+      tone: getMetricToneClass('interviews', interviews),
+      delta: null,
+    },
+    {
+      label: 'Declines',
+      value: declines,
+      tone: getMetricToneClass('declines', declines),
+      delta: declineRate > 0 ? `${declineRate.toFixed(1)}% rate` : '0% rate',
+      deltaPositive: declineRate < 20,
+    },
   ];
 
   return (
     <>
       <PageHeader
-        title="Performance"
-        subtitle="Application workload, outcomes and progress at a glance."
+        title="Performance & Applicant League"
+        subtitle="Color-coded performance metrics, league ranking, and bonus eligibility."
         showHeading={false}
         showNotification={false}
       />
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {summaryCards.map(
-            ([
-              label,
-              value,
-            ], index) => (
-              <div
-                key={label}
-                className={classNames(
-                  'px-5 py-4',
-                  index > 0 &&
-                    'border-t border-slate-100 sm:border-t-0 sm:border-l'
-                )}
-              >
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                  {label}
+      {/* Applicant League Banner */}
+      <section className="mb-5 rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-950 via-[#12264d] to-[#1E50C3] p-5 text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 text-amber-300">
+              <FiAward className="h-6 w-6" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-blue-200">
+                  Applicant Performance League
                 </span>
-
-                <strong className="mt-1.5 block text-2xl font-bold text-slate-950">
-                  {value}
-                </strong>
+                <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${myLeague.badgeClass}`}>
+                  {myLeague.label}
+                </span>
+                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                  {myLeague.bonusLabel}
+                </span>
               </div>
-            )
-          )}
+              <p className="mt-1 text-xs text-blue-100/90">
+                Composite League Score combines Daily Completion, Interview Conversion, Resume ATS Quality (≥ 90), and Low Declines for bonus payouts.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="rounded-xl bg-white/10 px-4 py-2 text-right">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-blue-200">
+                League Points
+              </span>
+              <strong className="text-2xl font-extrabold text-white">{myPoints}/100</strong>
+            </div>
+          </div>
         </div>
       </section>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          {summaryCards.map((card, index) => (
+            <div
+              key={card.label}
+              className={classNames(
+                'px-5 py-4',
+                index > 0 && 'border-t border-slate-100 sm:border-t-0 sm:border-l'
+              )}
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+                {card.label}
+              </span>
+
+              <strong className={`mt-1.5 block text-2xl font-extrabold ${card.tone}`}>
+                {card.value}
+              </strong>
+
+              {card.delta && (
+                <span
+                  className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    card.deltaPositive
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {card.delta}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-12">
+        <section className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-bold text-slate-950">
             Performance History
           </h2>
 
           <p className="mt-1 text-xs text-slate-500">
-            Recent application outcomes.
+            Color-coded recent application outcomes &amp; conversion health.
           </p>
 
           <div className="mt-4 divide-y divide-slate-100">
-            {periods.map(
-              ([label, values]) => (
-                <article
-                  key={label}
-                  className="py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <strong className="text-sm text-slate-900">
-                      {label}
-                    </strong>
+            {periods.map(([label, values]) => (
+              <article key={label} className="py-3.5 first:pt-0 last:pb-0">
+                <div className="flex items-center justify-between gap-3">
+                  <strong className="text-sm text-slate-900">{label}</strong>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-[#1E50C3]">
+                    {values.total} application{values.total === 1 ? '' : 's'}
+                  </span>
+                </div>
 
-                    <span className="text-xs font-semibold text-[#1E50C3]">
-                      {values.total}
-                      {' '}
-                      applications
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
-                    <span>
-                      {
-                        values.interviews
-                      }
-                      {' '}
-                      interviews
-                    </span>
-
-                    <span>
-                      {
-                        values.declines
-                      }
-                      {' '}
-                      declines
-                    </span>
-
-                    <span>
-                      {values.conversionRate.toFixed(
-                        1
-                      )}
-                      % conversion
-                    </span>
-                  </div>
-                </article>
-              )
-            )}
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+                  <span className={getMetricToneClass('interviews', values.interviews)}>
+                    {values.interviews} interviews
+                  </span>
+                  <span className={getMetricToneClass('declines', values.declines)}>
+                    {values.declines} declines
+                  </span>
+                  <span className={getMetricToneClass('conversion', values.conversionRate)}>
+                    {values.conversionRate.toFixed(1)}% conversion
+                  </span>
+                </div>
+              </article>
+            ))}
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div>
-            <h2 className="text-base font-bold text-slate-950">
-              Leaderboard
-            </h2>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Active Applicant performance ranking.
-            </p>
+        <section className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-950">
+                Applicant League Standings
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Performance ranking &amp; bonus tier eligibility across active Applicants.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">Diamond ≥85</span>
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">Gold ≥70</span>
+              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">Silver ≥55</span>
+            </div>
           </div>
 
           <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
-            <div className="grid grid-cols-[56px_minmax(0,1fr)_110px_110px] items-center gap-2 bg-slate-50 px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              <span className="text-center">
-                Position
-              </span>
-
-              <span>
-                Applicant
-              </span>
-
-              <span className="text-center">
-                Completion
-              </span>
-
-              <span className="text-center">
-                Interview
-              </span>
+            <div className="grid grid-cols-[48px_minmax(0,1fr)_135px_64px_82px_82px] items-center gap-2 bg-slate-50 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <span className="text-center">Rank</span>
+              <span>Applicant</span>
+              <span>League / Bonus</span>
+              <span className="text-center">Pts</span>
+              <span className="text-center">Complete</span>
+              <span className="text-center">Interview</span>
             </div>
 
-            {leaderboard.length > 0 ? (
+            {leagueStandings.length > 0 ? (
               <div className="divide-y divide-slate-100">
-                {leaderboard.map(
-                  (entry) => (
-                    <div
-                      key={
-                        entry.applicantId
-                      }
-                      className="grid grid-cols-[56px_minmax(0,1fr)_110px_110px] items-center gap-2 px-3 py-3 text-xs"
-                    >
-                      <span className="text-center font-bold text-slate-700">
-                        #{entry.position}
-                      </span>
+                {leagueStandings.map((entry) => (
+                  <div
+                    key={entry.applicantId}
+                    className="grid grid-cols-[48px_minmax(0,1fr)_135px_64px_82px_82px] items-center gap-2 px-3 py-3 text-xs hover:bg-slate-50/70"
+                  >
+                    <span className="text-center font-extrabold text-slate-800">
+                      #{entry.position}
+                    </span>
 
-                      <span className="truncate font-semibold text-slate-900">
-                        {entry.name}
-                      </span>
+                    <span className="truncate font-semibold text-slate-950">
+                      {entry.name}
+                    </span>
 
-                      <span className="text-center font-semibold text-slate-700">
-                        {Number(
-                          entry.completionRate ||
-                            0
-                        ).toFixed(1)}
-                        %
+                    <div>
+                      <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${entry.league.badgeClass}`}>
+                        {entry.league.label}
                       </span>
-
-                      <span className="text-center font-semibold text-slate-700">
-                        {Number(
-                          entry.interviewConversion ||
-                            0
-                        ).toFixed(1)}
-                        %
+                      <span className="block text-[10px] font-medium text-slate-500">
+                        {entry.league.bonusLabel}
                       </span>
                     </div>
-                  )
-                )}
+
+                    <span className={`text-center font-extrabold ${entry.league.accentClass}`}>
+                      {entry.points}
+                    </span>
+
+                    <span className={`text-center font-bold ${getMetricToneClass('completion', entry.completionRate)}`}>
+                      {entry.completionRate.toFixed(1)}%
+                    </span>
+
+                    <span className={`text-center font-bold ${getMetricToneClass('conversion', entry.interviewConversion)}`}>
+                      {entry.interviewConversion.toFixed(1)}%
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="px-5 py-8 text-center">
                 <p className="text-sm font-medium text-slate-500">
-                  No active Applicant performance data yet.
+                  No active Applicant League data yet.
                 </p>
               </div>
             )}

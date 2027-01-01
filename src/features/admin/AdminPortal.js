@@ -4,9 +4,10 @@ import Image from 'next/image';
 import { useRouter } from 'next/router';
 import {
   FiBriefcase,
+  FiCalendar,
   FiChevronLeft,
   FiChevronRight,
-  FiLink,
+  FiGitBranch,
   FiLogOut,
   FiMessageSquare,
   FiShield,
@@ -18,8 +19,8 @@ import AccountPauseControlPanel from '../../shared/components/AccountPauseContro
 import ClientApplicantChatsOversight from '../../shared/components/ClientApplicantChatsOversight';
 import StaffEscalationsBanner from '../../shared/components/StaffEscalationsBanner';
 import OrgChartPanel from '../../shared/components/OrgChartPanel';
-import LinkerManagementPage from './LinkerManagementPage';
 import ChiefApplicantManagementPage from './ChiefApplicantManagementPage';
+import OnboardingSchedulePage from './OnboardingSchedulePage';
 import {
   AddNewApplicantModal,
   ApplicantsManagementPage,
@@ -211,105 +212,36 @@ export default function AdminPortal() {
             </button>
           </div>
 
-          <nav className={`space-y-2 ${sidebarCollapsed ? 'px-2.5 py-4' : 'p-4'}`}>
-            <button
-              type="button"
-              title="Client Management"
-              onClick={() => setSection('clients')}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'clients'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <HiOutlineUserGroup className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Client Management</span>}
-            </button>
-
-            <button
-              type="button"
-              title="Applicants Management"
-              onClick={() => setSection('applicants')}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'applicants'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <FiBriefcase className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Applicants Management</span>}
-            </button>
-
-            <button
-              type="button"
-              title="Chief Applicants"
-              onClick={() => {
-                setSection('chief-applicants');
-                setWorkforceContext(null);
-              }}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'chief-applicants'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <FiUsers className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Chief Applicants</span>}
-            </button>
-
-            <button
-              type="button"
-              title="Linker Management"
-              onClick={() => setSection('linkers')}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'linkers'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <FiLink className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Linker Management</span>}
-            </button>
-
-            <button
-              type="button"
-              title="Client–Applicant Chats"
-              onClick={() => setSection('chats')}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'chats'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <FiMessageSquare className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Client–Applicant Chats</span>}
-            </button>
-
-            <button
-              type="button"
-              title="Account Pause Controls"
-              onClick={() => setSection('accounts')}
-              className={`flex w-full items-center rounded-xl text-sm font-semibold transition ${
-                sidebarCollapsed ? 'justify-center px-0 py-3.5' : 'gap-3 px-4 py-3.5'
-              } ${
-                section === 'accounts'
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <FiShield className="h-5 w-5 shrink-0" />
-              {!sidebarCollapsed && <span>Account Pause Controls</span>}
-            </button>
+          <nav className={`space-y-1.5 ${sidebarCollapsed ? 'px-2.5 py-4' : 'px-3.5 py-4'}`}>
+            {[
+              { key: 'clients', label: 'Clients', icon: HiOutlineUserGroup },
+              { key: 'applicants', label: 'Applicants', icon: FiBriefcase },
+              { key: 'chief-applicants', label: 'Chief Applicants', icon: FiUsers },
+              { key: 'onboarding', label: 'Onboarding & Calls', icon: FiCalendar },
+              { key: 'chats', label: 'Client Chats', icon: FiMessageSquare },
+              { key: 'accounts', label: 'Access & Pause', icon: FiShield },
+              { key: 'org-chart', label: 'Org Chart', icon: FiGitBranch },
+            ].map(({ key, label, icon: NavIcon }) => (
+              <button
+                key={key}
+                type="button"
+                title={label}
+                onClick={() => {
+                  setSection(key);
+                  if (key === 'chief-applicants') setWorkforceContext(null);
+                }}
+                className={`flex w-full items-center whitespace-nowrap rounded-xl text-left text-[13.5px] font-semibold transition ${
+                  sidebarCollapsed ? 'justify-center px-0 py-3' : 'gap-3 px-3.5 py-3'
+                } ${
+                  section === key
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <NavIcon className="h-[18px] w-[18px] shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{label}</span>}
+              </button>
+            ))}
           </nav>
 
           <div className={`absolute bottom-0 left-0 right-0 border-t border-slate-200 ${sidebarCollapsed ? 'p-2.5' : 'p-4'}`}>
@@ -384,9 +316,10 @@ export default function AdminPortal() {
                 { key: 'clients', label: 'Clients' },
                 { key: 'applicants', label: 'Applicants' },
                 { key: 'chief-applicants', label: 'Chief Applicants' },
-                { key: 'linkers', label: 'Linkers' },
+                { key: 'onboarding', label: 'Onboarding & Calls' },
                 { key: 'chats', label: 'Client Chats' },
-                { key: 'accounts', label: 'Pause Accounts' },
+                { key: 'accounts', label: 'Access & Pause' },
+                { key: 'org-chart', label: 'Org Chart' },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -481,12 +414,10 @@ export default function AdminPortal() {
                   );
                 }}
               />
-            ) : section === 'linkers' ? (
-              <LinkerManagementPage
-                managementContext={
-                  workforceContext
-                }
-              />
+            ) : section === 'onboarding' ? (
+              <OnboardingSchedulePage />
+            ) : section === 'org-chart' ? (
+              <OrgChartPanel />
             ) : section === 'chief-applicants' ? (
               <ChiefApplicantManagementPage />
             ) : section === 'chats' ? (

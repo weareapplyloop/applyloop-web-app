@@ -12,6 +12,7 @@ import { readAll } from '../../../lib/supabase/readAll';
 import { getChiefApplicantScope } from '../../../lib/auth/chiefApplicantScope';
 import { createHash } from 'node:crypto';
 import { decodeProof } from '../../../lib/uploads/decodeProof';
+import { verifySnapshotBeforeSubmission } from '../../../lib/uploads/checkDuplicateSnapshot';
 import { syncApplicationArtifacts } from '../../../lib/integrations/googleWorkspaceSync';
 import { inferJobType, normalizeJobTypeLabel } from '../../../lib/applications/inferJobType';
 import { computeThreeLensScores } from '../../../lib/ai/threeLensResumeScorer';
@@ -1252,9 +1253,30 @@ async function createApplication(
     });
 
   const proof = decodeProof(req.body?.proofSnapshotBase64, req.body?.proofSnapshotMime, PortalApiError);
+
+  // Enforce confirmation snapshot BEFORE marking an application as Submitted + smart multi-case duplicate check
+  if (!proof?.buffer) {
+    throw new PortalApiError(
+      400,
+      'A submission confirmation snapshot is required before marking this application as Submitted. Upload or paste (Cmd+V) the confirmation screenshot first.'
+    );
+  }
+
+  const snapshotCheck = await verifySnapshotBeforeSubmission({
+    supabase,
+    proofBuffer: proof.buffer,
+    clientId,
+    company: String(req.body?.company || '').trim(),
+    position: String(req.body?.position || '').trim(),
+    jobUrl: String(req.body?.jobUrl || '').trim(),
+  });
+  if (!snapshotCheck.allowed) {
+    throw new PortalApiError(409, snapshotCheck.error);
+  }
+
   const jobType = resolvedJobType && resolvedJobType !== '—' ? resolvedJobType : null;
 
-  commonRpcParams.p_proof_hash = proof ? createHash('sha256').update(proof.buffer).digest('hex') : null;
+  commonRpcParams.p_proof_hash = snapshotCheck.proofHash;
   commonRpcParams.p_reviewed_at = req.body?.reviewedAt || null;
   commonRpcParams.p_reviewed_url = String(req.body?.jobUrl || '').trim();
 
@@ -1451,7 +1473,12 @@ async function createApplication(
       proofSnapshotBuffer: proof?.buffer,
       proofSnapshotName: String(req.body?.proofSnapshotName || '').trim(),
       proofSnapshotMime: proof?.mime,
-      proofConfirmationNote: String(req.body?.proofConfirmationNote || '').trim(),
+      proofConfirmationNote: [
+        String(req.body?.proofConfirmationNote || '').trim(),
+        snapshotCheck?.auditNote || '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
     steps = syncRes.steps;
     if (syncRes?.application) {

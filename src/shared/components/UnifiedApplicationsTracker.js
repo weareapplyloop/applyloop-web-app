@@ -18,16 +18,16 @@ import ThreeLensScorecard from './ThreeLensScorecard';
 
 const STATUS_OPTIONS = [
   'Submitted',
-  'Waiting',
   'Interview Scheduled',
-  'Offer Received',
   'Rejected',
+  'Offer Received',
 ];
 
 function getStatusLabel(status) {
   if (status === 'Interview Scheduled') return 'Interview';
+  if (status === 'Rejected' || status === 'Decline' || status === 'Declined') return 'Decline';
   if (status === 'Offer Received') return 'Offer';
-  return status || 'Submitted';
+  return 'Submitted';
 }
 
 function getStatusSelectStyle(status) {
@@ -38,13 +38,6 @@ function getStatusSelectStyle(status) {
       color: '#1756cd',
     };
   }
-  if (status === 'Waiting') {
-    return {
-      backgroundColor: '#fef3c7',
-      borderColor: '#fde68a',
-      color: '#b45309',
-    };
-  }
   if (status === 'Offer Received') {
     return {
       backgroundColor: '#dcfce7',
@@ -52,7 +45,7 @@ function getStatusSelectStyle(status) {
       color: '#15803d',
     };
   }
-  if (status === 'Rejected') {
+  if (status === 'Rejected' || status === 'Decline' || status === 'Declined') {
     return {
       backgroundColor: '#fee2e2',
       borderColor: '#fecaca',

@@ -4,6 +4,7 @@ import {
   requirePortalProfile,
 } from '../../../../lib/auth/requirePortalProfile';
 import { decodeProof } from '../../../../lib/uploads/decodeProof';
+import { verifySnapshotBeforeSubmission } from '../../../../lib/uploads/checkDuplicateSnapshot';
 import { syncApplicationArtifacts } from '../../../../lib/integrations/googleWorkspaceSync';
 
 export const config = {
@@ -150,6 +151,23 @@ export default async function handler(req, res) {
       throw new PortalApiError(400, 'Upload or paste a confirmation snapshot image (or enter a confirmation note).');
     }
 
+    let snapshotAuditNote = '';
+    if (decoded?.buffer) {
+      const snapshotCheck = await verifySnapshotBeforeSubmission({
+        supabase,
+        proofBuffer: decoded.buffer,
+        clientId: application.client_id,
+        company: application.company || '',
+        position: application.position || '',
+        jobUrl: application.job_url || '',
+        currentApplicationId: application.id,
+      });
+      if (!snapshotCheck.allowed) {
+        throw new PortalApiError(409, snapshotCheck.error);
+      }
+      snapshotAuditNote = snapshotCheck.auditNote || '';
+    }
+
     const syncResult = await syncApplicationArtifacts({
       supabase,
       application,
@@ -161,7 +179,12 @@ export default async function handler(req, res) {
       proofSnapshotBuffer: decoded?.buffer || null,
       proofSnapshotName: String(body.fileName || '').trim(),
       proofSnapshotMime: decoded?.mime || 'image/png',
-      proofConfirmationNote: String(body.confirmationNote || '').trim(),
+      proofConfirmationNote: [
+        String(body.confirmationNote || '').trim(),
+        snapshotAuditNote,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
 
     const payload = await buildSignedResponse(syncResult.application);

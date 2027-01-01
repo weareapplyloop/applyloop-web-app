@@ -197,12 +197,14 @@ export default function AccountPauseControlPanel() {
         <select
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
+          className="min-w-[180px] rounded-xl border border-slate-300 bg-white py-2.5 pl-3.5 pr-9 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
         >
           <option value="all">All Roles</option>
-          {Object.entries(ROLE_LABELS).map(([key, label]) => (
-            <option key={key} value={key}>{label}</option>
-          ))}
+          {Object.entries(ROLE_LABELS)
+            .filter(([key]) => key !== 'linker')
+            .map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
         </select>
       </div>
 
